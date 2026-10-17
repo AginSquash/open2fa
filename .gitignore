@@ -3,3 +3,4 @@
 # Ignore Xcode user data
 *.xcuserstate
 open2fa.xcodeproj/xcuserdata
+core-open2fa
