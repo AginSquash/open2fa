@@ -159,3 +159,16 @@
 "Enter your password once to upgrade encryption" = "Введите пароль один раз, чтобы обновить шифрование";
 "iCloud is unreachable. Connect to the internet to continue." = "iCloud недоступен. Подключитесь к интернету, чтобы продолжить.";
 "Another device changed the password first. Try again." = "Пароль уже изменён на другом устройстве. Повторите попытку.";
+"Add Account" = "Добавить аккаунт";
+"Find" = "Найти";
+"Lock Open2FA" = "Заблокировать Open2FA";
+"Search" = "Поиск";
+"Copy" = "Копировать";
+"Time left" = "Осталось времени";
+"Copies the code" = "Копирует код";
+"Copy code" = "Копировать код";
+"Paste from clipboard" = "Вставить из буфера";
+"Choose QR image…" = "Выбрать картинку с QR…";
+"Paste an otpauth:// link or an image with a QR code." = "Вставьте ссылку otpauth:// или картинку с QR-кодом.";
+"Nothing to paste" = "В буфере нет ссылки или QR-кода";
+"No QR code found in the image" = "На картинке не найден QR-код";

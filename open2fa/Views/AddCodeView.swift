@@ -50,16 +50,39 @@ struct AddCodeView: View {
     @State private var multplieImportSuccessful: String? = nil
     @State private var showScaner = false
     @State private var isCodeScanned = false
+    @State private var showImagePicker = false
+    @State private var otpDigits = 6
+    @State private var otpPeriod = 30
+    @State private var otpAlgorithm = OTPHashAlgorithm.sha1
     
+    @FocusState private var field: Field?
+    private enum Field { case name, issuer, code }
+
+    private func save() {
+        if self.name.isEmpty {
+            self.alertMsg = AlertMessage(NSLocalizedString("Name cannot be empty", comment: "Error empty name"))
+            return
+        }
+
+        let error = self.core.addAccount(name: self.name, issuer: self.issuer, secret: self.code, digits: otpDigits, period: otpPeriod, algorithm: otpAlgorithm)
+        if error == nil {
+            self.presentationMode.wrappedValue.dismiss()
+        } else {
+            self.alertMsg = AlertMessage(error!)
+        }
+    }
+
     var body: some View {
-        NavigationView {
+        Group {
             Form {
                 Section(header: Text("Name of your account").font(.callout).padding(.top)) {
                     TextField("Name", text: $name)
+                        .focused($field, equals: .name).submitLabel(.next).onSubmit { field = .issuer }
                 }
                 
                 Section(header: Text("Issuer").font(.callout)) {
                     TextField("Issuer", text: $issuer)
+                        .focused($field, equals: .issuer).submitLabel(.next).onSubmit { field = .code }
                 }
                 
                 Section(header: Text("Your secret code").font(.callout)) {
@@ -67,31 +90,29 @@ struct AddCodeView: View {
                         .foregroundColor(isCodeScanned ? .secondary : .primary)
                         .disableAutocorrection(true)
                         .disabled(isCodeScanned)
+                        .focused($field, equals: .code).submitLabel(.done).onSubmit(save)
                 }
                 
                 Section {
-                    Button(action: {
-                        if self.name.isEmpty {
-                            self.alertMsg = AlertMessage(NSLocalizedString("Name cannot be empty", comment: "Error empty name"))
-                            return
-                        }
-                        
-                        let error = self.core.addAccount(name: self.name, issuer: self.issuer, secret: self.code)
-                        if error == nil {
-                            self.presentationMode.wrappedValue.dismiss()
-                        } else {
-                            self.alertMsg = AlertMessage(error!)
-                        }
-                    }, label: { Text("Save") } )
+                    Button("Paste from clipboard", systemImage: "doc.on.clipboard", action: pasteFromClipboard)
+                    Button("Choose QR image…", systemImage: "qrcode", action: { showImagePicker = true })
+                } footer: {
+                    Text("Paste an otpauth:// link or an image with a QR code.")
+                }
+
+                Section {
+                    Button(action: save, label: { Text("Save") })
+                        .keyboardShortcut(.defaultAction)
                 }
             }
-            .navigationBarHidden(true)
         }
+        .autofocus($field, .name)
         .onAppear {
             self.startup()
         }
-        .navigationBarTitle("Adding new Account", displayMode: .inline)
-        .navigationViewStyle(StackNavigationViewStyle())
+        .fileImporter(isPresented: $showImagePicker, allowedContentTypes: [.image], onCompletion: importImage)
+        .navigationTitle("Adding new Account")
+        .navigationBarTitleDisplayMode(.inline)
         .alert(item: $alertMsg) { alertMsg in
             if alertMsg.type == .Error {
                 return Alert(title: Text("Alert!"), message: Text(alertMsg.message), dismissButton: .default(Text("Ok")))
@@ -149,6 +170,28 @@ struct AddCodeView: View {
          }
     }
     
+    func pasteFromClipboard() {
+        let pasteboard = UIPasteboard.general
+        if let text = pasteboard.string, text.contains("otpauth") {
+            handleCode(code: text)
+        } else if let image = pasteboard.image, let text = QRImageDecoder.decode(image).first {
+            handleCode(code: text)
+        } else {
+            alertMsg = AlertMessage(NSLocalizedString("Nothing to paste", comment: ""))
+        }
+    }
+
+    func importImage(_ result: Result<URL, Error>) {
+        guard case .success(let url) = result else { return }
+        let accessing = url.startAccessingSecurityScopedResource()
+        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+        if let data = try? Data(contentsOf: url), let text = QRImageDecoder.decode(data: data).first {
+            handleCode(code: text)
+        } else {
+            alertMsg = AlertMessage(NSLocalizedString("No QR code found in the image", comment: ""))
+        }
+    }
+
     func startup() {
         #if os(iOS) && !targetEnvironment(macCatalyst)
         let status = AVCaptureDevice.authorizationStatus(for: .video)
@@ -164,7 +207,7 @@ struct AddCodeView: View {
     func handleCode(code: String) {
         
         ///need test code with additions
-        var parsed = code
+        let parsed = code
         
         if parsed.contains("otpauth://hotp/") {
             DispatchQueue.main.async {
@@ -191,35 +234,19 @@ struct AddCodeView: View {
         }
         #endif
         
-        parsed = parsed.replacingOccurrences(of: "otpauth://totp/", with: "")
-        let index = parsed.firstIndex(of: "?")
-        guard index != nil else {
-            return
-        }
-        parsed.removeSubrange(index!...)
-        parsed = parsed.replacingOccurrences(of: ":", with: " ")
-        
-        if let url = URL(string: code) {
-            var dict = [String:String]()
-            let components = URLComponents(url: url, resolvingAgainstBaseURL: false)!
-            if let queryItems = components.queryItems {
-                for item in queryItems {
-                    dict[item.name] = item.value!
-                }
-            }
-            
-            self.code = dict["secret"] ?? "Error"
-            self.issuer = dict["issuer"] ?? ""
-            self.name = parsed.replacingOccurrences(of: "%20", with: " ")
+        do {
+            let key = try OTPAuthURL(string: code)
+            self.code = key.secret
+            self.issuer = key.issuer
+            self.name = key.name
+            self.otpDigits = key.digits
+            self.otpPeriod = key.period
+            self.otpAlgorithm = key.algorithm
             self.isCodeScanned = true
-            
             UINotificationFeedbackGenerator().notificationOccurred(.success)
-            
-        } else {
-            _debugPrint("url: \(parsed)")
-            _debugPrint("QR code not a URL")
+        } catch {
+            _debugPrint("QR code is not a valid otpauth URI")
         }
-        
     }
 }
 

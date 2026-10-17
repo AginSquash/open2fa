@@ -44,7 +44,7 @@ struct PreferencesView: View {
                         HStack {
                             Text("Session timeout")
                             Spacer()
-                            Text(lockTimeout == 0.0 ? "Immediately" : "\(Int(lockTimeout)) sec.")
+                            Text(lockTimeout == 0.0 ? "Immediately" : (lockTimeout >= 60 ? "\(Int(lockTimeout / 60)) min." : "\(Int(lockTimeout)) sec."))
                         }
                     }
                     
@@ -162,13 +162,22 @@ struct ChangePasswordView: View {
     @State private var confirm = ""
     @State private var errorMessage: String?
     @State private var working = false
+    @FocusState private var field: Field?
+    private enum Field { case current, new, confirm }
+
+    private var canSubmit: Bool {
+        !(working || current.isEmpty || newPassword != confirm || PasswordPolicy.rejectionReason(newPassword) != nil)
+    }
 
     var body: some View {
         Form {
             Section {
                 SecureField("Current password", text: $current)
+                    .focused($field, equals: .current).submitLabel(.next).onSubmit { field = .new }
                 SecureField("New password", text: $newPassword)
+                    .focused($field, equals: .new).submitLabel(.next).onSubmit { field = .confirm }
                 SecureField("Confirm new password", text: $confirm)
+                    .focused($field, equals: .confirm).submitLabel(.go).onSubmit { if canSubmit { submit() } }
                 if !newPassword.isEmpty, let reason = PasswordPolicy.rejectionReason(newPassword) {
                     Text(LocalizedStringKey(reason))
                         .font(.footnote)
@@ -187,9 +196,11 @@ struct ChangePasswordView: View {
                         Spacer()
                     }
                 })
-                .disabled(working || current.isEmpty || newPassword != confirm || PasswordPolicy.rejectionReason(newPassword) != nil)
+                .keyboardShortcut(.defaultAction)
+                .disabled(!canSubmit)
             }
         }
+        .autofocus($field, .current)
         .navigationBarTitle("Change password", displayMode: .inline)
         .alert(isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
             Alert(title: Text("Error"), message: Text(errorMessage ?? ""), dismissButton: .default(Text("OK")))

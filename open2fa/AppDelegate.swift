@@ -53,5 +53,25 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                    completionHandler(.newData)
         }
     }
-}
 
+    // MARK: Menu (Mac Catalyst menu bar, iPad hardware-keyboard shortcuts)
+
+    override func buildMenu(with builder: UIMenuBuilder) {
+        super.buildMenu(with: builder)
+        guard builder.system == .main else { return }
+
+        let add = UIKeyCommand(title: NSLocalizedString("Add Account", comment: ""), action: #selector(menuAdd), input: "n", modifierFlags: .command)
+        let find = UIKeyCommand(title: NSLocalizedString("Find", comment: ""), action: #selector(menuFind), input: "f", modifierFlags: .command)
+        let lock = UIKeyCommand(title: NSLocalizedString("Lock Open2FA", comment: ""), action: #selector(menuLock), input: "l", modifierFlags: .command)
+        let prefs = UIKeyCommand(title: NSLocalizedString("Preferences", comment: "") + "…", action: #selector(menuPreferences), input: ",", modifierFlags: .command)
+
+        builder.insertChild(UIMenu(options: .displayInline, children: [add, find]), atStartOfMenu: .file)
+        builder.insertChild(UIMenu(options: .displayInline, children: [lock]), atEndOfMenu: .file)
+        builder.insertChild(UIMenu(options: .displayInline, children: [prefs]), atStartOfMenu: .application)
+    }
+
+    @objc private func menuAdd() { NotificationCenter.default.post(name: .addAccountRequested, object: nil) }
+    @objc private func menuFind() { NotificationCenter.default.post(name: .focusSearchRequested, object: nil) }
+    @objc private func menuLock() { NotificationCenter.default.post(name: .lockVaultRequested, object: nil) }
+    @objc private func menuPreferences() { NotificationCenter.default.post(name: .preferencesRequested, object: nil) }
+}

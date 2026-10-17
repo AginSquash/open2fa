@@ -21,16 +21,20 @@ struct EditCodeView: View {
     @State private var deleteThisService = false
     
     @State private var showAuth: Bool = false
+    @FocusState private var field: Field?
+    private enum Field { case name, issuer }
     
     var body: some View {
-        NavigationView {
+        Group {
             Form {
                 Section(header: Text("Name of your account").font(.callout).padding(.top)) {
                     TextField("Name", text: $name)
+                        .focused($field, equals: .name).submitLabel(.next).onSubmit { field = .issuer }
                 }
                 
                 Section(header: Text("Issuer").font(.callout)) {
                     TextField("Issuer", text: $issuer)
+                        .focused($field, equals: .issuer).submitLabel(.done).onSubmit(save)
                 }
                 
                 Section(header: Text("Your secret code").font(.callout), footer: Text(NSLocalizedString("Created on", comment: "Creation date") + " \(getParsedDate(date: service.creation_date))")) {
@@ -59,11 +63,13 @@ struct EditCodeView: View {
                     saveButton
                 }
             }
-            .navigationBarHidden(true)
-        } // leading: Spacer().frame(width: 20) <- use to hide "Preferences" back button
-        .navigationBarItems(trailing: deleteButton)
-        .navigationBarTitle("Account editing", displayMode: .inline)
-        .navigationViewStyle(StackNavigationViewStyle())
+        }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) { deleteButton }
+        }
+        .autofocus($field, .name)
+        .navigationTitle("Account editing")
+        .navigationBarTitleDisplayMode(.inline)
         .alert(item: $error) { error in
             Alert(title: Text("Error!"), message: Text(error), dismissButton: .default(Text("Ok")))
         }
@@ -89,31 +95,34 @@ struct EditCodeView: View {
             }
     }
     
+    func save() {
+        if self.name.isEmpty {
+            self.error = NSLocalizedString("Name cannot be empty", comment: "Error empty name")
+            return
+        }
+        
+        guard (self.name != self.service.name) || (self.issuer != self.service.issuer) else {
+            self.presentationMode.wrappedValue.dismiss()
+            return
+        }
+        
+        let parsed_issuer = issuer.trimmingCharacters(in: .whitespaces)
+        
+        self.error = self.core_driver.editAccount(serviceID: service.id, newName: self.name, newIssuer: parsed_issuer)
+        if self.error == nil {
+            self.presentationMode.wrappedValue.dismiss()
+        }
+    }
+
     var saveButton: some View {
-        Button(action: {
-            if self.name.isEmpty {
-                self.error = NSLocalizedString("Name cannot be empty", comment: "Error empty name")
-                return
-            }
-            
-            guard (self.name != self.service.name) || (self.issuer != self.service.issuer) else {
-                self.presentationMode.wrappedValue.dismiss()
-                return
-            }
-            
-            let parsed_issuer = issuer.trimmingCharacters(in: .whitespaces)
-            
-            self.error = self.core_driver.editAccount(serviceID: service.id, newName: self.name, newIssuer: parsed_issuer)
-            if self.error == nil {
-                self.presentationMode.wrappedValue.dismiss()
-            }
-        }, label: {
+        Button(action: save, label: {
             HStack {
                 Spacer()
                 Text("Save")
                 Spacer()
             }
         } )
+        .keyboardShortcut(.defaultAction)
     }
     
     /// Custom back button

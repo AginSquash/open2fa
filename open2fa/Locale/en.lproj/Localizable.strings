@@ -155,3 +155,16 @@
 "Enter your password once to upgrade encryption" = "Enter your password once to upgrade encryption";
 "iCloud is unreachable. Connect to the internet to continue." = "iCloud is unreachable. Connect to the internet to continue.";
 "Another device changed the password first. Try again." = "Another device changed the password first. Try again.";
+"Add Account" = "Add Account";
+"Find" = "Find";
+"Lock Open2FA" = "Lock Open2FA";
+"Search" = "Search";
+"Copy" = "Copy";
+"Time left" = "Time left";
+"Copies the code" = "Copies the code";
+"Copy code" = "Copy code";
+"Paste from clipboard" = "Paste from clipboard";
+"Choose QR image…" = "Choose QR image…";
+"Paste an otpauth:// link or an image with a QR code." = "Paste an otpauth:// link or an image with a QR code.";
+"Nothing to paste" = "Nothing to paste";
+"No QR code found in the image" = "No QR code found in the image";

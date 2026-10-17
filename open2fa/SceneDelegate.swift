@@ -13,6 +13,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     var window: UIWindow?
     private var privacyShield: UIView?
+    private var isSceneActive = false
 
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
@@ -30,6 +31,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                 titlebar.titleVisibility = .hidden
                 titlebar.toolbar = nil
             }
+            windowScene.sizeRestrictions?.minimumSize = CGSize(width: 360, height: 520)
             #endif
             
             let window = UIWindow(windowScene: windowScene)
@@ -37,10 +39,12 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
                 window.rootViewController = UIViewController()
             } else {
-                window.rootViewController = UIHostingController(rootView: LoginView())
+                window.rootViewController = UIHostingController(rootView: RootView())
             }
             self.window = window
             window.makeKeyAndVisible()
+            NotificationCenter.default.addObserver(self, selector: #selector(captureChanged),
+                                                   name: UIScreen.capturedDidChangeNotification, object: nil)
         }
     }
 
@@ -52,11 +56,26 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     func sceneDidBecomeActive(_ scene: UIScene) {
+        isSceneActive = true
+        if window?.windowScene?.screen.isCaptured == true { return }
         hidePrivacyShield()
     }
 
+    /// Screen recording / mirroring: keep codes off the recording.
+    @objc private func captureChanged() {
+        if window?.windowScene?.screen.isCaptured == true {
+            showPrivacyShield()
+        } else if isSceneActive {
+            hidePrivacyShield()
+        }
+    }
+
     func sceneWillResignActive(_ scene: UIScene) {
+        #if !targetEnvironment(macCatalyst)
+        // On the Mac, focus moving to another app must not blank the window (the user is copying a code).
+        // The shield goes up when the window is hidden or minimised instead.
         showPrivacyShield()
+        #endif
     }
 
     func sceneWillEnterForeground(_ scene: UIScene) {
@@ -65,6 +84,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     func sceneDidEnterBackground(_ scene: UIScene) {
+        isSceneActive = false
         showPrivacyShield()
     }
 

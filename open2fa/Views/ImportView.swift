@@ -15,6 +15,15 @@ struct ImportView: View {
     
     @StateObject var viewModel = ImportViewModel()
     var importedSuccessfully: (Bool)->()
+    @FocusState private var passwordFocused: Bool
+
+    private func startImport() {
+        guard !viewModel.enteredPassword.isEmpty else { return }
+        self.viewModel.showImportAction = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            self.viewModel.showImportAction = true
+        }
+    }
     
     var body: some View {
             Form {
@@ -26,6 +35,9 @@ struct ImportView: View {
                 }
                 Section {
                     SecureField("Password", text: $viewModel.enteredPassword)
+                        .focused($passwordFocused)
+                        .submitLabel(.go)
+                        .onSubmit(startImport)
                     VStack {
                         Toggle("🔐 Enable FaceID / TouchID", isOn: $viewModel.isEnableLocalKeyChain.animation(.default))
                                 
@@ -36,14 +48,10 @@ struct ImportView: View {
                     }
                 }
                 Section {
-                    Button(action: {
-                        self.viewModel.showImportAction = false
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                            self.viewModel.showImportAction = true
-                        }
-                    }, label: {
+                    Button(action: startImport, label: {
                         Text("Import")
                     })
+                    .keyboardShortcut(.defaultAction)
                     .disabled(viewModel.enteredPassword.isEmpty)
                 }
                 .navigationBarTitle("Import", displayMode: .inline)
@@ -58,6 +66,7 @@ struct ImportView: View {
                     }) )
                 }
             }
+            .autofocus($passwordFocused)
             .fileImporter(isPresented: $viewModel.showImportAction, allowedContentTypes: [UTType(filenameExtension: "o2fa")!], onCompletion: viewModel.fileImportHandler)
     }
 }

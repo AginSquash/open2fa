@@ -21,6 +21,28 @@ struct AuthView: View {
     @State private var showPasswordError: Bool = false
     @State private var isCloseExport: Bool = false
     @State private var isChecking = false
+    @FocusState private var passwordFocused: Bool
+
+    private var biometricIcon: String {
+        let name = LAContext().biometricType.rawValue.lowercased()
+        return name.isEmpty ? "faceid" : name
+    }
+
+    private func tryUnlock() {
+        guard !isChecking, !enteredPassword.isEmpty else { return }
+        isChecking = true
+        let password = enteredPassword
+        Task {
+            let isValid = await core_driver.verifyPassword(password)
+            isChecking = false
+            if isValid {
+                isUnlocked = true
+            } else {
+                enteredPassword = ""
+                showPasswordError = true
+            }
+        }
+    }
     
     var body: some View {
         NavigationView {
@@ -28,6 +50,9 @@ struct AuthView: View {
                 Text("Please, enter your password")
                 SecureField("Password", text: $enteredPassword)
                     .textFieldStyle(RoundedBorderTextFieldStyle())
+                    .focused($passwordFocused)
+                    .submitLabel(.go)
+                    .onSubmit(tryUnlock)
                 NavigationLink(
                     destination:
                         ExportServiceView(serviceUUID: serviceUUID, isCloseExport: $isCloseExport)
@@ -36,21 +61,8 @@ struct AuthView: View {
                         .navigationBarHidden(true),
                     isActive: $isUnlocked,
                                label: {
-                    Button("Unlock", action: {
-                        guard !isChecking else { return }
-                        isChecking = true
-                        let password = enteredPassword
-                        Task {
-                            let isValid = await core_driver.verifyPassword(password)
-                            isChecking = false
-                            if isValid {
-                                isUnlocked = true
-                            } else {
-                                enteredPassword = ""
-                                showPasswordError = true
-                            }
-                        }
-                    })
+                    Button("Unlock", action: tryUnlock)
+                    .keyboardShortcut(.defaultAction)
                     .disabled(isChecking || enteredPassword.isEmpty)
                 })
                 
@@ -62,7 +74,7 @@ struct AuthView: View {
                         Button(action: auth, label: {
                             HStack {
                                 Text("Retry")
-                                Image(systemName: "faceid")
+                                Image(systemName: biometricIcon)
                                     .resizable()
                                     .frame(width: 30, height: 30)
                             }
@@ -72,6 +84,7 @@ struct AuthView: View {
                 }
             }
             .padding()
+            .autofocus($passwordFocused)
             .navigationTitle("Authentication")
             .onAppear(perform: {
                 if isCloseExport {
@@ -90,6 +103,7 @@ struct AuthView: View {
                     }, label: {
                         Text("Close")
                     })
+                    .keyboardShortcut(.cancelAction)
                 }
             })
             .navigationViewStyle(StackNavigationViewStyle())

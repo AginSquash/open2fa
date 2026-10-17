@@ -11,68 +11,56 @@ import UIKit
 
 struct CodePreview: View {
     @State private var isCopied = false
-    
+    @State private var copyTick = 0
+
     let code: AccountCurrentCode
-    let timeRemaning: Int
-    //let progress: CGFloat
-    
-    var codeSingle: String {
-        var codeSingle = code.currentCode
-        
-        codeSingle.insert(" ", at: code.currentCode.index(codeSingle.startIndex,
-                                                    offsetBy: 3))
-        return codeSingle
+
+    /// "123 456" (or "1234 5678" for 8 digits).
+    var codeSpaced: String {
+        let digits = code.currentCode
+        let mid = digits.index(digits.startIndex, offsetBy: digits.count / 2)
+        return digits[..<mid] + " " + digits[mid...]
     }
-    
-    var timeRemaningWrapped: String {
-        
-        if timeRemaning < 10 {
-            return "0" + String(timeRemaning)
-        } else {
-            return String(timeRemaning)
-        }
-    }
-    
+
     func getParsedName(name: String, issuer: String) -> String {
-        if issuer.isEmpty {
-            return name
-        }
-        
-        return "\(issuer) (\(name))"
+        issuer.isEmpty ? name : "\(issuer) (\(name))"
     }
-    
+
     var body: some View {
-        HStack {
-            if isCopied {
-                Spacer()
-                Text("Copied!")
-                    .font(.system(size: 21))
-                Spacer()
-            } else {
-                VStack {
-                    HStack {
-                        Text(getParsedName(name: code.name, issuer: code.issuer))
-                        Spacer()
-                    }
+        ZStack {
+            VStack(alignment: .leading) {
+                Text(getParsedName(name: code.name, issuer: code.issuer))
                     .lineLimit(1)
-                    HStack {
-                        Text(codeSingle)
-                            .font(.system(size: 21))
-                        Spacer()
-                    }
-                }
-                .animation(.none)
+                Text(codeSpaced)
+                    .font(.system(size: 21).monospacedDigit())
+                    .contentTransition(.numericText())
+                    .animation(.snappy, value: code.currentCode)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .opacity(isCopied ? 0 : 1)
+
+            Text("Copied!")
+                .font(.system(size: 21))
+                .opacity(isCopied ? 1 : 0)
         }
+        .animation(.easeInOut(duration: 0.15), value: isCopied)
         .contentShape(Rectangle())
         .frame(height: 40)
-        .onTapGesture {
-            let pasteboard = self.codeSingle.replacingOccurrences(of: " ", with: "")
-            SensitivePasteboard.copy(pasteboard)
-            withAnimation(.easeIn(duration: 0.15), { self.isCopied = true })
-            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(500), execute: {
-                withAnimation(.easeIn(duration: 0.15), { self.isCopied = false })
-            })
+        .onTapGesture(perform: copy)
+        .sensoryFeedback(.success, trigger: copyTick)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Copies the code")
+    }
+
+    func copy() {
+        // The code is useless after this step ends; do not leave it on the pasteboard longer.
+        SensitivePasteboard.copy(code.currentCode, lifetime: code.remaining(at: Date()) + 1)
+        copyTick += 1
+        isCopied = true
+        Task {
+            try? await Task.sleep(for: .milliseconds(700))
+            isCopied = false
         }
     }
 }
@@ -91,8 +79,7 @@ enum SensitivePasteboard {
 
 struct CodePreview_Previews: PreviewProvider {
     static var previews: some View {
-        
-        return CodePreview(code: AccountCurrentCode(id: NSUUID().uuidString, type: .TOTP, name: "Preview test", issuer: "Issuer", currentCode: "123456", creation_date: Date()), timeRemaning: 15)
-        .previewLayout(.fixed(width: 300, height: 80))
+        CodePreview(code: AccountCurrentCode(id: NSUUID().uuidString, type: .TOTP, name: "Preview test", issuer: "Issuer", currentCode: "123456", creation_date: Date()))
+            .previewLayout(.fixed(width: 300, height: 80))
     }
 }

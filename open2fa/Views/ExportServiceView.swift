@@ -83,12 +83,8 @@ struct ExportServiceView: View {
     }
     
     func getQRCode(cs: AccountData) {
-        let name = cs.name.replacingOccurrences(of: " ", with: "%20")
-        let secret = cs.secret.base32EncodedString
-        var exportText = "otpauth://totp/\(name)?secret=\(secret)"
-        if cs.issuer.isNotEmpty() {
-            exportText.append("&issuer=\(cs.issuer)")
-        }
+        let exportText = OTPAuthURL(name: cs.name, issuer: cs.issuer, secret: cs.secret.base32EncodedString,
+                                    digits: cs.digits, period: cs.period, algorithm: cs.algorithm).uri
         let encoded: Data = exportText.data(using: .utf8)!
         let params = [
             "inputMessage": encoded,

@@ -13,7 +13,6 @@ import IceCream
 
 @MainActor
 class LoginViewModel: ObservableObject {
-    @Published var isUnlocked: Bool = false
     @Published var isEnablelocalKeychain: Bool = true
     @Published var isEnableCloudSync: Bool = true
     @Published var cloudSyncAvailable: Bool = true
@@ -24,7 +23,8 @@ class LoginViewModel: ObservableObject {
     @Published var isUnlocking: Bool = false
     @Published var isLegacyVault: Bool = false
     
-    @Published var core: Core2FA_ViewModel?
+    /// Set by the owner (RootView); receives the unlocked session.
+    var onUnlock: ((Core2FA_ViewModel) -> Void)?
     
     @Published var publicEncryptData: PublicEncryptData? = nil
     private var cloudHeader: VaultHeader?
@@ -88,7 +88,6 @@ class LoginViewModel: ObservableObject {
                 }
                 UserDefaultsService.set(true, forKey: .alreadyInited)
                 self.isLegacyVault = false
-                self.core = core
                 self.enteredPassword = ""
                 self.enteredPasswordSecond = ""
                 if firstRun && enableCloud {
@@ -100,12 +99,10 @@ class LoginViewModel: ObservableObject {
                         SyncObject(type: AccountObject.self)
                     ])
                 }
-                pushMainView()
+                onUnlock?(core)
             } catch let error as VaultUnlockError {
-                self.core = nil
                 self.errorDiscription = .from(error)
             } catch {
-                self.core = nil
                 self.errorDiscription = .init(error: .cannotCreateCore2FA)
             }
         }
@@ -151,14 +148,12 @@ class LoginViewModel: ObservableObject {
     
     
     func tryBiometricAuth() {
-        self.core = nil
         guard !isFirstRun, !isUnlocking, !isLegacyVault else { return }
         
         Task { @MainActor in
             do {
                 let core = try await Core2FA_ViewModel.unlockWithBiometrics()
-                self.core = core
-                self.pushMainView()
+                self.onUnlock?(core)
             } catch VaultUnlockError.keyNotSaved {
                 self.errorDiscription = .init(error: .keyNotSaved)
             } catch VaultUnlockError.needsPassword {
@@ -174,12 +169,6 @@ class LoginViewModel: ObservableObject {
             isFirstRun = false
             isEnablelocalKeychain = UserDefaultsService.get(key: .storageLocalKeychainEnable)
             tryBiometricAuth()
-        }
-    }
-    
-    private func pushMainView() {
-        withAnimation {
-             self.isUnlocked = true
         }
     }
     

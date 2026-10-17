@@ -16,7 +16,7 @@ struct TimeoutSettingsView: View {
             Section(header: Text("Session timeout")) {
                 ForEach(AppSettings.possibleLockTimeout, id: \.self) { time in
                     HStack {
-                        Text(time == 0.0 ? "Immediately" : "\(Int(time)) seсonds")
+                        Text(time == 0.0 ? "Immediately" : (time >= 60 ? "\(Int(time / 60)) min." : "\(Int(time)) sec."))
                         Spacer()
                         if time == lockTimeout {
                             Image(systemName: "checkmark")

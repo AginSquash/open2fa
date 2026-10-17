@@ -20,7 +20,8 @@ class BiometricAuthService {
     static func authenticatedContext() async throws -> LAContext {
         guard UserDefaultsService.get(key: .storageLocalKeychainEnable) else { throw BAError.keychainNotSet }
         let context = LAContext()
-        context.touchIDAuthenticationAllowableReuseDuration = 10
+        // No reuse window: unlocking the device a moment ago must not unlock the vault.
+        context.touchIDAuthenticationAllowableReuseDuration = 0
         let reason = NSLocalizedString("Please identify yourself to unlock the app", comment: "Biometric auth")
 
         var error: NSError?

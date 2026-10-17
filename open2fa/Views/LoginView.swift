@@ -16,10 +16,19 @@ func _debugPrint(_ obj: Any) {
 }
 
 struct LoginView: View {
-    @ObservedObject private var vm = LoginViewModel()
+    @StateObject private var vm = LoginViewModel()
+    @FocusState private var focus: Field?
+    var onUnlock: (Core2FA_ViewModel) -> Void = { _ in }
+
+    private enum Field { case password, confirm }
+
+    private func submit() {
+        guard !vm.isDisableLoginButton else { return }
+        vm.loginButtonAction()
+    }
         
     var body: some View {
-        NavigationView {
+        NavigationStack {
             GeometryReader { geo in
                 VStack {
                         VStack(alignment: .trailing, spacing: 0) {
@@ -52,8 +61,14 @@ struct LoginView: View {
                                     .padding(.bottom, geo.size.height / 50 )
                                 SecureField("Please create password", text: $vm.enteredPassword)
                                      .textFieldStyle(RoundedBorderTextFieldStyle())
+                                     .focused($focus, equals: .password)
+                                     .submitLabel(.next)
+                                     .onSubmit { focus = .confirm }
                                 SecureField("Re-enter password", text: $vm.enteredPasswordSecond)
                                      .textFieldStyle(RoundedBorderTextFieldStyle())
+                                     .focused($focus, equals: .confirm)
+                                     .submitLabel(.go)
+                                     .onSubmit(submit)
                                 if !vm.enteredPassword.isEmpty, let reason = PasswordPolicy.rejectionReason(vm.enteredPassword) {
                                     Text(LocalizedStringKey(reason))
                                         .font(.footnote)
@@ -73,6 +88,9 @@ struct LoginView: View {
                                     .padding(.bottom, geo.size.height / 50 )
                                 SecureField("Password", text: $vm.enteredPassword)
                                     .textFieldStyle(RoundedBorderTextFieldStyle())
+                                    .focused($focus, equals: .password)
+                                    .submitLabel(.go)
+                                    .onSubmit(submit)
                            
                                 if (vm.isLoadedFromCloud) && (!vm.availableBiometricAuth.isEmpty) {
                                     Toggle("🔐 Enable \(vm.availableBiometricAuth)", isOn: $vm.isEnablelocalKeychain.animation(.default))
@@ -91,6 +109,7 @@ struct LoginView: View {
                             }
                             .padding(.top, geo.size.height / 50 )
                         })
+                        .keyboardShortcut(.defaultAction)
                         .disabled(vm.isDisableLoginButton)
                                                 
                         if vm.isLegacyVault {
@@ -132,26 +151,17 @@ struct LoginView: View {
                                 .padding(.bottom, geo.size.height / 20)
                         }
                     }
-                    .navigationBarTitle("")
-                    .navigationBarHidden(true)
-                
-                // Programmatically push to main view
-                if let core = vm.core {
-                    NavigationLink(
-                        destination:
-                            ContentView(core_driver: core)
-                                //.environmentObject(core)
-                                .navigationBarTitle("")
-                                .navigationBarHidden(true),
-                        isActive: $vm.isUnlocked) {
-                            Text("Programmatically push view")
-                        }
-                    .hidden()
-                }
+                    .toolbar(.hidden, for: .navigationBar)
             }
         }
-        .navigationViewStyle(StackNavigationViewStyle())
-        .onAppear(perform: vm.onAppear)
+        .autofocus($focus, .password)
+        .onAppear {
+            vm.onUnlock = onUnlock
+            vm.onAppear()
+        }
+        .onChange(of: vm.errorDiscription == nil) { _, isClear in
+            if isClear { focus = .password }
+        }
         .alert(item: $vm.errorDiscription, content: getErrorAlert)
         .sheet(isPresented: $vm.showCloudLoadedAlert, content: {
             CloudImportView(deleteAction: vm.deleteCloudData, restoreAction: vm.restoreCloudData, disableAction: vm.disableCloud)

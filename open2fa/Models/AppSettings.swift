@@ -13,10 +13,16 @@ class AppSettings {
         case lockTimeout
     }
     
-    static let possibleLockTimeout: [Double] = [15.0, 30.0, 60.0, 120.0, 180.0]
+    static let possibleLockTimeout: [Double] = [15.0, 30.0, 60.0, 120.0, 180.0, 300.0, 600.0]
     
     static func setDefaultsSettings() {
-        UserDefaults.standard.set(60.0, forKey: SettingsKeys.lockTimeout.rawValue)
+        #if targetEnvironment(macCatalyst)
+        // The window stays visible next to other apps, so a longer default fits desktop use.
+        let timeout = 300.0
+        #else
+        let timeout = 60.0
+        #endif
+        UserDefaults.standard.set(timeout, forKey: SettingsKeys.lockTimeout.rawValue)
     }
     
     init() {

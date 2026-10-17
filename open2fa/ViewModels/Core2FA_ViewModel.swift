@@ -19,9 +19,7 @@ import UIKit
 class Core2FA_ViewModel: ObservableObject {
     
     @Published private(set) var codes: [AccountCurrentCode] = []
-    @Published private(set) var timeRemaning: Int = 0
     @Published var isActive: Bool = false
-    @Published private(set) var progress: CGFloat = 1.0
 
     private var accountsData = [AccountData]()
     private var session: VaultSession?
@@ -32,46 +30,54 @@ class Core2FA_ViewModel: ObservableObject {
     private var cryptoModule: CryptoService?
     
     private var willResignActiveDate = Date()
-    var viewDismissalModePublisher = PassthroughSubject<Bool, Never>()
-    private var shouldPopView = false {
+    private var isInForeground = true
+    /// Emits once when the session ends (timeout, failed re-auth, manual lock).
+    let lockRequested = PassthroughSubject<Void, Never>()
+    private var isLocked = false {
         didSet {
-            if shouldPopView {
-                free()
-            }
-            viewDismissalModePublisher.send(shouldPopView)
+            guard isLocked, !oldValue else { return }
+            free()
+            lockRequested.send()
         }
     }
     
     private var timer: Timer?
-    
-    @objc func updateTime() {
-        timeRemaning -= 1
-        
-        if timeRemaning <= 0 {
-            timeRemaning = 30
-            self.codes = self.getOTPList()
+
+    /// Wall-clock driven: codes are rebuilt when an account's time step changes, never counted down.
+    @objc private func tick() {
+        let now = Date()
+        if codes.contains(where: { $0.counter != Int(now.timeIntervalSince1970) / max($0.period, 1) }) {
+            codes = getOTPList()
         }
-        progress = CGFloat( Double(timeRemaning) / 30 )
+        #if targetEnvironment(macCatalyst)
+        // Another app in front must not keep the vault open forever.
+        if !isInForeground, now > willResignActiveDate.addingTimeInterval(Self.lockTimeout) {
+            lock()
+        }
+        #endif
+    }
+
+    private static var lockTimeout: TimeInterval {
+        UserDefaults.standard.double(forKey: AppSettings.SettingsKeys.lockTimeout.rawValue)
+    }
+
+    func lock() {
+        isLocked = true
     }
     
     func getOTPList() -> [AccountCurrentCode] {
-        var accountsCurrentCode: [AccountCurrentCode] = []
-        for account in accountsData {
-            guard let totp = TOTP(secret: account.secret),
-                  let currentCode = totp.generate(time: Date()) else { continue }
-            let newACC = AccountCurrentCode(account, currentCode: currentCode)
-            accountsCurrentCode.append(newACC)
+        let now = Date()
+        return accountsData.compactMap { account in
+            account.code(at: now).map { AccountCurrentCode(account, currentCode: $0) }
         }
-        return accountsCurrentCode
     }
     
-    func addAccount(name: String, issuer: String, secret: String) -> String? {
+    func addAccount(name: String, issuer: String, secret: String, digits: Int = 6, period: Int = 30, algorithm: OTPHashAlgorithm = .sha1) -> String? {
         guard let cryptoModule else { return "Locked" }
-        guard let baase32Decoded = secret.base32DecodedData,
-              let totp = TOTP(secret: baase32Decoded),
-              let _ = totp.generate(time: Date()) else { return "Incorrect secret" }
-        
-        let newAccount = AccountData(name: name, issuer: issuer, secret: baase32Decoded)
+        guard let decoded = secret.base32DecodedData else { return "Incorrect secret" }
+
+        let newAccount = AccountData(name: name, issuer: issuer, secret: decoded, digits: digits, period: period, algorithm: algorithm)
+        guard newAccount.code(at: Date()) != nil else { return "Incorrect secret" }
         let accountObject = AccountObject(newAccount, cm: cryptoModule)
         guard accountObject.account_data != nil else { return "Cannot encrypt" }
         try? storage.saveOrUpdateObject(object: accountObject)
@@ -216,32 +222,34 @@ class Core2FA_ViewModel: ObservableObject {
     }
     
     func syncTimer() {
-        let date = Date()
-        let df = DateFormatter()
-        df.dateFormat = "ss"
-        let time = Int(df.string(from: date))!
-        
-        self.timeRemaning = (time > 30) ? 60 - time : 30 - time
-        self.progress = CGFloat( Double(timeRemaning) / 30 )
         let delegate = UIApplication.shared.delegate as? AppDelegate
         delegate?.syncEngine?.pull()
         self.updateAccounts()
     }
     
     func setObservers() {
-        NotificationCenter.default.addObserver(self,
-            selector: #selector(willResignActiveNotification),
-            name: UIApplication.willResignActiveNotification,
-            object: nil)
-        
-        NotificationCenter.default.addObserver(self,
-            selector: #selector(didBecomeActiveNotification),
-            name: UIApplication.didBecomeActiveNotification,
-            object: nil)
+        let center = NotificationCenter.default
+        #if targetEnvironment(macCatalyst)
+        // Focus moving to another app is not a reason to hide codes: the user is usually typing one.
+        // Hide when the window is minimised/hidden, and lock after the timeout (see `tick`).
+        center.addObserver(self, selector: #selector(didResignFocus), name: UIApplication.willResignActiveNotification, object: nil)
+        center.addObserver(self, selector: #selector(willResignActiveNotification), name: UIScene.didEnterBackgroundNotification, object: nil)
+        center.addObserver(self, selector: #selector(didBecomeActiveNotification), name: UIApplication.didBecomeActiveNotification, object: nil)
+        center.addObserver(self, selector: #selector(didBecomeActiveNotification), name: UIScene.willEnterForegroundNotification, object: nil)
+        #else
+        center.addObserver(self, selector: #selector(willResignActiveNotification), name: UIApplication.willResignActiveNotification, object: nil)
+        center.addObserver(self, selector: #selector(didBecomeActiveNotification), name: UIApplication.didBecomeActiveNotification, object: nil)
+        #endif
+    }
+
+    @objc private func didResignFocus() {
+        willResignActiveDate = Date()
+        isInForeground = false
     }
     
     @objc func willResignActiveNotification() {
         self.isActive = false
+        self.isInForeground = false
         self.willResignActiveDate = Date()
         self.timer?.invalidate()
         self.timer = nil
@@ -249,9 +257,10 @@ class Core2FA_ViewModel: ObservableObject {
     }
     
     @objc func didBecomeActiveNotification() {
+        isInForeground = true
         Task { @MainActor in
             await checkShouldPopView()
-            guard self.isActive, self.session != nil else { return }
+            guard self.isActive, self.session != nil, !self.isLocked else { return }
             self.restoreCryptoModule()
             self.syncTimer()
             self.initTimer()
@@ -260,18 +269,17 @@ class Core2FA_ViewModel: ObservableObject {
     
     private func initTimer() {
         guard self.timer?.isValid != true else { return }
-        self.timer = Timer.scheduledTimer(timeInterval: 1.0, target: self, selector: #selector(updateTime), userInfo: nil, repeats: true)
+        self.timer = Timer.scheduledTimer(timeInterval: 0.25, target: self, selector: #selector(tick), userInfo: nil, repeats: true)
     }
     
     private func checkShouldPopView() async {
-        let lockTimeout = UserDefaults.standard.double(forKey: AppSettings.SettingsKeys.lockTimeout.rawValue)
-        let deadline = willResignActiveDate.addingTimeInterval(lockTimeout)
+        let deadline = willResignActiveDate.addingTimeInterval(Self.lockTimeout)
         if Date() <= deadline {
             self.isActive = true
             return
         }
         guard UserDefaultsService.get(key: .storageLocalKeychainEnable) else {
-            self.shouldPopView = true
+            self.isLocked = true
             return
         }
         do {
@@ -281,7 +289,7 @@ class Core2FA_ViewModel: ObservableObject {
             cryptoModule = nil
             self.isActive = true
         } catch {
-            self.shouldPopView = true
+            self.isLocked = true
         }
     }
 

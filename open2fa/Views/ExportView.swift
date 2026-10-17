@@ -14,6 +14,7 @@ struct ExportView: View {
     @Environment(\.presentationMode) var presentationMode
     @EnvironmentObject var core: Core2FA_ViewModel
     @StateObject private var viewModel = ExportViewModel()
+    @FocusState private var passwordFocused: Bool
     
     var body: some View {
         return Form {
@@ -22,6 +23,11 @@ struct ExportView: View {
                     Text("For your protection, we need to identify you. Please enter your password below.")
                 }
                 SecureField("Password", text: $viewModel.passwordEntered)
+                    .focused($passwordFocused)
+                    .submitLabel(.go)
+                    .onSubmit {
+                        if !viewModel.passwordEntered.isEmpty { viewModel.exportButtonAction(core: core) }
+                    }
             }
             
             Section {
@@ -42,11 +48,13 @@ struct ExportView: View {
                     Spacer()
                 }
             })
+            .keyboardShortcut(.defaultAction)
             .disabled(viewModel.passwordEntered.isEmpty || viewModel.isExporting)
         }
 #if os(iOS) && !targetEnvironment(macCatalyst)
         .padding([.top], 1) //Fix for bug with form in center of screen, not on top
 #endif
+        .autofocus($passwordFocused)
         .navigationBarTitle("Export", displayMode: .inline)
         .alert(item: $viewModel.exportResult) { alert in
             Alert(title: Text(alert.title), 

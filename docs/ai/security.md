@@ -2,24 +2,26 @@
 
 ## Модель
 
-- Угрозы: украденный backup `.o2fa`, копия Realm, дамп RAM после background, snapshot в app switcher, другой код в процессе после unlock устройства, офлайн-брут пароля по salt+KVC.
-- Не защищает от jailbreak при открытой сессии (ключ в RAM, пока grace-timeout не истёк) и от владельца Apple ID (private CloudKit).
+- Угрозы: украденный backup `.o2fa`, копия Realm, дамп RAM после background, snapshot в app switcher, запись экрана, другой код в процессе после unlock устройства, офлайн-брут пароля по salt+wrappedDEK, подмена/перестановка записей в iCloud.
+- Не защищает от jailbreak при открытой сессии (DEK в RAM, пока grace-timeout не истёк) и от владельца Apple ID (private CloudKit: он увидит шифротекст и заголовок).
 
 ## Контроли
 
-- AES-256-GCM, отдельный nonce на запись. Тег 16 байт. Legacy IV 16 байт не читается CryptoKit — для v1 остаётся CryptoSwift.
-- KDF v2: PBKDF2-HMAC-SHA256, 600_000 итераций, соль 16 байт из `SecRandomCopyBytes`. Иные числа итераций из сети не применяются (только 4096 и 600_000).
-- Биометрический ключ: чтение/миграция legacy-ключа только с уже оценённым `LAContext`. Ошибка KVC → ключ удаляется.
-- Lock на resign стирает plaintext и копию ключа в `CryptoService`. До timeout session key остаётся в RAM и список собирается заново. После timeout ключ читается из Keychain тем же `LAContext`; неуспех стирает session key и возвращает на пароль.
-- Privacy shield — opaque `UIView` на window в `sceneWillResignActive`, до snapshot. SwiftUI blur сам по себе snapshot не закрывает.
-- Буфер: `expirationDate` 60с, `localOnly`.
-- Экспорт секрета аккаунта: повторный пароль/биометрия, затем decrypt одной записи из Realm (`accountForExport`), не из кэша OTP.
-- Смена пароля и upgrade: если хоть один живой ciphertext не расшифровался — операция отменяется, vault не переписывается.
-- `VaultMigrationWrap` закрывает окно Realm-записан / Keychain-ещё-старый.
-- Cloud PED новее локального KDF → сброс биометрического ключа, pull, пароль. PED с чужими iterations игнорируется.
+- AES-256-GCM, отдельный nonce на запись, тег 16 байт, **AAD = id записи** (шифротекст нельзя переставить на другой id). Legacy IV 16 байт читает только CryptoSwift (v1).
+- KDF: PBKDF2-HMAC-SHA256, 600_000, соль 16 байт из `SecRandomCopyBytes`. Заголовок с другим числом итераций не принимается (`VaultHeader.isSupported`).
+- DEK случаен и не зависит от пароля → смена пароля не перешифровывает данные и не создаёт гонку синхронизации.
+- Заголовок из облака принимается, только если (а) его открывает введённый пароль и он оборачивает тот же DEK, либо (б) новая ревизия оборачивает уже открытый DEK (`dekCheck`).
+- Биометрия: в Keychain лежит DEK под `.biometryCurrentSet`; чтение — через уже оценённый `LAContext`, `touchIDAuthenticationAllowableReuseDuration = 0`. Не сошёлся `dekCheck` → ключ удаляется. Смена набора отпечатков/лица инвалидирует ключ.
+- Lock стирает plaintext и копию ключа в `CryptoService`. Сессия отбрасывается целиком (`SessionController`), после неудачной повторной аутентификации показывается логин.
+- Privacy shield — непрозрачный `UIView` на window (resign/background на iOS, background на Mac, запись экрана).
+- Буфер: `localOnly`; код живёт до конца своего шага, секрет — 60 с.
+- Экспорт секрета аккаунта: повторный пароль/биометрия, затем decrypt одной записи из Realm (`accountForExport`).
+- Бэкап: свой ключ и соль, пароль проверяется перед экспортом. `O2FA_Unencrypted` удалён.
+- Смена пароля и миграция: если хоть один живой ciphertext не расшифровался — операция отменяется.
 
 ## Намеренно не сделано
 
-- Argon2id нет в системе без новой зависимости; PBKDF2 600k — выбранный компромисс на iOS 15.
+- Argon2id: нет в системе без новой зависимости; PBKDF2 600k — выбранный компромисс.
 - Полное затирание Swift `String` пароля невозможно. Стирается `Data` ключа.
-- Realm file не шифруется отдельно: секреты внутри ciphertext. Ключ не в файле Realm.
+- Realm file не шифруется отдельно: секреты внутри ciphertext; ключ не в файле Realm.
+- Офлайн-миграция v1 при включённом iCloud запрещена (иначе два устройства могут разойтись по DEK).
