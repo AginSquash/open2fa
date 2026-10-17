@@ -152,3 +152,6 @@
 "This backup used obsolete MD5 encryption and was re-encrypted." = "This backup used obsolete MD5 encryption and was re-encrypted.";
 "Session timeout" = "Session timeout";
 "Immediately" = "Immediately";
+"Enter your password once to upgrade encryption" = "Enter your password once to upgrade encryption";
+"iCloud is unreachable. Connect to the internet to continue." = "iCloud is unreachable. Connect to the internet to continue.";
+"Another device changed the password first. Try again." = "Another device changed the password first. Try again.";

@@ -21,7 +21,6 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         // This delegate does not imply the connecting scene or session are new (see `application:configurationForConnectingSceneSession` instead).
         
         // Create the SwiftUI view that provides the window contents.
-        let contentView = LoginView()
         
         
         // Use a UIHostingController as window root view controller.
@@ -34,7 +33,12 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             #endif
             
             let window = UIWindow(windowScene: windowScene)
-            window.rootViewController = UIHostingController(rootView: contentView)
+            // Unit tests are hosted by the app; keep the real UI (CloudKit, Keychain) out of them.
+            if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
+                window.rootViewController = UIViewController()
+            } else {
+                window.rootViewController = UIHostingController(rootView: LoginView())
+            }
             self.window = window
             window.makeKeyAndVisible()
         }

@@ -12,6 +12,7 @@ import UniformTypeIdentifiers
 struct ExportView: View {
     
     @Environment(\.presentationMode) var presentationMode
+    @EnvironmentObject var core: Core2FA_ViewModel
     @StateObject private var viewModel = ExportViewModel()
     
     var body: some View {
@@ -27,7 +28,7 @@ struct ExportView: View {
                 Text("🔐 All your codes will remain encrypted with AES-256")
             }
             
-            Button(action: viewModel.exportButtonAction, label: {
+            Button(action: { viewModel.exportButtonAction(core: core) }, label: {
                 HStack {
                     Spacer()
                     if viewModel.isExporting {

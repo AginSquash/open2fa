@@ -25,6 +25,12 @@ enum VaultUnlockError: Error {
     case incompleteVault
     case cryptoFailure
     case keyNotSaved
+    /// v1 vault: biometrics cannot upgrade it, the password is required once.
+    case needsPassword
+    /// iCloud is on, but the vault header could not be reached; upgrading offline could fork the vault.
+    case cloudUnavailable
+    /// Another device changed the vault header first.
+    case headerConflict
 }
 
 struct KDFParams: Codable, Equatable {
@@ -35,13 +41,6 @@ struct KDFParams: Codable, Equatable {
 
     static let legacy = KDFParams(version: 1, iterations: 4096, cipherVersion: 1, saltIsBase64: false)
     static let current = KDFParams(version: 2, iterations: 600_000, cipherVersion: 2, saltIsBase64: true)
-
-    var needsUpgrade: Bool { self != .current }
-
-    func isNewer(than other: KDFParams) -> Bool {
-        if version != other.version { return version > other.version }
-        return iterations > other.iterations
-    }
 
     static func isAllowed(_ params: KDFParams) -> Bool {
         (params.iterations == legacy.iterations || params.iterations == current.iterations)
@@ -71,15 +70,21 @@ enum PasswordPolicy {
 
 final class CryptoService {
     private var key: Data
+    /// Key of the pre-envelope (v1) scheme. Only used to read `cipherVersion == 1` records.
+    private var legacyKey: Data?
 
-    init(key: Data) {
+    init(key: Data, legacyKey: Data? = nil) {
         self.key = key
+        self.legacyKey = legacyKey
     }
 
     func wipe() {
-        guard !key.isEmpty else { return }
-        key.resetBytes(in: 0..<key.count)
+        for index in key.indices { key[index] = 0 }
         key.removeAll()
+        if var legacy = legacyKey {
+            for index in legacy.indices { legacy[index] = 0 }
+        }
+        legacyKey = nil
     }
 
     static func randomBytes(_ count: Int) throws -> Data {
@@ -121,53 +126,68 @@ final class CryptoService {
         return diff == 0
     }
 
-    func encrypt(plaintext: Data) throws -> (iv: Data, ciphertext: Data) {
-        let nonce = AES.GCM.Nonce()
-        let sealed = try AES.GCM.seal(plaintext, using: SymmetricKey(data: key), nonce: nonce)
+    // MARK: Records (nonce stored separately, ciphertext = body + tag)
+
+    func encrypt(plaintext: Data, aad: Data? = nil) throws -> (iv: Data, ciphertext: Data) {
+        let nonce = CryptoKit.AES.GCM.Nonce()
+        let sealed: CryptoKit.AES.GCM.SealedBox
+        if let aad {
+            sealed = try CryptoKit.AES.GCM.seal(plaintext, using: SymmetricKey(data: key), nonce: nonce, authenticating: aad)
+        } else {
+            sealed = try CryptoKit.AES.GCM.seal(plaintext, using: SymmetricKey(data: key), nonce: nonce)
+        }
         return (Data(nonce), sealed.ciphertext + sealed.tag)
     }
 
-    func decrypt(iv: Data, payload: Data, cipherVersion: Int) -> Data? {
+    func decrypt(iv: Data, payload: Data, cipherVersion: Int, aad: Data? = nil) -> Data? {
         if cipherVersion >= KDFParams.current.cipherVersion {
-            return decryptCryptoKit(iv: iv, payload: payload)
+            return decryptCryptoKit(iv: iv, payload: payload, aad: aad)
         }
         return decryptLegacy(iv: iv, payload: payload)
     }
 
-    func openKVC(iv: [UInt8], kvc: Data, cipherVersion: Int) -> Bool {
-        guard let decrypted = decrypt(iv: Data(iv), payload: kvc, cipherVersion: cipherVersion) else { return false }
+    // MARK: v1 verification value
+
+    func openKVC(iv: [UInt8], kvc: Data) -> Bool {
+        guard let decrypted = decrypt(iv: Data(iv), payload: kvc, cipherVersion: 1) else { return false }
         return (try? JSONDecoder().decode(AccountData.self, from: decrypted)) != nil
     }
 
-    func sealKVC() throws -> (iv: Data, kvc: Data) {
-        let dummy = AccountData(
-            name: UUID().uuidString,
-            issuer: UUID().uuidString,
-            secret: try Self.randomBytes(32)
-        )
-        let encoded = try JSONEncoder().encode(dummy)
-        let sealed = try encrypt(plaintext: encoded)
-        return (sealed.iv, sealed.ciphertext)
+    // MARK: Key wrapping (nonce || ciphertext || tag)
+
+    static func seal(_ plaintext: Data, key: Data, aad: Data) throws -> Data {
+        let box = try CryptoKit.AES.GCM.seal(plaintext, using: SymmetricKey(data: key), authenticating: aad)
+        guard let combined = box.combined else { throw CryptoError.encryptFailed }
+        return combined
     }
 
-    private func decryptCryptoKit(iv: Data, payload: Data) -> Data? {
+    static func open(_ combined: Data, key: Data, aad: Data) -> Data? {
+        guard let box = try? CryptoKit.AES.GCM.SealedBox(combined: combined) else { return nil }
+        return try? CryptoKit.AES.GCM.open(box, using: SymmetricKey(data: key), authenticating: aad)
+    }
+
+    private func decryptCryptoKit(iv: Data, payload: Data, aad: Data?) -> Data? {
         guard payload.count > 16, iv.count == 12 else { return nil }
         let ciphertext = payload.prefix(payload.count - 16)
         let tag = payload.suffix(16)
         do {
-            let nonce = try AES.GCM.Nonce(data: iv)
-            let box = try AES.GCM.SealedBox(nonce: nonce, ciphertext: ciphertext, tag: tag)
-            return try AES.GCM.open(box, using: SymmetricKey(data: key))
+            let nonce = try CryptoKit.AES.GCM.Nonce(data: iv)
+            let box = try CryptoKit.AES.GCM.SealedBox(nonce: nonce, ciphertext: ciphertext, tag: tag)
+            if let aad {
+                return try CryptoKit.AES.GCM.open(box, using: SymmetricKey(data: key), authenticating: aad)
+            }
+            return try CryptoKit.AES.GCM.open(box, using: SymmetricKey(data: key))
         } catch {
             return nil
         }
     }
 
     private func decryptLegacy(iv: Data, payload: Data) -> Data? {
-        guard key.count == 32, !iv.isEmpty else { return nil }
+        let legacy = legacyKey ?? key
+        guard legacy.count == 32, !iv.isEmpty else { return nil }
         do {
             let gcm = GCM(iv: [UInt8](iv), mode: .combined)
-            let aes = try AES(key: [UInt8](key), blockMode: gcm, padding: .noPadding)
+            let aes = try AES(key: [UInt8](legacy), blockMode: gcm, padding: .noPadding)
             let decrypted = try aes.decrypt([UInt8](payload))
             return Data(decrypted)
         } catch {

@@ -10,8 +10,6 @@ import Foundation
 
 @MainActor
 class ExportViewModel: ObservableObject {
-    let storage = StorageService.shared
-    
     @Published var passwordEntered = String()
     @Published var exportResult: ExportResult? = nil
     @Published var showExportView = false
@@ -20,52 +18,22 @@ class ExportViewModel: ObservableObject {
     
     private var exportedCount: Int = 0
     
-    func exportButtonAction() {
+    func exportButtonAction(core: Core2FA_ViewModel) {
         guard !isExporting else { return }
         isExporting = true
         let password = passwordEntered
         Task {
             defer { isExporting = false }
-            let params = KeychainService.shared.loadParams()
-            guard KDFParams.isAllowed(params),
-                  let saltString = KeychainService.shared.getSalt(),
-                  let salt = CryptoService.saltData(stored: saltString, isBase64: params.saltIsBase64),
-                  let ivKVC = KeychainService.shared.getIV_KVC(),
-                  let kvc = KeychainService.shared.getKVC() else {
-                showError(.noKVC)
-                return
-            }
-            guard let key = try? await CryptoService.deriveKey(password: password, salt: salt, iterations: params.iterations) else {
+            do {
+                let result = try await core.exportBackup(password: password)
+                self.exportedCount = result.count
+                self.encryptedFile = O2FADocument(accountsFileStruct: result.file)
+                self.showExportView = true
+            } catch VaultUnlockError.wrongPassword {
                 showError(.DecryptError)
-                return
-            }
-            let cryptoModule = CryptoService(key: key)
-            defer { cryptoModule.wipe() }
-            guard cryptoModule.openKVC(iv: ivKVC, kvc: kvc, cipherVersion: params.cipherVersion) else {
-                showError(.DecryptError)
-                return
-            }
-            let fetchedAccountsObj = storage.fetch(by: AccountObject.self).filter { !$0.isDeleted }
-            let accountsData = fetchedAccountsObj.compactMap { AccountData($0, cm: cryptoModule) }
-            guard accountsData.count == fetchedAccountsObj.filter({ $0.account_data?.isEmpty == false }).count else {
+            } catch {
                 showError(.cannotEncode)
-                return
             }
-            self.exportedCount = accountsData.count
-            guard let encodedAccounts = try? JSONEncoder().encode(accountsData),
-                  let sealed = try? cryptoModule.encrypt(plaintext: encodedAccounts) else {
-                showError(.cannotEncode)
-                return
-            }
-            let publicED = PublicEncryptData(salt: saltString, iv_kvc: ivKVC, kvc: kvc, params: params)
-            let accounts = AccountsFileStruct(
-                publicEncryptData: publicED,
-                iv: [UInt8](sealed.iv),
-                accounts: sealed.ciphertext,
-                accountsCipherVersion: KDFParams.current.cipherVersion
-            )
-            self.encryptedFile = O2FADocument(accountsFileStruct: accounts)
-            self.showExportView = true
         }
     }
     

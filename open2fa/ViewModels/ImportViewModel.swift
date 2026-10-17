@@ -60,7 +60,7 @@ class ImportViewModel: ObservableObject {
     }
 
     private func commitImport(_ accounts: [AccountData], legacy: Bool) async {
-        if !UserDefaultsService.get(key: .alreadyInited) {
+        if !UserDefaultsService.get(key: .alreadyInited), StorageService.shared.vaultHeader() == nil {
             KeychainService.shared.reset()
         }
         do {
@@ -94,7 +94,20 @@ class ImportViewModel: ObservableObject {
     }
     
     private func decryptFile(accountsFile: AccountsFileStruct, pass: String) async -> [AccountData]? {
-        let publicData = accountsFile.publicEncryptData
+        if let kdf = accountsFile.exportKDF {
+            guard kdf.iterations == VaultService.iterations,
+                  let salt = Data(base64Encoded: kdf.salt),
+                  let accountsEncrypted = accountsFile.accounts,
+                  let key = try? await CryptoService.deriveKey(password: pass, salt: salt, iterations: kdf.iterations) else { return nil }
+            let crypto = CryptoService(key: key)
+            defer { crypto.wipe() }
+            guard let decrypted = crypto.decrypt(iv: Data(accountsFile.iv), payload: accountsEncrypted,
+                                                 cipherVersion: KDFParams.current.cipherVersion, aad: VaultService.backupAAD) else { return nil }
+            return try? JSONDecoder().decode([AccountData].self, from: decrypted)
+        }
+
+        // 7.0.0 (and early 8.0.0) files carry the vault parameters of the app that wrote them.
+        guard let publicData = accountsFile.publicEncryptData else { return nil }
         let params = publicData.kdfParams
         guard KDFParams.isAllowed(params),
               let salt = CryptoService.saltData(stored: publicData.salt, isBase64: params.saltIsBase64),
@@ -112,7 +125,7 @@ class ImportViewModel: ObservableObject {
             return try? JSONDecoder().decode([AccountData].self, from: decrypted)
         }
 
-        guard cryptoModule.openKVC(iv: publicData.iv_kvc, kvc: publicData.kvc, cipherVersion: params.cipherVersion) else {
+        guard cryptoModule.openKVC(iv: publicData.iv_kvc, kvc: publicData.kvc) else {
             return nil
         }
         return []

@@ -19,7 +19,7 @@ struct PreferencesView: View {
     var body: some View {
             Form {
                 Section(header: Text("Settings")) {
-                    NavigationLink(destination: ExportView(), label: { Text("Export") })
+                    NavigationLink(destination: ExportView().environmentObject(core_driver), label: { Text("Export") })
                     Toggle(isOn: $viewModel.isEnableLocalKeychain) {
                         Text("Enable FaceID / TouchID")
                     }
@@ -28,11 +28,6 @@ struct PreferencesView: View {
                     }
                     NavigationLink(destination: ChangePasswordView().environmentObject(core_driver)) {
                         Text("Change password")
-                    }
-                    if core_driver.needsSecurityUpgrade {
-                        NavigationLink(destination: SecurityUpgradeView().environmentObject(core_driver)) {
-                            Text("Upgrade encryption")
-                        }
                     }
                     if viewModel.showKeychainText {
                         Text("Please, restart app and enter password to appear change")
@@ -220,59 +215,6 @@ struct ChangePasswordView: View {
     }
 }
 
-struct SecurityUpgradeView: View {
-    @EnvironmentObject var core: Core2FA_ViewModel
-    @Environment(\.presentationMode) var presentationMode
-
-    @State private var password = ""
-    @State private var errorMessage: String?
-    @State private var working = false
-
-    var body: some View {
-            Form {
-                Section {
-                    Text("Your vault still uses a weak key derivation. Enter your password to re-encrypt it.")
-                    SecureField("Password", text: $password)
-                }
-                Section {
-                    Button(action: submit, label: {
-                        HStack {
-                            Spacer()
-                            if working { ProgressView() } else { Text("Upgrade encryption") }
-                            Spacer()
-                        }
-                    })
-                    .disabled(working || password.isEmpty)
-                    Button("Not now") {
-                        core.deferSecurityUpgrade = true
-                        presentationMode.wrappedValue.dismiss()
-                    }
-                }
-            }
-            .navigationBarTitle("Upgrade encryption", displayMode: .inline)
-            .alert(isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
-                Alert(title: Text("Error"), message: Text(errorMessage ?? ""), dismissButton: .default(Text("OK")))
-            }
-    }
-
-    private func submit() {
-        guard !working else { return }
-        working = true
-        let entered = password
-        Task {
-            do {
-                try await core.upgradeEncryption(password: entered)
-                presentationMode.wrappedValue.dismiss()
-            } catch let error as VaultUnlockError {
-                errorMessage = error.userFacingMessage
-            } catch {
-                errorMessage = "Unexpected error"
-            }
-            working = false
-        }
-    }
-}
-
 extension VaultUnlockError {
     var userFacingMessage: String {
         switch self {
@@ -288,6 +230,12 @@ extension VaultUnlockError {
             return NSLocalizedString("Please enter your password for further login with Face ID", comment: "")
         case .cryptoFailure:
             return NSLocalizedString("Unexpected error", comment: "")
+        case .needsPassword:
+            return NSLocalizedString("Enter your password once to upgrade encryption", comment: "")
+        case .cloudUnavailable:
+            return NSLocalizedString("iCloud is unreachable. Connect to the internet to continue.", comment: "")
+        case .headerConflict:
+            return NSLocalizedString("Another device changed the password first. Try again.", comment: "")
         }
     }
 }

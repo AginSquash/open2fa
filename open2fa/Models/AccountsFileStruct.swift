@@ -8,19 +8,29 @@
 
 import Foundation
 
+/// Backup key derivation, independent of the vault header.
+struct ExportKDF: Codable, Equatable {
+    let iterations: Int
+    /// base64
+    let salt: String
+}
+
 struct AccountsFileStruct: Codable {
     let core_version: String
-    let publicEncryptData: PublicEncryptData
+    /// 7.0.0 and early 8.0.0 files. Absent in current exports.
+    let publicEncryptData: PublicEncryptData?
+    let exportKDF: ExportKDF?
     let iv: [UInt8]
     let accounts: Data?
     /// Absent in v7 files. Those blobs are CryptoSwift GCM.
     let accountsCipherVersion: Int?
 
-    init(publicEncryptData: PublicEncryptData, iv: [UInt8], accounts: Data?, accountsCipherVersion: Int) {
-        self.core_version = accountsCipherVersion >= KDFParams.current.cipherVersion ? "8.0.0" : "7.0.0"
-        self.publicEncryptData = publicEncryptData
+    init(exportKDF: ExportKDF, iv: [UInt8], accounts: Data) {
+        self.core_version = "8.0.0"
+        self.publicEncryptData = nil
+        self.exportKDF = exportKDF
         self.iv = iv
         self.accounts = accounts
-        self.accountsCipherVersion = accountsCipherVersion
+        self.accountsCipherVersion = KDFParams.current.cipherVersion
     }
 }

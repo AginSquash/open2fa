@@ -22,12 +22,9 @@ class Core2FA_ViewModel: ObservableObject {
     @Published private(set) var timeRemaning: Int = 0
     @Published var isActive: Bool = false
     @Published private(set) var progress: CGFloat = 1.0
-    @Published var needsSecurityUpgrade: Bool = false
-    @Published var deferSecurityUpgrade: Bool = false
 
     private var accountsData = [AccountData]()
-    private var sessionKey: Data?
-    private var kdfParams: KDFParams
+    private var session: VaultSession?
 
     private var storage: StorageService
     var notificationToken: NotificationToken?
@@ -90,6 +87,18 @@ class Core2FA_ViewModel: ObservableObject {
         let data = storage.fetch(by: AccountObject.self).filter { !$0.isDeleted }
         self.accountsData = data.compactMap { AccountData($0, cm: cryptoModule) }.sorted()
         self.codes = getOTPList()
+        upgradeLegacyRecords(data, crypto: cryptoModule)
+    }
+
+    /// Records written by an old client after the vault was upgraded are still v1: re-encrypt them.
+    private func upgradeLegacyRecords(_ objects: [AccountObject], crypto: CryptoService) {
+        let stale = objects.filter { $0.cipherVersion < KDFParams.current.cipherVersion && $0.account_data?.isEmpty == false }
+        guard !stale.isEmpty else { return }
+        let updates = stale.compactMap { object -> AccountBlobUpdate? in
+            guard let account = AccountData(object, cm: crypto) else { return nil }
+            return try? VaultService.reencrypted(account, crypto: crypto)
+        }
+        try? storage.applyUpdates(updates)
     }
     
     func editAccount(serviceID: String, newName: String, newIssuer: String) -> String? {
@@ -147,45 +156,46 @@ class Core2FA_ViewModel: ObservableObject {
     }
 
     func verifyPassword(_ password: String) async -> Bool {
-        guard let sessionKey else { return false }
-        guard let derived = try? await Self.deriveKeychainKey(password: password) else { return false }
-        return CryptoService.constantTimeEqual(derived, sessionKey)
+        guard let session else { return false }
+        return await VaultService.verifyPassword(password, session: session)
     }
 
     func enrollBiometricKey() throws {
-        guard let sessionKey else { throw VaultUnlockError.keyNotSaved }
-        try KeychainService.shared.setKey(sessionKey)
-    }
-
-    func upgradeEncryption(password: String) async throws {
-        guard kdfParams.needsUpgrade else {
-            needsSecurityUpgrade = false
-            return
-        }
-        guard await verifyPassword(password) else { throw VaultUnlockError.wrongPassword }
-        try await reencrypt(to: password)
+        guard let session else { throw VaultUnlockError.keyNotSaved }
+        try KeychainService.shared.setKey(session.dek)
     }
 
     func changePassword(current: String, newPassword: String) async throws {
-        if let reason = PasswordPolicy.rejectionReason(newPassword) {
-            throw VaultUnlockError.weakPassword(reason)
-        }
-        guard await verifyPassword(current) else { throw VaultUnlockError.wrongPassword }
-        try await reencrypt(to: newPassword)
+        guard let session else { throw VaultUnlockError.cryptoFailure }
+        self.session = try await VaultService.changePassword(current: current, newPassword: newPassword, session: session)
     }
-        
-    private init(sessionKey: Data, params: KDFParams, storage: StorageService = .shared, attachLifecycle: Bool) {
-        self.sessionKey = sessionKey
-        self.kdfParams = params
-        self.cryptoModule = CryptoService(key: sessionKey)
+
+    /// Encrypted backup of every live account, under a fresh key derived from `password`.
+    func exportBackup(password: String) async throws -> (file: AccountsFileStruct, count: Int) {
+        guard await verifyPassword(password) else { throw VaultUnlockError.wrongPassword }
+        guard let cryptoModule else { throw VaultUnlockError.cryptoFailure }
+        let live = storage.fetch(by: AccountObject.self).filter { !$0.isDeleted && $0.account_data?.isEmpty == false }
+        let accounts = live.compactMap { AccountData($0, cm: cryptoModule) }
+        guard accounts.count == live.count else { throw VaultUnlockError.incompleteVault }
+        return (try await VaultService.sealBackup(accounts: accounts, password: password), accounts.count)
+    }
+
+    private init(session: VaultSession, storage: StorageService = .shared, attachLifecycle: Bool) {
+        self.session = session
+        self.cryptoModule = CryptoService(key: session.dek, legacyKey: session.legacyKey)
         self.storage = storage
-        self.needsSecurityUpgrade = params.needsUpgrade
 
         guard attachLifecycle else { return }
         self.initTimer()
         self.setObservers()
         self.notificationToken = storage.realm?.observe { [weak self] _, _ in
             self?.updateAccounts()
+        }
+        Task { [weak self] in
+            guard let self, let session = self.session else { return }
+            if let header = await VaultService.refreshHeaderFromCloud(session: session) {
+                self.session?.header = header
+            }
         }
     }
 
@@ -241,7 +251,7 @@ class Core2FA_ViewModel: ObservableObject {
     @objc func didBecomeActiveNotification() {
         Task { @MainActor in
             await checkShouldPopView()
-            guard self.isActive, self.sessionKey != nil else { return }
+            guard self.isActive, self.session != nil else { return }
             self.restoreCryptoModule()
             self.syncTimer()
             self.initTimer()
@@ -266,25 +276,7 @@ class Core2FA_ViewModel: ObservableObject {
         }
         do {
             let context = try await BiometricAuthService.authenticatedContext()
-            guard let key = KeychainService.shared.getKey(context: context),
-                  let iv = KeychainService.shared.getIV_KVC(),
-                  let kvc = KeychainService.shared.getKVC() else {
-                self.shouldPopView = true
-                return
-            }
-            let params = KeychainService.shared.loadParams()
-            let crypto = CryptoService(key: key)
-            let opens = crypto.openKVC(iv: iv, kvc: kvc, cipherVersion: params.cipherVersion)
-            crypto.wipe()
-            guard opens else {
-                KeychainService.shared.removeKey()
-                self.shouldPopView = true
-                return
-            }
-            if var old = sessionKey {
-                old.resetBytes(in: 0..<old.count)
-            }
-            sessionKey = key
+            self.session = try VaultService.session(using: context)
             cryptoModule?.wipe()
             cryptoModule = nil
             self.isActive = true
@@ -302,222 +294,39 @@ class Core2FA_ViewModel: ObservableObject {
 
     private func wipeSession() {
         wipePlaintext()
-        if var key = sessionKey {
-            key.resetBytes(in: 0..<key.count)
-            sessionKey = key
-        }
-        sessionKey = nil
+        session = nil
         isActive = false
     }
 
     private func restoreCryptoModule() {
-        guard cryptoModule == nil, let sessionKey else { return }
-        cryptoModule = CryptoService(key: sessionKey)
-    }
-
-    private func reencrypt(to password: String) async throws {
-        guard let cryptoModule else { throw VaultUnlockError.cryptoFailure }
-        let live = storage.fetch(by: AccountObject.self).filter { !$0.isDeleted && $0.account_data?.isEmpty == false }
-        let decoded = live.compactMap { AccountData($0, cm: cryptoModule) }
-        guard decoded.count == live.count else { throw VaultUnlockError.incompleteVault }
-
-        let params = KDFParams.current
-        let saltString = try CryptoService.generateSalt()
-        guard let salt = CryptoService.saltData(stored: saltString, isBase64: true) else {
-            throw VaultUnlockError.cryptoFailure
-        }
-        let newKey = try await CryptoService.deriveKey(password: password, salt: salt, iterations: params.iterations)
-        let newCrypto = CryptoService(key: newKey)
-        let sealedKVC = try newCrypto.sealKVC()
-        let wrapped = try cryptoModule.encrypt(plaintext: newKey)
-        var updates: [AccountBlobUpdate] = []
-        for account in decoded {
-            let encoded = try JSONEncoder().encode(account)
-            let sealed = try newCrypto.encrypt(plaintext: encoded)
-            updates.append(AccountBlobUpdate(
-                id: account.id,
-                iv: sealed.iv,
-                accountData: sealed.ciphertext,
-                cipherVersion: params.cipherVersion
-            ))
-        }
-
-        let wrap = VaultMigrationWrap()
-        wrap.id = VaultMigrationWrap.singletonID
-        wrap.salt = saltString
-        wrap.ivKVC = sealedKVC.iv
-        wrap.kvc = sealedKVC.kvc
-        wrap.paramsJSON = try JSONEncoder().encode(params)
-        wrap.wrappedKey = wrapped.ciphertext
-        wrap.wrapIV = wrapped.iv
-        wrap.wrapCipherVersion = params.cipherVersion
-
-        try storage.commitReencryption(updates: updates, wrap: wrap)
-        KeychainService.shared.setSalt(salt: saltString)
-        KeychainService.shared.setIV_KVC(iv: [UInt8](sealedKVC.iv))
-        KeychainService.shared.setKVC(kvc: sealedKVC.kvc)
-        KeychainService.shared.saveParams(params)
-        try storage.clearMigrationWrap()
-
-        KeychainService.shared.removeKey()
-        if UserDefaultsService.get(key: .storageLocalKeychainEnable) {
-            try? KeychainService.shared.setKey(newKey)
-        }
-
-        cryptoModule.wipe()
-        self.cryptoModule = newCrypto
-        if var old = sessionKey {
-            old.resetBytes(in: 0..<old.count)
-        }
-        self.sessionKey = newKey
-        self.kdfParams = params
-        self.needsSecurityUpgrade = false
-        updateAccounts()
-
-        if UserDefaultsService.get(key: .cloudSync) {
-            try? await CloudKitService.uploadPublicEncryptData()
-            (UIApplication.shared.delegate as? AppDelegate)?.syncEngine?.pushAll()
-        }
+        guard cryptoModule == nil, let session else { return }
+        cryptoModule = CryptoService(key: session.dek, legacyKey: session.legacyKey)
     }
 }
 
 extension Core2FA_ViewModel {
     static func unlock(password: String, saveKey: Bool, enforcePolicy: Bool) async throws -> Core2FA_ViewModel {
-        if enforcePolicy, let reason = PasswordPolicy.rejectionReason(password) {
-            throw VaultUnlockError.weakPassword(reason)
-        }
-        if KeychainService.shared.getKVC() == nil {
-            if UserDefaultsService.get(key: .alreadyInited) || StorageService.shared.hasLiveCiphertext() {
-                throw VaultUnlockError.needsRecovery
-            }
-            return try await bootstrap(password: password, saveKey: saveKey)
-        }
-
-        let key = try await deriveKeychainKey(password: password)
-        let params = KeychainService.shared.loadParams()
-        guard let iv = KeychainService.shared.getIV_KVC(),
-              let kvc = KeychainService.shared.getKVC() else {
-            throw VaultUnlockError.needsRecovery
-        }
-        let crypto = CryptoService(key: key)
-        guard crypto.openKVC(iv: iv, kvc: kvc, cipherVersion: params.cipherVersion) else {
-            crypto.wipe()
-            throw VaultUnlockError.wrongPassword
-        }
-        let resolved = try resolvePendingWrap(using: crypto, currentKey: key, currentParams: params)
-        crypto.wipe()
-        if saveKey && !resolved.params.needsUpgrade && (!UserDefaultsService.get(key: .biometricKeyStored) || resolved.key != key) {
-            try? KeychainService.shared.setKey(resolved.key)
-        }
-        let core = Core2FA_ViewModel(sessionKey: resolved.key, params: resolved.params, attachLifecycle: true)
-        if resolved.params.needsUpgrade {
-            do {
-                try await core.reencrypt(to: password)
-            } catch {
-                core.needsSecurityUpgrade = true
-                _debugPrint(error)
-            }
-        }
+        let session = try await VaultService.unlock(password: password, saveKey: saveKey, enforcePolicy: enforcePolicy)
+        let core = Core2FA_ViewModel(session: session, attachLifecycle: true)
         core.isActive = true
         return core
     }
 
     static func unlockWithBiometrics() async throws -> Core2FA_ViewModel {
-        let context = try await BiometricAuthService.authenticatedContext()
-        guard let key = KeychainService.shared.getKey(context: context) else {
-            throw VaultUnlockError.keyNotSaved
-        }
-        let params = KeychainService.shared.loadParams()
-        guard let iv = KeychainService.shared.getIV_KVC(),
-              let kvc = KeychainService.shared.getKVC() else {
-            KeychainService.shared.removeKey()
-            throw VaultUnlockError.needsRecovery
-        }
-        let crypto = CryptoService(key: key)
-        guard crypto.openKVC(iv: iv, kvc: kvc, cipherVersion: params.cipherVersion) else {
-            crypto.wipe()
-            KeychainService.shared.removeKey()
-            throw VaultUnlockError.wrongPassword
-        }
-        let resolved = try resolvePendingWrap(using: crypto, currentKey: key, currentParams: params)
-        crypto.wipe()
-        if resolved.key != key {
-            try? KeychainService.shared.setKey(resolved.key, context: context)
-        }
-        let core = Core2FA_ViewModel(sessionKey: resolved.key, params: resolved.params, attachLifecycle: true)
-        core.needsSecurityUpgrade = resolved.params.needsUpgrade
+        let session = try await VaultService.unlockWithBiometrics()
+        let core = Core2FA_ViewModel(session: session, attachLifecycle: true)
         core.isActive = true
         return core
-    }
-
-    private static func bootstrap(password: String, saveKey: Bool) async throws -> Core2FA_ViewModel {
-        let params = KDFParams.current
-        let saltString = try CryptoService.generateSalt()
-        guard let salt = CryptoService.saltData(stored: saltString, isBase64: true) else {
-            throw VaultUnlockError.cryptoFailure
-        }
-        let key = try await CryptoService.deriveKey(password: password, salt: salt, iterations: params.iterations)
-        let crypto = CryptoService(key: key)
-        let sealed = try crypto.sealKVC()
-        crypto.wipe()
-        KeychainService.shared.setSalt(salt: saltString)
-        KeychainService.shared.setIV_KVC(iv: [UInt8](sealed.iv))
-        KeychainService.shared.setKVC(kvc: sealed.kvc)
-        KeychainService.shared.saveParams(params)
-        if saveKey {
-            try? KeychainService.shared.setKey(key)
-        }
-        let core = Core2FA_ViewModel(sessionKey: key, params: params, attachLifecycle: true)
-        core.isActive = true
-        return core
-    }
-
-    private static func deriveKeychainKey(password: String) async throws -> Data {
-        let params = KeychainService.shared.loadParams()
-        guard KDFParams.isAllowed(params),
-              let saltString = KeychainService.shared.getSalt(),
-              let salt = CryptoService.saltData(stored: saltString, isBase64: params.saltIsBase64) else {
-            throw VaultUnlockError.needsRecovery
-        }
-        do {
-            return try await CryptoService.deriveKey(password: password, salt: salt, iterations: params.iterations)
-        } catch {
-            throw VaultUnlockError.cryptoFailure
-        }
-    }
-
-    private static func resolvePendingWrap(using crypto: CryptoService, currentKey: Data, currentParams: KDFParams) throws -> (key: Data, params: KDFParams) {
-        guard let wrap = StorageService.shared.migrationWrap() else {
-            return (currentKey, currentParams)
-        }
-        if KeychainService.shared.getSalt() == wrap.salt {
-            try StorageService.shared.clearMigrationWrap()
-            return (currentKey, currentParams)
-        }
-        guard let newKey = crypto.decrypt(iv: wrap.wrapIV, payload: wrap.wrappedKey, cipherVersion: wrap.wrapCipherVersion),
-              let adopted = try? JSONDecoder().decode(KDFParams.self, from: wrap.paramsJSON),
-              KDFParams.isAllowed(adopted) else {
-            throw VaultUnlockError.incompleteVault
-        }
-        let checker = CryptoService(key: newKey)
-        let opens = checker.openKVC(iv: [UInt8](wrap.ivKVC), kvc: wrap.kvc, cipherVersion: adopted.cipherVersion)
-        checker.wipe()
-        guard opens else { throw VaultUnlockError.incompleteVault }
-
-        KeychainService.shared.setSalt(salt: wrap.salt)
-        KeychainService.shared.setIV_KVC(iv: [UInt8](wrap.ivKVC))
-        KeychainService.shared.setKVC(kvc: wrap.kvc)
-        KeychainService.shared.saveParams(adopted)
-        try StorageService.shared.clearMigrationWrap()
-        return (newKey, adopted)
     }
 }
 
 extension Core2FA_ViewModel {
     static var TestModel: Core2FA_ViewModel {
+        let dek = Data(repeating: 0x11, count: 32)
+        let header = VaultHeader(iterations: VaultService.iterations, salt: Data(repeating: 1, count: 16),
+                                 wrappedDEK: Data(), legacyWrapped: nil, dekCheck: Data())
         let core = Core2FA_ViewModel(
-            sessionKey: Data(repeating: 0x11, count: 32),
-            params: .current,
+            session: VaultSession(dek: dek, legacyKey: nil, header: header),
             storage: StorageService(inMemory: true),
             attachLifecycle: true
         )

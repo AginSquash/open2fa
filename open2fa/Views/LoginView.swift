@@ -93,14 +93,14 @@ struct LoginView: View {
                         })
                         .disabled(vm.isDisableLoginButton)
                                                 
-                        if vm.remoteCryptoUpdated {
-                            Text("iCloud has a newer encryption setup. Enter your password.")
+                        if vm.isLegacyVault {
+                            Text("Enter your password once to upgrade encryption")
                                 .font(.footnote)
                                 .foregroundColor(.secondary)
                                 .multilineTextAlignment(.center)
                                 .padding(.horizontal)
                         }
-                        if !vm.isFirstRun && vm.isEnablelocalKeychain && !vm.remoteCryptoUpdated {
+                        if !vm.isFirstRun && vm.isEnablelocalKeychain && !vm.isLegacyVault {
                             VStack {
                                 Text("- or -")
                                     .foregroundColor(.secondary)
@@ -179,6 +179,9 @@ struct LoginView: View {
             action = { }
         case .needsRecovery:
             message = "Vault check data is missing. Restore from an export instead of creating a new password."
+            action = { }
+        case .vault:
+            message = error.message ?? "Unexpected error"
             action = { }
         case .weakPassword:
             message = error.message ?? "Password must be at least 12 characters"

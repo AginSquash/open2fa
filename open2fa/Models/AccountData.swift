@@ -39,7 +39,7 @@ extension AccountData {
     
     init?(_ object: AccountObject, cm: CryptoService) {
         guard let data = object.account_data, !data.isEmpty else { return nil }
-        guard let decrypted = cm.decrypt(iv: object.iv, payload: data, cipherVersion: object.cipherVersion),
+        guard let decrypted = cm.decrypt(iv: object.iv, payload: data, cipherVersion: object.cipherVersion, aad: Data(object.id.utf8)),
               let decoded = try? JSONDecoder().decode(AccountData.self, from: decrypted) else { return nil }
         self = decoded
     }

@@ -24,6 +24,7 @@ enum RealmBootstrap {
                 newObject?["cipherVersion"] = 1
             }
         }
+        // 2: VaultHeaderObject added, VaultMigrationWrap (never released) dropped.
     }
 
     static func configuration(inMemory: Bool) -> Realm.Configuration {
@@ -31,26 +32,16 @@ enum RealmBootstrap {
         if memory {
             return Realm.Configuration(
                 inMemoryIdentifier: "inMemory",
-                schemaVersion: 1,
+                schemaVersion: 2,
                 migrationBlock: migrate
             )
         }
-        return Realm.Configuration(schemaVersion: 1, migrationBlock: migrate)
+        return Realm.Configuration(schemaVersion: 2, migrationBlock: migrate)
     }
 
     static func installDefault() {
         Realm.Configuration.defaultConfiguration = configuration(inMemory: false)
     }
-}
-
-struct MigrationWrapDTO {
-    let salt: String
-    let ivKVC: Data
-    let kvc: Data
-    let paramsJSON: Data
-    let wrappedKey: Data
-    let wrapIV: Data
-    let wrapCipherVersion: Int
 }
 
 @MainActor
@@ -110,8 +101,38 @@ final class StorageService {
         realm?.object(ofType: AccountObject.self, forPrimaryKey: id)
     }
 
-    func commitReencryption(updates: [AccountBlobUpdate], wrap: VaultMigrationWrap) throws {
+    // MARK: Vault header
+
+    func vaultHeader() -> VaultHeader? {
+        guard let object = realm?.object(ofType: VaultHeaderObject.self, forPrimaryKey: VaultHeaderObject.singletonID),
+              let header = try? JSONDecoder().decode(VaultHeader.self, from: object.payload),
+              header.isSupported else { return nil }
+        return header
+    }
+
+    func saveVaultHeader(_ header: VaultHeader) throws {
         guard let storage = realm else { throw VaultUnlockError.cryptoFailure }
+        let payload = try JSONEncoder().encode(header)
+        try storage.write {
+            let object = VaultHeaderObject()
+            object.payload = payload
+            storage.add(object, update: .all)
+        }
+    }
+
+    func deleteVaultHeader() throws {
+        guard let storage = realm else { return }
+        try storage.write {
+            if let object = storage.object(ofType: VaultHeaderObject.self, forPrimaryKey: VaultHeaderObject.singletonID) {
+                storage.delete(object)
+            }
+        }
+    }
+
+    /// Records and header change in one Realm transaction, so a crash cannot leave them out of step.
+    func commitMigration(updates: [AccountBlobUpdate], header: VaultHeader) throws {
+        guard let storage = realm else { throw VaultUnlockError.cryptoFailure }
+        let payload = try JSONEncoder().encode(header)
         try storage.write {
             for update in updates {
                 guard let object = storage.object(ofType: AccountObject.self, forPrimaryKey: update.id) else { continue }
@@ -119,35 +140,26 @@ final class StorageService {
                 object.account_data = update.accountData
                 object.cipherVersion = update.cipherVersion
             }
-            let deleted = storage.objects(AccountObject.self).filter("isDeleted == true")
-            for object in deleted {
+            for object in storage.objects(AccountObject.self).filter("isDeleted == true") {
                 object.account_data = Data()
                 object.iv = Data()
             }
-            storage.add(wrap, update: .modified)
+            let headerObject = VaultHeaderObject()
+            headerObject.payload = payload
+            storage.add(headerObject, update: .all)
         }
     }
 
-    func migrationWrap() -> MigrationWrapDTO? {
-        guard let wrap = realm?.object(ofType: VaultMigrationWrap.self, forPrimaryKey: VaultMigrationWrap.singletonID) else {
-            return nil
-        }
-        return MigrationWrapDTO(
-            salt: wrap.salt,
-            ivKVC: wrap.ivKVC,
-            kvc: wrap.kvc,
-            paramsJSON: wrap.paramsJSON,
-            wrappedKey: wrap.wrappedKey,
-            wrapIV: wrap.wrapIV,
-            wrapCipherVersion: wrap.wrapCipherVersion
-        )
-    }
-
-    func clearMigrationWrap() throws {
-        guard let storage = realm else { return }
+    /// Re-encrypts records that still carry v1 ciphertext (pushed by an old client after the upgrade).
+    func applyUpdates(_ updates: [AccountBlobUpdate]) throws {
+        guard let storage = realm, !updates.isEmpty else { return }
         try storage.write {
-            if let wrap = storage.object(ofType: VaultMigrationWrap.self, forPrimaryKey: VaultMigrationWrap.singletonID) {
-                storage.delete(wrap)
+            for update in updates {
+                guard let object = storage.object(ofType: AccountObject.self, forPrimaryKey: update.id),
+                      !object.isDeleted else { continue }
+                object.iv = update.iv
+                object.account_data = update.accountData
+                object.cipherVersion = update.cipherVersion
             }
         }
     }

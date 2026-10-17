@@ -77,8 +77,10 @@ class PreferencesViewModel: ObservableObject {
         let delegate = UIApplication.shared.delegate as! AppDelegate
         delegate.syncEngine = nil
         UserDefaultsService.set(false, forKey: .cloudSync)
-        Task { try? await CloudKitService.deleteAllAccounts() }
-        Task { try? await CloudKitService.deleteAllPublicEncryptData() }
+        Task {
+            try? await CloudKitService.deleteAllAccounts()
+            try? await CloudKitService.deleteAllVaultMetadata()
+        }
         isCloudAlreadyUsed = false
     }
     
@@ -89,14 +91,16 @@ class PreferencesViewModel: ObservableObject {
             SyncObject(type: AccountObject.self)
         ])
         delegate.syncEngine?.pushAll()
-        Task { try? await CloudKitService.uploadPublicEncryptData() }
+        if case .v2(let header) = VaultService.state() {
+            Task { _ = try? await CloudKitService.claimVaultHeader(header) }
+        }
         isCloudAlreadyUsed = true
     }
     
     func deleteFromCloudAndEnableSync() {
         Task {
             try? await CloudKitService.deleteAllAccounts()
-            try? await CloudKitService.deleteAllPublicEncryptData()
+            try? await CloudKitService.deleteAllVaultMetadata()
             
             await MainActor.run {
                 self.enableCloud()
@@ -105,10 +109,11 @@ class PreferencesViewModel: ObservableObject {
     }
     
     private func getSavedFromCloud() async {
-        let records = try? await CloudKitService.fetchPublicEncryptData()
-        guard let records = records else { return }
+        let header = try? await CloudKitService.fetchVaultHeader()
+        let legacy = try? await CloudKitService.fetchPublicEncryptData()
+        guard header != nil || legacy != nil else { return }
         await MainActor.run {
-            isCloudAlreadyUsed = !records.isEmpty
+            isCloudAlreadyUsed = header != nil || legacy?.isEmpty == false
         }
     }
     

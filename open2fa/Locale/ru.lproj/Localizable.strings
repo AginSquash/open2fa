@@ -156,3 +156,6 @@
 "This backup used obsolete MD5 encryption and was re-encrypted." = "Эта копия использовала устаревшее шифрование MD5 и была перешифрована.";
 "Session timeout" = "Таймаут сессии";
 "Immediately" = "Сразу";
+"Enter your password once to upgrade encryption" = "Введите пароль один раз, чтобы обновить шифрование";
+"iCloud is unreachable. Connect to the internet to continue." = "iCloud недоступен. Подключитесь к интернету, чтобы продолжить.";
+"Another device changed the password first. Try again." = "Пароль уже изменён на другом устройстве. Повторите попытку.";
