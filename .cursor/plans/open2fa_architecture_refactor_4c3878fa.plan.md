@@ -1,36 +1,39 @@
 ---
-name: open2fa architecture refactor
-overview: "Инкрементальный рефакторинг open2fa: разбить «God ViewModel» Core2FA_ViewModel, выделить чистые слои Domain / Data / Presentation, устранить дубли криптобутстрапа и доступ к AppDelegate из VM. Realm/IceCream/CloudKit/формат .o2fa сохраняются."
+name: open2fa architecture refactor (устарел)
+overview: "УСТАРЕЛ, заменён планом open2fa_improvement_roadmap_68c629a2.plan.md. Написан 2026-10-14 до коммитов ff364ae/a5566ff/fa70cb7: крипта переписана иначе (VaultService, DEK/KEK), парсер otpauth и docs/ai сделаны; невыполненное перенесено в новый план."
 todos:
   - id: phase1-cleanup
-    content: "Фаза 1: cleanup и quick safety (force-unwraps, try!, legacy файлы, _debugPrint)"
-    status: pending
+    content: "Фаза 1: cleanup и quick safety (try! и realm! убраны; остаток → новый план 0.4, 1.1)"
+    status: cancelled
   - id: phase2-crypto
-    content: "Фаза 2: выделить CryptoBootstrap и CryptoVault, убрать 4 дубля bootstrap-логики"
-    status: pending
+    content: "Фаза 2: CryptoBootstrap/CryptoVault (сделано иначе: VaultService + VaultHeader, DEK/KEK)"
+    status: completed
   - id: phase3-repo
-    content: "Фаза 3: выделить AccountRepository, убрать крипто из Models, декрипт на фон"
-    status: pending
+    content: "Фаза 3: AccountRepository (→ новый план 2.1)"
+    status: cancelled
   - id: phase4-sync
-    content: "Фаза 4: SyncCoordinator, удалить все UIApplication.shared.delegate as! AppDelegate"
-    status: pending
+    content: "Фаза 4: SyncCoordinator (→ новый план 2.2)"
+    status: cancelled
   - id: phase5-vm
-    content: "Фаза 5: Core2FA_ViewModel → OTPListViewModel, OTPGenerator, AppLockController на scenePhase"
-    status: pending
+    content: "Фаза 5: разделить Core2FA_ViewModel, lock на scenePhase (таймер от часов сделан; остальное → новый план 2.3)"
+    status: cancelled
   - id: phase6-di
-    content: "Фаза 6: AppDependencies + убрать .shared из новых мест"
-    status: pending
+    content: "Фаза 6: AppDependencies (→ новый план 2.4)"
+    status: cancelled
   - id: phase7-parser
-    content: "Фаза 7: OTPAuthURLParser, AddCodeViewModel, починить onReceive в ContentView"
-    status: pending
+    content: "Фаза 7: OTPAuthURL + тесты, onReceive исправлен (AddCodeViewModel → новый план 2.3)"
+    status: completed
   - id: phase8-tests
-    content: "Фаза 8: юнит-тесты crypto / repository / OTP-парсер / OTP-генератор"
-    status: pending
+    content: "Фаза 8: тесты vault/миграция/бэкап/OTP/URI/QR есть (repository и golden → новый план 1.3, 2.1)"
+    status: cancelled
   - id: phase9-docs
-    content: "Фаза 9: заполнить /docs/ai/ (index, architecture, conventions, glossary)"
-    status: pending
+    content: "Фаза 9: docs/ai заполнен (index, architecture, components, conventions, security)"
+    status: completed
 isProject: false
 ---
+
+> **Устарел.** Актуальный план — [open2fa_improvement_roadmap_68c629a2.plan.md](open2fa_improvement_roadmap_68c629a2.plan.md). Раздел «Что НЕ делаем» больше не соответствует коду: PBKDF2-параметры, KVC и формат `.o2fa` уже изменены (v2/v8). Файл сохранён как история.
+
 
 ## Текущая архитектура и ключевые проблемы
 
