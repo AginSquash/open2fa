@@ -109,22 +109,4 @@ class CloudKitService {
         let ids = records.map { $0.recordID }
         _ = try await CKContainer.default().privateCloudDatabase.modifyRecords(saving: [], deleting: ids)
     }
-    
-    
-    // Not used rn
-    static func createZone() {
-        let cloudContainer = CKContainer.default()
-        let privateDatabase = cloudContainer.privateCloudDatabase
-        let zone = CKRecordZone(zoneName: CloudKitService.accountObjectZoneName)
-        let saveOperation = CKModifyRecordZonesOperation(recordZonesToSave: [zone])
-        privateDatabase.add(saveOperation)
-    }
-    
-    static func deleteZone() {
-        let cloudContainer = CKContainer.default()
-        let privateDatabase = cloudContainer.privateCloudDatabase
-        let zone = CKRecordZone(zoneName: CloudKitService.accountObjectZoneName)
-        let deleteOperation = CKModifyRecordZonesOperation(recordZoneIDsToDelete: [zone.zoneID])
-        privateDatabase.add(deleteOperation)
-    }
 }

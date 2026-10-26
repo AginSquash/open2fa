@@ -37,15 +37,19 @@ struct ContentView: View {
             ZStack {
                 List(visibleCodes, selection: $selection) { c in
                     HStack {
-                        TimeLeftView(period: c.period, paused: !core_driver.isActive)
-                            .frame(width: 30, height: 30, alignment: .center)
+                        if c.type == .TOTP, c.currentCode != nil {
+                            TimeLeftView(period: c.period, paused: !core_driver.isActive)
+                                .frame(width: 30, height: 30, alignment: .center)
+                        }
                         CodePreview(code: c)
                             .padding(.leading, 5)
                     }
                     .tag(c.id)
                     .hoverEffect()
                     .contextMenu {
-                        Button("Copy", systemImage: "doc.on.doc") { copy(c) }
+                        if c.currentCode != nil {
+                            Button("Copy", systemImage: "doc.on.doc") { copy(c) }
+                        }
                         Button("Edit", systemImage: "square.and.pencil") { path.append(.edit(id: c.id)) }
                         Button("Delete", systemImage: "trash", role: .destructive) { pendingDelete = c }
                     }
@@ -65,6 +69,16 @@ struct ContentView: View {
                         .padding()
                 } else if visibleCodes.isEmpty {
                     ContentUnavailableView.search(text: query)
+                }
+            }
+            .safeAreaInset(edge: .top) {
+                if core_driver.undecryptableCount > 0 {
+                    Text(String(format: NSLocalizedString("%d records could not be opened. They may belong to another vault or a newer version of the app.", comment: ""), core_driver.undecryptableCount))
+                        .font(.footnote)
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(10)
+                        .background(Color.orange)
                 }
             }
             .navigationTitle("Open2FA")
@@ -116,7 +130,8 @@ struct ContentView: View {
     }
 
     private func copy(_ code: AccountCurrentCode) {
-        SensitivePasteboard.copy(code.currentCode, lifetime: code.remaining(at: Date()) + 1)
+        guard let value = code.currentCode else { return }
+        SensitivePasteboard.copy(value, lifetime: code.remaining(at: Date()) + 1)
     }
 
     /// With a single search result and nothing selected, Return copies it.

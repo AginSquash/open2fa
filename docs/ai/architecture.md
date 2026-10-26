@@ -16,10 +16,14 @@ Open2FA — локальный 2FA vault (iOS 17+ / Mac Catalyst 17+), SwiftUI.
 
 ## Слои
 
-- Views → ViewModels (`@MainActor`) → Services.
+- Views → ViewModels (`@MainActor`) → `AccountRepository` / `SyncCoordinator` / Services.
 - `VaultService` — жизненный цикл vault: create, unlock, миграция v1→v2, смена пароля, синхронизация заголовка, бэкап. Единственное место с этой логикой.
 - `Core2FA_ViewModel` — сессия: DEK в RAM, расшифрованные аккаунты, таймер кодов, lock/wipe. Крипто-оркестрации в нём нет.
 - `SessionController` + `RootView` — владеют сессией. Блокировка = сессия отбрасывается и показывается `LoginView` (нет вложенных `NavigationView` и скрытых `NavigationLink`).
+- iCloud: тумблер «Sync on this device» только останавливает `SyncEngine` и пишет `cloudSync`. Удаление из iCloud — отдельная кнопка. Объединение только если `header.dekMatches(session.dek)`; иначе только замена. Ошибки удаления показываются, не глотаются.
+- HOTP из legacy виден в списке без кода (`currentCode == nil`), копирование выключено, удаление доступно.
+- `undecryptableCount` — живой шифротекст, который не открылся. Такие записи не удаляются и не перезаписываются.
+- `.o2fa` — UTType `com.vladvrublevsky.open2fa.vault` (`UTType.o2fa`). Чтение файлов — `BackupReader` (v8 / v7 / legacy).
 - `LoginViewModel` — первый запуск, пароль, биометрия, cloud restore.
 - `StorageService` — единственный Realm (schemaVersion 2). `KeychainService` — секретный материал (в тестах `inMemory`). `CryptoService` — KDF и AES-GCM.
 

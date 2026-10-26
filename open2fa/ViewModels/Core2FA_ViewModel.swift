@@ -10,8 +10,6 @@ import Foundation
 import SwiftUI
 import GAuthDecrypt
 import CloudKit
-import RealmSwift
-import SwiftOTP
 import Combine
 import UIKit
 
@@ -19,14 +17,14 @@ import UIKit
 class Core2FA_ViewModel: ObservableObject {
     
     @Published private(set) var codes: [AccountCurrentCode] = []
+    /// Live ciphertext that did not decrypt. Never deleted or rewritten automatically.
+    @Published private(set) var undecryptableCount: Int = 0
     @Published var isActive: Bool = false
 
     private var accountsData = [AccountData]()
     private var session: VaultSession?
 
-    private var storage: StorageService
-    var notificationToken: NotificationToken?
-    
+    private var repository: AccountRepository
     private var cryptoModule: CryptoService?
     
     private var willResignActiveDate = Date()
@@ -67,63 +65,61 @@ class Core2FA_ViewModel: ObservableObject {
     
     func getOTPList() -> [AccountCurrentCode] {
         let now = Date()
-        return accountsData.compactMap { account in
-            account.code(at: now).map { AccountCurrentCode(account, currentCode: $0) }
+        return accountsData.map { account in
+            AccountCurrentCode(account, currentCode: account.code(at: now))
         }
     }
     
     func addAccount(name: String, issuer: String, secret: String, digits: Int = 6, period: Int = 30, algorithm: OTPHashAlgorithm = .sha1) -> String? {
-        guard let cryptoModule else { return "Locked" }
+        guard cryptoModule != nil else { return "Locked" }
         guard let decoded = secret.base32DecodedData else { return "Incorrect secret" }
 
         let newAccount = AccountData(name: name, issuer: issuer, secret: decoded, digits: digits, period: period, algorithm: algorithm)
         guard newAccount.code(at: Date()) != nil else { return "Incorrect secret" }
-        let accountObject = AccountObject(newAccount, cm: cryptoModule)
-        guard accountObject.account_data != nil else { return "Cannot encrypt" }
-        try? storage.saveOrUpdateObject(object: accountObject)
-        
+        do {
+            try repository.add(newAccount)
+        } catch {
+            return "Cannot encrypt"
+        }
+
         self.accountsData.append(newAccount)
         self.codes = getOTPList()
-        
         return nil
     }
-    
+
     func updateAccounts() {
-        guard let cryptoModule else { return }
-        let data = storage.fetch(by: AccountObject.self).filter { !$0.isDeleted }
-        self.accountsData = data.compactMap { AccountData($0, cm: cryptoModule) }.sorted()
-        self.codes = getOTPList()
-        upgradeLegacyRecords(data, crypto: cryptoModule)
+        Task { await reloadAccounts() }
     }
 
-    /// Records written by an old client after the vault was upgraded are still v1: re-encrypt them.
-    private func upgradeLegacyRecords(_ objects: [AccountObject], crypto: CryptoService) {
-        let stale = objects.filter { $0.cipherVersion < KDFParams.current.cipherVersion && $0.account_data?.isEmpty == false }
-        guard !stale.isEmpty else { return }
-        let updates = stale.compactMap { object -> AccountBlobUpdate? in
-            guard let account = AccountData(object, cm: crypto) else { return nil }
-            return try? VaultService.reencrypted(account, crypto: crypto)
-        }
-        try? storage.applyUpdates(updates)
+    func reloadAccounts() async {
+        guard cryptoModule != nil else { return }
+        await repository.refresh()
+        applyRepositorySnapshot()
+    }
+
+    private func applyRepositorySnapshot() {
+        accountsData = repository.lastAccounts
+        undecryptableCount = repository.undecryptableCount
+        codes = getOTPList()
     }
     
     func editAccount(serviceID: String, newName: String, newIssuer: String) -> String? {
-        guard let cryptoModule else { return "Locked" }
+        guard cryptoModule != nil else { return "Locked" }
         guard let index = self.accountsData.firstIndex(where: { $0.id == serviceID }) else { return nil }
         accountsData[index].name = newName
         accountsData[index].issuer = newIssuer
         accountsData[index].modified_date = Date()
-        
-        let accountObject = AccountObject(accountsData[index], cm: cryptoModule)
-        guard accountObject.account_data != nil else { return "Cannot encrypt" }
-        try? storage.saveOrUpdateObject(object: accountObject)
-        
+        do {
+            try repository.update(accountsData[index])
+        } catch {
+            return "Cannot encrypt"
+        }
         self.codes = getOTPList()
         return nil
     }
     
     func deleteService(uuid: String) {
-        try? storage.deleteObjectWithId(type: AccountObject.self, id: uuid)
+        try? repository.delete(id: uuid)
         accountsData.removeAll { $0.id == uuid }
         withAnimation {
             self.codes.removeAll(where: { $0.id == uuid } )
@@ -131,34 +127,66 @@ class Core2FA_ViewModel: ObservableObject {
     }
 
     func accountForExport(id: String) -> AccountData? {
-        guard let cryptoModule,
-              let object = storage.account(id: id),
-              !object.isDeleted else { return nil }
-        return AccountData(object, cm: cryptoModule)
+        guard cryptoModule != nil else { return nil }
+        return repository.account(id: id)
     }
     
-    func importFromGAuth(gauthString: String) -> Int {
-     guard let decryprtedGAuth = GAuthDecryptFrom(string: gauthString) else {
-            return 0
+    func importFromGAuth(gauthString: String) -> GAuthImportResult {
+        guard let decryptedAccounts = GAuthDecryptFrom(string: gauthString) else {
+            return GAuthImportResult(imported: 0, skippedHOTP: 0, failed: 1)
         }
-        
-        var count = 0
-        for decrypted in decryprtedGAuth {
-            if decrypted.type == .hotp { continue }
-            
-            _ = self.addAccount(name: decrypted.name, issuer: decrypted.issuer, secret: decrypted.secret)
-            count += 1
+
+        var result = GAuthImportResult(imported: 0, skippedHOTP: 0, failed: 0)
+        for decrypted in decryptedAccounts {
+            if decrypted.type == .hotp {
+                result.skippedHOTP += 1
+                continue
+            }
+            guard decrypted.type == .totp else {
+                result.failed += 1
+                continue
+            }
+            let algorithm: OTPHashAlgorithm
+            switch decrypted.algorithm {
+            case .sha1, .unspecified:
+                algorithm = .sha1
+            case .sha256:
+                algorithm = .sha256
+            case .sha512:
+                algorithm = .sha512
+            case .md5:
+                result.failed += 1
+                continue
+            }
+            let error = addAccount(
+                name: decrypted.name,
+                issuer: decrypted.issuer,
+                secret: decrypted.secret,
+                digits: Self.googleDigitCount(decrypted.digitsRawValue),
+                algorithm: algorithm
+            )
+            if error == nil {
+                result.imported += 1
+            } else {
+                result.failed += 1
+            }
         }
-        
-        return count
+        return result
+    }
+
+    /// Google's migration payload stores DigitCount (0 unspecified, 1 = six, 2 = eight), not the digit width.
+    private static func googleDigitCount(_ raw: Int) -> Int {
+        switch raw {
+        case 2: return 8
+        case 6, 7, 8: return raw
+        default: return 6
+        }
     }
 
     func importAccounts(accounts: [AccountData]) throws {
-        guard let cryptoModule else { throw VaultUnlockError.cryptoFailure }
-        let accountObjects = accounts.map { AccountObject($0, cm: cryptoModule) }
-        guard accountObjects.allSatisfy({ $0.account_data != nil }) else { throw VaultUnlockError.cryptoFailure }
-        try storage.saveOrUpdateAllObjects(objects: accountObjects)
-        updateAccounts()
+        guard cryptoModule != nil else { throw VaultUnlockError.cryptoFailure }
+        try repository.importAll(accounts)
+        awaitReload()
     }
 
     func verifyPassword(_ password: String) async -> Bool {
@@ -171,6 +199,28 @@ class Core2FA_ViewModel: ObservableObject {
         try KeychainService.shared.setKey(session.dek)
     }
 
+    /// True when the iCloud header wraps this session's DEK. A mismatch is a different vault.
+    func vaultHeaderMatches(_ header: VaultHeader) -> Bool {
+        guard let dek = session?.dek else { return false }
+        return header.dekMatches(dek)
+    }
+
+    var localHeaderRevision: Int { session?.header.revision ?? 0 }
+
+    /// Adopts a newer cloud header that wraps the current DEK. `cloudSync` must already be true.
+    func adoptNewerCloudHeader() async {
+        guard let session else { return }
+        if let header = await VaultService.refreshHeaderFromCloud(session: session) {
+            self.session?.header = header
+        }
+    }
+
+    /// Publishes a locally newer wrap of the same DEK (password changed while sync was off).
+    func pushLocalHeaderIfNewer(than remoteRevision: Int) async throws {
+        guard let session, session.header.revision > remoteRevision else { return }
+        try await CloudKitService.pushVaultHeader(session.header)
+    }
+
     func changePassword(current: String, newPassword: String) async throws {
         guard let session else { throw VaultUnlockError.cryptoFailure }
         self.session = try await VaultService.changePassword(current: current, newPassword: newPassword, session: session)
@@ -179,23 +229,21 @@ class Core2FA_ViewModel: ObservableObject {
     /// Encrypted backup of every live account, under a fresh key derived from `password`.
     func exportBackup(password: String) async throws -> (file: AccountsFileStruct, count: Int) {
         guard await verifyPassword(password) else { throw VaultUnlockError.wrongPassword }
-        guard let cryptoModule else { throw VaultUnlockError.cryptoFailure }
-        let live = storage.fetch(by: AccountObject.self).filter { !$0.isDeleted && $0.account_data?.isEmpty == false }
-        let accounts = live.compactMap { AccountData($0, cm: cryptoModule) }
-        guard accounts.count == live.count else { throw VaultUnlockError.incompleteVault }
+        guard cryptoModule != nil else { throw VaultUnlockError.cryptoFailure }
+        let accounts = try await repository.liveAccounts()
         return (try await VaultService.sealBackup(accounts: accounts, password: password), accounts.count)
     }
 
     private init(session: VaultSession, storage: StorageService = .shared, attachLifecycle: Bool) {
         self.session = session
         self.cryptoModule = CryptoService(key: session.dek, legacyKey: session.legacyKey)
-        self.storage = storage
+        self.repository = AccountRepository(storage: storage)
 
         guard attachLifecycle else { return }
         self.initTimer()
         self.setObservers()
-        self.notificationToken = storage.realm?.observe { [weak self] _, _ in
-            self?.updateAccounts()
+        self.repository.bind(session) { [weak self] in
+            self?.applyRepositorySnapshot()
         }
         Task { [weak self] in
             guard let self, let session = self.session else { return }
@@ -208,22 +256,19 @@ class Core2FA_ViewModel: ObservableObject {
     private func free() {
         self.timer?.invalidate()
         self.timer = nil
-        self.notificationToken?.invalidate()
-        self.notificationToken = nil
+        self.repository.close()
         NotificationCenter.default.removeObserver(self)
         wipeSession()
         _debugPrint("core free")
     }
     
     deinit {
-        self.notificationToken?.invalidate()
         NotificationCenter.default.removeObserver(self)
         _debugPrint("DEINT")
     }
     
     func syncTimer() {
-        let delegate = UIApplication.shared.delegate as? AppDelegate
-        delegate?.syncEngine?.pull()
+        SyncCoordinator.shared.pull()
         self.updateAccounts()
     }
     
@@ -296,8 +341,10 @@ class Core2FA_ViewModel: ObservableObject {
     private func wipePlaintext() {
         accountsData.removeAll()
         codes.removeAll()
+        undecryptableCount = 0
         cryptoModule?.wipe()
         cryptoModule = nil
+        repository.suspendCrypto()
     }
 
     private func wipeSession() {
@@ -309,22 +356,46 @@ class Core2FA_ViewModel: ObservableObject {
     private func restoreCryptoModule() {
         guard cryptoModule == nil, let session else { return }
         cryptoModule = CryptoService(key: session.dek, legacyKey: session.legacyKey)
+        repository.resume(session)
+    }
+
+    private func awaitReload() {
+        Task { await reloadAccounts() }
     }
 }
 
 extension Core2FA_ViewModel {
     static func unlock(password: String, saveKey: Bool, enforcePolicy: Bool) async throws -> Core2FA_ViewModel {
         let session = try await VaultService.unlock(password: password, saveKey: saveKey, enforcePolicy: enforcePolicy)
-        let core = Core2FA_ViewModel(session: session, attachLifecycle: true)
+        let core = Core2FA_ViewModel(session: session, storage: VaultService.storage, attachLifecycle: true)
         core.isActive = true
+        await core.reloadAccounts()
         return core
     }
 
     static func unlockWithBiometrics() async throws -> Core2FA_ViewModel {
         let session = try await VaultService.unlockWithBiometrics()
-        let core = Core2FA_ViewModel(session: session, attachLifecycle: true)
+        let core = Core2FA_ViewModel(session: session, storage: VaultService.storage, attachLifecycle: true)
         core.isActive = true
+        await core.reloadAccounts()
         return core
+    }
+}
+
+struct GAuthImportResult: Equatable {
+    var imported: Int
+    var skippedHOTP: Int
+    var failed: Int
+
+    var summary: String {
+        var lines = [String(format: NSLocalizedString("Imported %d accounts", comment: ""), imported)]
+        if skippedHOTP > 0 {
+            lines.append(String(format: NSLocalizedString("Skipped %d HOTP accounts", comment: ""), skippedHOTP))
+        }
+        if failed > 0 {
+            lines.append(String(format: NSLocalizedString("Failed to import %d accounts", comment: ""), failed))
+        }
+        return lines.joined(separator: "\n")
     }
 }
 

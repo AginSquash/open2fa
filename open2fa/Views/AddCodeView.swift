@@ -11,7 +11,6 @@ import SwiftUI
 import AVFoundation
 import CodeScanner
 import UIKit
-import GAuthDecrypt
 #endif
 
 struct AddCodeView: View {
@@ -33,14 +32,14 @@ struct AddCodeView: View {
         
         init(type: AlertMsgType, _ msg: String) {
             self.id = UUID()
-            self.type = .Error
+            self.type = type
             self.message = msg
         }
     }
     
     @EnvironmentObject var core: Core2FA_ViewModel
     
-    @Environment(\.presentationMode) var presentationMode
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) var colorScheme
     
     @State private var name = String()
@@ -64,11 +63,10 @@ struct AddCodeView: View {
             return
         }
 
-        let error = self.core.addAccount(name: self.name, issuer: self.issuer, secret: self.code, digits: otpDigits, period: otpPeriod, algorithm: otpAlgorithm)
-        if error == nil {
-            self.presentationMode.wrappedValue.dismiss()
+        if let error = self.core.addAccount(name: self.name, issuer: self.issuer, secret: self.code, digits: otpDigits, period: otpPeriod, algorithm: otpAlgorithm) {
+            self.alertMsg = AlertMessage(error)
         } else {
-            self.alertMsg = AlertMessage(error!)
+            dismiss()
         }
     }
 
@@ -122,7 +120,7 @@ struct AddCodeView: View {
         }
         .sheet(isPresented: $showScaner) {
             #if os(iOS) && !targetEnvironment(macCatalyst)
-            NavigationView {
+            NavigationStack {
                 GeometryReader { geo in
             ZStack {
                 if colorScheme == .light {
@@ -139,7 +137,7 @@ struct AddCodeView: View {
                                 self.showScaner = false
                                 handleCode(code: code)
                             case .failure(let alertMsg):
-                                print(alertMsg.localizedDescription)
+                                _debugPrint(alertMsg.localizedDescription)
                             }
                         }
                         .frame(width: geo.size.width*0.9, height: geo.size.width*0.9, alignment: .center)
@@ -205,37 +203,21 @@ struct AddCodeView: View {
     }
     
     func handleCode(code: String) {
-        
-        ///need test code with additions
-        let parsed = code
-        
-        if parsed.contains("otpauth://hotp/") {
-            DispatchQueue.main.async {
-                self.alertMsg = AlertMessage(NSLocalizedString("HOTP currently not supported!", comment: "HOTP currently not supported!"))
-            }
-            return
-        }
-        
-        #if os(iOS) && !targetEnvironment(macCatalyst)
-        if parsed.contains("otpauth-migration://offline?data=") {
+        let parsed = code.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if parsed.contains("otpauth-migration://") {
             let importResult = core.importFromGAuth(gauthString: parsed)
-            
-            DispatchQueue.main.async {
-                if importResult > 0 {
-                    self.alertMsg = AlertMessage(type: .Successful, "Successfuly imported \(importResult) accounts")
-                    self.presentationMode.wrappedValue.dismiss()
-                } else {
-                    self.alertMsg = AlertMessage("Import error or this accounts already exists")
-                }
+            let kind: AlertMessage.AlertMsgType = importResult.imported > 0 ? .Successful : .Error
+            alertMsg = AlertMessage(type: kind, importResult.summary)
+            isCodeScanned = true
+            if importResult.imported > 0 {
+                dismiss()
             }
-            
-            self.isCodeScanned = true
             return
         }
-        #endif
-        
+
         do {
-            let key = try OTPAuthURL(string: code)
+            let key = try OTPAuthURL(string: parsed)
             self.code = key.secret
             self.issuer = key.issuer
             self.name = key.name
@@ -245,7 +227,7 @@ struct AddCodeView: View {
             self.isCodeScanned = true
             UINotificationFeedbackGenerator().notificationOccurred(.success)
         } catch {
-            _debugPrint("QR code is not a valid otpauth URI")
+            alertMsg = AlertMessage((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
         }
     }
 }

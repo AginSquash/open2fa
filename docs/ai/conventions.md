@@ -17,3 +17,5 @@
 - Автофокус полей — `.autofocus(...)` (только Catalyst); `.defaultFocus` на iOS не срабатывает.
 - Хост unit-тестов — само приложение: под XCTest `SceneDelegate` не поднимает UI (иначе CloudKit/Keychain без подписи падают).
 - Сборка Realm 14.5.2 под Xcode 26 требует `-Wno-invalid-specialization` (`OTHER_CFLAGS`/`OTHER_CPLUSPLUSFLAGS` в командной строке) — до обновления Realm.
+- KeychainAccess 4.2.2 лежит локально в `Packages/KeychainAccess` (без unsafe linker flag: Xcode 26 не принимает его у remote-пакета). Тестовый таргет — Swift 6. OTP на CryptoKit, SwiftOTP удалён.
+- `screenshots/` (~15 МБ) остаются в git: перевод в LFS переписывает историю.

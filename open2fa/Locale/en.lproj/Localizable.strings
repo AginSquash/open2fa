@@ -45,6 +45,18 @@
 "Settings" = "Settings";
 "Please, restart app and enter password to appear change" = "Please, restart app and enter password to appear change";
 "Enable Cloud Sync" = "Enable Cloud Sync";
+"Sync on this device" = "Sync on this device";
+"Delete data from iCloud" = "Delete data from iCloud";
+"iCloud already has a vault" = "iCloud already has a vault";
+"Merge with iCloud" = "Merge with iCloud";
+"Replace data in iCloud" = "Replace data in iCloud";
+"Merge downloads this vault and uploads accounts from this device. Replace deletes iCloud data on every device, then uploads this device." = "Merge downloads this vault and uploads accounts from this device. Replace deletes iCloud data on every device, then uploads this device.";
+"This iCloud vault was created with a different password. Merging would mix two vaults. You can only replace the data in iCloud." = "This iCloud vault was created with a different password. Merging would mix two vaults. You can only replace the data in iCloud.";
+"Delete data from iCloud?" = "Delete data from iCloud?";
+"Delete from iCloud" = "Delete from iCloud";
+"Data will disappear on all devices." = "Data will disappear on all devices.";
+"Could not update iCloud. Sync was not changed." = "Could not update iCloud. Sync was not changed.";
+"This iCloud vault belongs to a different password. It cannot be merged." = "This iCloud vault belongs to a different password. It cannot be merged.";
 "Export" = "Export";
 "Credits" = "Credits";
 "Edit and Delete" = "Edit and Delete";
@@ -74,6 +86,15 @@
 
 /// ContentView
 "Add your accounts using the button above" = "Add your accounts using the button above";
+"HOTP is not supported yet" = "HOTP is not supported yet";
+"Could not build the QR code" = "Could not build the QR code";
+"This is not an otpauth link" = "This is not an otpauth link";
+"The link has no secret" = "The link has no secret";
+"Invalid parameter: %@" = "Invalid parameter: %@";
+"Imported %d accounts" = "Imported %d accounts";
+"Skipped %d HOTP accounts" = "Skipped %d HOTP accounts";
+"Failed to import %d accounts" = "Failed to import %d accounts";
+"%d records could not be opened. They may belong to another vault or a newer version of the app." = "%d records could not be opened. They may belong to another vault or a newer version of the app.";
 "Add" = "Add";
 
 

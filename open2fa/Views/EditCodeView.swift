@@ -11,7 +11,7 @@ import SwiftUI
 struct EditCodeView: View {
     @EnvironmentObject var core_driver: Core2FA_ViewModel
     
-    @Environment(\.presentationMode) var presentationMode
+    @Environment(\.dismiss) private var dismiss
     
     var service: AccountCurrentCode
     
@@ -89,7 +89,7 @@ struct EditCodeView: View {
                 Alert(title: Text("Are you sure want to delete \(name)?"), message: Text("This action is irreversible"),
                       primaryButton: .destructive(Text("Delete"), action: {
                         self.core_driver.deleteService(uuid: service.id )
-                        self.presentationMode.wrappedValue.dismiss()
+                        dismiss()
                 }),
                       secondaryButton: .cancel())
             }
@@ -102,7 +102,7 @@ struct EditCodeView: View {
         }
         
         guard (self.name != self.service.name) || (self.issuer != self.service.issuer) else {
-            self.presentationMode.wrappedValue.dismiss()
+            dismiss()
             return
         }
         
@@ -110,7 +110,7 @@ struct EditCodeView: View {
         
         self.error = self.core_driver.editAccount(serviceID: service.id, newName: self.name, newIssuer: parsed_issuer)
         if self.error == nil {
-            self.presentationMode.wrappedValue.dismiss()
+            dismiss()
         }
     }
 
@@ -129,7 +129,7 @@ struct EditCodeView: View {
     /*
     var backButton: some View {
         Button(
-            action: { self.presentationMode.wrappedValue.dismiss() },
+            action: { dismiss() },
             label: {
                 HStack {
                     Image(systemName: "chevron.left")

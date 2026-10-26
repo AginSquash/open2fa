@@ -8,8 +8,13 @@
 - `BiometricAuthService.authenticatedContext()` — `LAContext` после успешной биометрии, передаётся в Keychain.
 - `StorageService` — Realm schemaVersion 2 (`cipherVersion`, `VaultHeaderObject`), `commitMigration`, wipe on delete.
 - `CloudKitService` — private DB; `VaultHeader` (claim / push с `ifServerRecordUnchanged`), v1 `PublicEncryptData` только для чтения.
+- `BackupReader` — расшифровка `.o2fa` (v8, v7, legacy) без UI.
+- `AccountRepository` — CRUD и расшифровка записей (копии уходят с main actor). `Core2FA_ViewModel` Realm не импортирует.
+- `SyncCoordinator` — единственный владелец `SyncEngine`. Вью-модели не читают `UIApplication.shared.delegate`.
+- `QRImageEncoder` — QR для экспорта, `UIImage?`.
 - `Core2FA_ViewModel` — сессия: DEK, аккаунты, таймер от часов, lock/wipe, экспорт бэкапа.
 - `SessionController` / `RootView` — владелец сессии, переключение логин ↔ главный экран.
+- `OTPCode` — TOTP/HOTP на CryptoKit.HMAC. SwiftOTP удалён. Base32 — свой кодек.
 - `OTPAuthURL` — разбор/сборка `otpauth://` (digits/period/algorithm). `QRImageDecoder` — QR из картинки.
 - `SensitivePasteboard` — `localOnly` + TTL.
 - `SceneDelegate` — privacy shield (iOS: resign; Mac: background; запись экрана), минимальный размер окна на Mac.

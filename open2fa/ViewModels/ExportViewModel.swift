@@ -67,9 +67,6 @@ extension ExportViewModel {
     
     enum AlertType: String {
         case DecryptError = "Wrong password"
-        case noSalt = "Cannot find Salt"
-        case noIV = "Cannot find IV"
-        case noKVC = "Cannot find KVC"
         case cannotEncode = "Cannot encode Accounts"
     }
 }

@@ -1,0 +1,29 @@
+included:
+  - open2fa
+excluded:
+  - open2faTests
+  - DerivedData
+  - .build
+
+force_cast:
+  severity: error
+force_try:
+  severity: error
+force_unwrapping:
+  severity: error
+
+disabled_rules:
+  - trailing_whitespace
+  - line_length
+  - identifier_name
+  - type_name
+  - todo
+  - opening_brace
+  - comma
+  - colon
+  - nesting
+  - function_body_length
+  - type_body_length
+  - file_length
+  - cyclomatic_complexity
+  - large_tuple

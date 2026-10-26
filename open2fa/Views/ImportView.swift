@@ -11,7 +11,7 @@ import UniformTypeIdentifiers
 
 struct ImportView: View {
     
-    @Environment(\.presentationMode) var presentationMode
+    @Environment(\.dismiss) private var dismiss
     
     @StateObject var viewModel = ImportViewModel()
     var importedSuccessfully: (Bool)->()
@@ -61,13 +61,13 @@ struct ImportView: View {
                           dismissButton: .default(Text("OK"), action: {
                         if result.isSuccessful {
                             self.importedSuccessfully(true)
-                            self.presentationMode.wrappedValue.dismiss()
+                            dismiss()
                         }
                     }) )
                 }
             }
             .autofocus($passwordFocused)
-            .fileImporter(isPresented: $viewModel.showImportAction, allowedContentTypes: [UTType(filenameExtension: "o2fa")!], onCompletion: viewModel.fileImportHandler)
+            .fileImporter(isPresented: $viewModel.showImportAction, allowedContentTypes: [.o2fa], onCompletion: viewModel.fileImportHandler)
     }
 }
 

@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [dev, master]
+  push:
+    branches: [dev, master]
+
+jobs:
+  build-test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode.app
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/Library/Developer/Xcode/DerivedData/**/SourcePackages
+          key: spm-${{ hashFiles('**/Package.resolved') }}
+          restore-keys: spm-
+
+      - name: Build and test
+        run: |
+          set -euo pipefail
+          DEVICE="iPhone 16"
+          if ! xcrun simctl list devices available | grep -q "iPhone 16 ("; then
+            DEVICE=$(xcrun simctl list devices available | grep -E "iPhone" | head -1 | sed -E 's/^[[:space:]]*([^(]+).*/\1/' | xargs)
+          fi
+          echo "Simulator: $DEVICE"
+          xcodebuild -project open2fa.xcodeproj -scheme open2fa \
+            -destination "platform=iOS Simulator,name=$DEVICE" \
+            OTHER_CFLAGS=-Wno-invalid-specialization \
+            OTHER_CPLUSPLUSFLAGS=-Wno-invalid-specialization \
+            CODE_SIGNING_ALLOWED=NO \
+            build test

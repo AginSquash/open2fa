@@ -9,12 +9,6 @@
 import SwiftUI
 import LocalAuthentication
 
-func _debugPrint(_ obj: Any) {
-    #if DEBUG
-    print("DEBUG: \(obj)")
-    #endif
-}
-
 struct LoginView: View {
     @StateObject private var vm = LoginViewModel()
     @FocusState private var focus: Field?
@@ -86,11 +80,13 @@ struct LoginView: View {
                             }  else {
                                 Text("Please, enter your password")
                                     .padding(.bottom, geo.size.height / 50 )
-                                SecureField("Password", text: $vm.enteredPassword)
-                                    .textFieldStyle(RoundedBorderTextFieldStyle())
-                                    .focused($focus, equals: .password)
-                                    .submitLabel(.go)
-                                    .onSubmit(submit)
+                                SecureEntryView(
+                                    text: $vm.enteredPassword,
+                                    prompt: "Password",
+                                    showsBiometric: vm.isEnablelocalKeychain && !vm.isLegacyVault && !vm.availableBiometricAuth.isEmpty,
+                                    onSubmit: submit,
+                                    onBiometric: vm.tryBiometricAuth
+                                )
                            
                                 if (vm.isLoadedFromCloud) && (!vm.availableBiometricAuth.isEmpty) {
                                     Toggle("🔐 Enable \(vm.availableBiometricAuth)", isOn: $vm.isEnablelocalKeychain.animation(.default))
@@ -118,22 +114,6 @@ struct LoginView: View {
                                 .foregroundColor(.secondary)
                                 .multilineTextAlignment(.center)
                                 .padding(.horizontal)
-                        }
-                        if !vm.isFirstRun && vm.isEnablelocalKeychain && !vm.isLegacyVault {
-                            VStack {
-                                Text("- or -")
-                                    .foregroundColor(.secondary)
-                                    .padding()
-                                Button(action: vm.tryBiometricAuth, label: {
-                                    HStack {
-                                        Text("Retry")
-                                        Image(systemName: vm.availableBiometricAuthImg)
-                                            .resizable()
-                                            .frame(width: 30, height: 30)
-                                    }
-                                })
-                                
-                            }
                         }
                         Spacer()
                     }
@@ -221,6 +201,44 @@ struct LoginView: View {
     
 }
 
+
+struct SecureEntryView: View {
+    @Binding var text: String
+    var prompt: LocalizedStringKey
+    var showsBiometric: Bool = false
+    var onSubmit: () -> Void
+    var onBiometric: () -> Void = {}
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack {
+            SecureField(prompt, text: $text)
+                .textFieldStyle(.roundedBorder)
+                .focused($focused)
+                .submitLabel(.go)
+                .onSubmit(onSubmit)
+            if showsBiometric {
+                Text("- or -")
+                    .foregroundColor(.secondary)
+                    .padding(.top, 8)
+                Button(action: onBiometric) {
+                    HStack {
+                        Text("Retry")
+                        Image(systemName: Self.biometricSymbol)
+                            .resizable()
+                            .frame(width: 30, height: 30)
+                    }
+                }
+            }
+        }
+        .autofocus($focused)
+    }
+
+    static var biometricSymbol: String {
+        let raw = LAContext().biometricType.rawValue.lowercased()
+        return raw.isEmpty ? "faceid" : raw
+    }
+}
 
 struct PasswordEnterView_Previews: PreviewProvider {
     static var previews: some View {

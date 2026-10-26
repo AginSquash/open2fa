@@ -4,43 +4,43 @@ overview: "Актуализированная версия IMPROVEMENT_PLAN.md �
 todos:
   - id: p0-cloud-disable
     content: 0.1 Выключение синка на устройстве не должно удалять данные из iCloud (A8)
-    status: in_progress
+    status: completed
   - id: p0-hotp-visibility
     content: "0.2 HOTP-аккаунты (legacy-импорт) не должны пропадать из списка: строка-заглушка с возможностью удалить"
-    status: pending
+    status: completed
   - id: p0-undecryptable-warning
     content: 0.3 Считать нерасшифрованные записи в updateAccounts и показывать предупреждение вместо тихого compactMap
-    status: pending
+    status: completed
   - id: p0-crash-safety
     content: "0.4 Убрать оставшиеся force unwrap/cast: as! AppDelegate (3), UTType(...)! (3), ExportServiceView QR, error! в AddCodeView"
-    status: pending
+    status: completed
   - id: p0-infoplist-uttype
     content: "0.5 Info.plist: arm64 вместо armv7, убрать fetch и лишние ключи, задекларировать UTType .o2fa"
-    status: pending
+    status: completed
   - id: p0-gauth-import
     content: "0.6 Импорт otpauth-migration: сохранять digits/algorithm, работать на Mac (вставка из буфера), не считать пропущенные HOTP успешными"
-    status: pending
+    status: completed
   - id: p1-repo-hygiene
     content: "1.1 Порядок в репозитории: .travis.yml, tmp_core2fa.swift, String+Localize, _debugPrint, print, тяжёлые бинарники"
-    status: pending
+    status: completed
   - id: p1-ci
     content: "1.2 GitHub Actions: build + test на iOS Simulator с флагом -Wno-invalid-specialization"
-    status: pending
+    status: completed
   - id: p1-golden-tests
     content: "1.3 Golden-фикстуры: .o2fa v7/v8, legacy CodesFile, v1-хранилище; тесты на их чтение"
-    status: pending
+    status: completed
   - id: p1-lint-swift6
     content: 1.4 SwiftLint (force_* как ошибки), тестовый таргет на Swift 6, KeychainAccess на 4.2.2
-    status: pending
+    status: completed
   - id: p1-security-md
     content: 1.5 Публичный SECURITY.md (EN) на основе docs/ai/security.md + спецификация .o2fa v8
-    status: pending
+    status: completed
   - id: p2-account-repository
     content: "2.1 AccountRepository: крипто-маппинг из моделей в репозиторий, расшифровка вне main thread"
-    status: pending
+    status: completed
   - id: p2-sync-coordinator
     content: "2.2 SyncCoordinator: единственный владелец SyncEngine, убрать UIApplication.shared.delegate из VM (5 мест)"
-    status: pending
+    status: completed
   - id: p2-split-core
     content: "2.3 Разделить Core2FA_ViewModel: AppModel (state machine) + LockController (scenePhase) + CodesListModel"
     status: pending
@@ -49,7 +49,7 @@ todos:
     status: pending
   - id: p2-navigation-ui
     content: 2.5 Убрать оставшиеся NavigationView, общий SecureEntryView для LoginView/AuthView
-    status: pending
+    status: completed
   - id: p2-errors-l10n
     content: 2.6 Типизированные ошибки во VM вместо String?/AlertType.rawValue, переход на String Catalog
     status: pending

@@ -17,40 +17,43 @@ struct CreditsView: View {
                 Text("In no event will the authors be held liable for any damages arising from the use of this software.")
                 VStack(alignment: .leading) {
                     Text("Source code is available on GitHub:")
-                    Link("(https://github.com/AginSquash/open2fa)", destination: URL(string: "https://github.com/AginSquash/open2fa")!)
+                    creditLink("(https://github.com/AginSquash/open2fa)", "https://github.com/AginSquash/open2fa")
                 }
             }
             
             Section(header: Text("Privacy Policy")) {
                 VStack(alignment: .leading, content: {
                     Text("In short: we do not collect or share any information.")
-                    Link("(https://aginsquash.github.io/open2fa/about/privacy-policy)", destination: URL(string: "https://aginsquash.github.io/open2fa/about/privacy-policy")!)
+                    creditLink("(https://aginsquash.github.io/open2fa/about/privacy-policy)", "https://aginsquash.github.io/open2fa/about/privacy-policy")
                 })
             }
             
             Section(header: Text("Acknowledgements")) {
                 VStack(alignment: .leading) {
-                    Text("SwiftOTP - library for generating One Time Passwords (OTP)")
-                    Link("(https://github.com/lachlanbell/SwiftOTP)", destination: URL(string: "https://github.com/lachlanbell/SwiftOTP")!)
-                }
-                VStack(alignment: .leading) {
                     Text("CryptoSwift - Crypto related functions and helpers for Swift")
-                    Link("(https://github.com/krzyzanowskim/CryptoSwift)", destination: URL(string: "https://github.com/krzyzanowskim/CryptoSwift")!)
+                    creditLink("(https://github.com/krzyzanowskim/CryptoSwift)", "https://github.com/krzyzanowskim/CryptoSwift")
                 }
                 VStack(alignment: .leading) {
                     Text("CodeScanner - SwiftUI framework for scan QR codes and barcodes")
-                    Link("(https://github.com/twostraws/CodeScanner)", destination: URL(string: "https://github.com/twostraws/CodeScanner")!)
+                    creditLink("(https://github.com/twostraws/CodeScanner)", "https://github.com/twostraws/CodeScanner")
                 }
             }
             
             Section(header: Text("Notes")) {
                 VStack(alignment: .leading) {
                     Text("This product includes software developed by the \"Marcin Krzyzanowski\"")
-                    Link("(http://krzyzanowskim.com/)", destination: URL(string: "http://krzyzanowskim.com/")!)
+                    creditLink("(http://krzyzanowskim.com/)", "http://krzyzanowskim.com/")
                 }
             }
         }
         .navigationBarTitle("Credits", displayMode: .inline)
+    }
+}
+
+@ViewBuilder
+private func creditLink(_ title: String, _ raw: String) -> some View {
+    if let url = URL(string: raw) {
+        Link(title, destination: url)
     }
 }
 

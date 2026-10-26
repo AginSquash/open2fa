@@ -25,7 +25,7 @@ enum VaultState {
 
 @MainActor
 enum VaultService {
-    static let iterations = 600_000
+    nonisolated static let iterations = 600_000
 
     /// Replaceable in tests.
     static var keychain: KeychainService = .shared
@@ -247,7 +247,7 @@ enum VaultService {
 
     // MARK: Backup (independent of the vault: own salt, own key)
 
-    static let backupAAD = Data("open2fa.backup.v8".utf8)
+    nonisolated static let backupAAD = Data("open2fa.backup.v8".utf8)
 
     static func sealBackup(accounts: [AccountData], password: String) async throws -> AccountsFileStruct {
         let salt = try CryptoService.randomBytes(16)

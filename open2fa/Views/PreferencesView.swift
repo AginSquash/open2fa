@@ -35,10 +35,17 @@ struct PreferencesView: View {
                     }
                     
                     Toggle(isOn: $viewModel.isEnableCloudSync) {
-                        Text("Enable Cloud Sync")
+                        Text("Sync on this device")
                     }
-                    .onChange(of: viewModel.isEnableCloudSync, perform: viewModel.onChangeCloudSync)
+                    .onChange(of: viewModel.isEnableCloudSync) { value in
+                        viewModel.onChangeCloudSync(value, core: core_driver)
+                    }
                     .disabled(!viewModel.cloudSyncAvailable)
+                    if viewModel.isEnableCloudSync || viewModel.isCloudAlreadyUsed {
+                        Button("Delete data from iCloud", role: .destructive) {
+                            viewModel.showDeleteCloudConfirm = true
+                        }
+                    }
                     
                     NavigationLink(destination: TimeoutSettingsView()) {
                         HStack {
@@ -101,27 +108,33 @@ struct PreferencesView: View {
             .padding([.top], 1)
 #endif
             .navigationBarTitle("Preferences", displayMode: .inline)
-            .navigationViewStyle(StackNavigationViewStyle())
             .alert(item: $chosenForDelete, content: deletionAlert)
-            .alert("Warning!",
-                   isPresented: $viewModel.showConfirmCloudSyncAlert,
-                   actions: {
-                    Button("Cancel", role: .cancel, action: viewModel.toggleBackCloud)
-                    Button("Delete from iCloud", role: .destructive, action: viewModel.disableCloud)
-                    },
-                   message: {
-                    Text("This action will also delete all the saved data in iCloud")
-            })
-            .alert("Found iCloud data",
-                   isPresented: $viewModel.showDeleteCloudAlert,
+            .alert("iCloud already has a vault",
+                   isPresented: $viewModel.showCloudChoiceAlert,
                    actions: {
                 Button("Cancel", role: .cancel, action: viewModel.toggleBackCloud)
-                Button("Delete data from iCloud", role: .destructive,
-                       action: viewModel.deleteFromCloudAndEnableSync)
-                    },
-                   message: {
-                Text("You already have data in iCloud. To continue, you must delete the data from the cloud.")
+                if viewModel.cloudMergeAllowed {
+                    Button("Merge with iCloud") { viewModel.mergeWithCloud(core: core_driver) }
+                }
+                Button("Replace data in iCloud", role: .destructive, action: viewModel.replaceCloudAndEnable)
+            }, message: {
+                Text(viewModel.cloudMergeAllowed
+                     ? "Merge downloads this vault and uploads accounts from this device. Replace deletes iCloud data on every device, then uploads this device."
+                     : "This iCloud vault was created with a different password. Merging would mix two vaults. You can only replace the data in iCloud.")
             })
+            .alert("Delete data from iCloud?",
+                   isPresented: $viewModel.showDeleteCloudConfirm,
+                   actions: {
+                Button("Cancel", role: .cancel, action: {})
+                Button("Delete from iCloud", role: .destructive, action: viewModel.deleteRemoteData)
+            }, message: {
+                Text("Data will disappear on all devices.")
+            })
+            .alert("Error",
+                   isPresented: Binding(get: { viewModel.cloudErrorMessage != nil },
+                                        set: { if !$0 { viewModel.cloudErrorMessage = nil } }),
+                   actions: { Button("OK", role: .cancel, action: { viewModel.cloudErrorMessage = nil }) },
+                   message: { Text(viewModel.cloudErrorMessage ?? "") })
     }
     
     func deletionAlert(_ codeDelete: AccountCurrentCode) -> Alert {
@@ -155,7 +168,7 @@ extension String {
 
 struct ChangePasswordView: View {
     @EnvironmentObject var core: Core2FA_ViewModel
-    @Environment(\.presentationMode) var presentationMode
+    @Environment(\.dismiss) private var dismiss
 
     @State private var current = ""
     @State private var newPassword = ""
@@ -215,7 +228,7 @@ struct ChangePasswordView: View {
         Task {
             do {
                 try await core.changePassword(current: currentPassword, newPassword: replacement)
-                presentationMode.wrappedValue.dismiss()
+                dismiss()
             } catch let error as VaultUnlockError {
                 errorMessage = error.userFacingMessage
             } catch {

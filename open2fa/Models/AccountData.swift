@@ -6,10 +6,9 @@
 //  Copyright © 2024 Vlad Vrublevsky. All rights reserved.
 //
 import Foundation
-import SwiftOTP
 
 // MARK: - AccountData
-struct AccountData: Codable, Identifiable {
+struct AccountData: Codable, Identifiable, Sendable {
     let id: String
     let type: OTP_Type
     var name: String
@@ -44,16 +43,14 @@ extension AccountData {
         algorithm = try c.decodeIfPresent(OTPHashAlgorithm.self, forKey: .algorithm) ?? .sha1
     }
 
-    /// Code valid at `date`, or nil for unsupported parameters.
+    /// Code valid at `date`. HOTP uses the stored counter. Nil for unsupported parameters.
     func code(at date: Date) -> String? {
-        guard type == .TOTP, (6...8).contains(digits), period > 0 else { return nil }
-        let hash: OTPAlgorithm
-        switch algorithm {
-        case .sha1: hash = .sha1
-        case .sha256: hash = .sha256
-        case .sha512: hash = .sha512
+        switch type {
+        case .TOTP:
+            return OTPCode.totp(secret: secret, time: date, period: period, digits: digits, algorithm: algorithm)
+        case .HOTP:
+            return OTPCode.hotp(secret: secret, counter: UInt64(counter), digits: digits, algorithm: algorithm)
         }
-        return TOTP(secret: secret, digits: digits, timeInterval: period, algorithm: hash)?.generate(time: date)
     }
 
     func counter(at date: Date) -> Int { Int(date.timeIntervalSince1970) / max(period, 1) }
@@ -66,18 +63,19 @@ extension AccountData: Comparable {
 }
 
 extension AccountData {
-    init(name: String, issuer: String, secret: Data, digits: Int = 6, period: Int = 30, algorithm: OTPHashAlgorithm = .sha1) {
-        self.digits = digits
-        self.period = period
-        self.algorithm = algorithm
-        self.id = NSUUID().uuidString
-        self.type = .TOTP
+    init(id: String = NSUUID().uuidString, type: OTP_Type = .TOTP, name: String, issuer: String, secret: Data,
+         counter: UInt = 0, created: Date = Date(), digits: Int = 6, period: Int = 30, algorithm: OTPHashAlgorithm = .sha1) {
+        self.id = id
+        self.type = type
         self.name = name
         self.issuer = issuer
         self.secret = secret
-        self.counter = 0
-        self.creation_date = Date()
-        self.modified_date = self.creation_date
+        self.counter = counter
+        self.creation_date = created
+        self.modified_date = created
+        self.digits = digits
+        self.period = period
+        self.algorithm = algorithm
     }
     
     init?(_ object: AccountObject, cm: CryptoService) {

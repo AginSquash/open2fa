@@ -45,6 +45,18 @@
 "Settings" = "Настройки";
 "Please, restart app and enter password to appear change" = "Пожалуйста, перезапустите приложение и введите пароль, чтобы применить изменения";
 "Enable Cloud Sync" = "Включить синхронизацию iCloud";
+"Sync on this device" = "Синхронизация на этом устройстве";
+"Delete data from iCloud" = "Удалить данные из iCloud";
+"iCloud already has a vault" = "В iCloud уже есть хранилище";
+"Merge with iCloud" = "Объединить с iCloud";
+"Replace data in iCloud" = "Заменить данные в iCloud";
+"Merge downloads this vault and uploads accounts from this device. Replace deletes iCloud data on every device, then uploads this device." = "Объединение скачает это хранилище и отправит аккаунты с этого устройства. Замена удалит данные iCloud на всех устройствах и загрузит это устройство.";
+"This iCloud vault was created with a different password. Merging would mix two vaults. You can only replace the data in iCloud." = "Это хранилище iCloud создано с другим паролем. Объединение смешает два хранилища. Можно только заменить данные в iCloud.";
+"Delete data from iCloud?" = "Удалить данные из iCloud?";
+"Delete from iCloud" = "Удалить из iCloud";
+"Data will disappear on all devices." = "Данные пропадут на всех устройствах.";
+"Could not update iCloud. Sync was not changed." = "Не удалось обновить iCloud. Синхронизация не изменена.";
+"This iCloud vault belongs to a different password. It cannot be merged." = "Это хранилище iCloud принадлежит другому паролю. Объединить нельзя.";
 "Export" = "Экспорт";
 "Credits" = "О приложении";
 "Edit and Delete" = "Редактирвоание и удаление";
@@ -78,6 +90,15 @@
 
 /// ContentView
 "Add your accounts using the button above" = "Добавьте свои учетные записи, используя кнопку выше";
+"HOTP is not supported yet" = "HOTP пока не поддерживается";
+"Could not build the QR code" = "Не удалось построить QR-код";
+"This is not an otpauth link" = "Это не ссылка otpauth";
+"The link has no secret" = "В ссылке нет секрета";
+"Invalid parameter: %@" = "Неверный параметр: %@";
+"Imported %d accounts" = "Импортировано %d аккаунтов";
+"Skipped %d HOTP accounts" = "Пропущено %d аккаунтов HOTP";
+"Failed to import %d accounts" = "Не удалось импортировать %d аккаунтов";
+"%d records could not be opened. They may belong to another vault or a newer version of the app." = "%d записей не удалось открыть. Возможно, они созданы другим хранилищем или более новой версией приложения.";
 "Add" = "Добавить";
 
 

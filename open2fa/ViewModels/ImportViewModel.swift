@@ -7,7 +7,6 @@
 //
 
 import Foundation
-import CryptoSwift
 
 @MainActor
 class ImportViewModel: ObservableObject {
@@ -38,25 +37,15 @@ class ImportViewModel: ObservableObject {
     }
     
     private func importData(_ data: Data) async {
-        if let accountsFile = try? JSONDecoder().decode(AccountsFileStruct.self, from: data) {
-            guard let decrypted = await decryptFile(accountsFile: accountsFile, pass: enteredPassword) else {
-                showError(.DecryptError)
-                return
-            }
-            await commitImport(decrypted, legacy: false)
-            return
+        let legacy = (try? JSONDecoder().decode(AccountsFileStruct.self, from: data)) == nil
+        do {
+            let accounts = try await BackupReader.accounts(from: data, password: enteredPassword)
+            await commitImport(accounts, legacy: legacy)
+        } catch BackupReadError.wrongFormat {
+            showError(.WrongFormat)
+        } catch {
+            showError(.DecryptError)
         }
-
-        if let codesFile = try? JSONDecoder().decode(CodesFile_legacy.self, from: data) {
-            guard let decrypted = decryptLegacyFile(codesFile: codesFile, pass: enteredPassword) else {
-                showError(.DecryptError)
-                return
-            }
-            await commitImport(decrypted.compactMap(AccountData.init), legacy: true)
-            return
-        }
-
-        showError(.WrongFormat)
     }
 
     private func commitImport(_ accounts: [AccountData], legacy: Bool) async {
@@ -82,54 +71,6 @@ class ImportViewModel: ObservableObject {
         }
     }
     
-    private func decryptLegacyFile(codesFile: CodesFile_legacy, pass: String) -> [CoreOpen2FA_AccountData]? {
-        guard let codes = codesFile.codes else { return nil }
-        let key = pass.md5()
-        do {
-            let aes = try AES(key: key, iv: codesFile.IV) // aes256
-            let textUint8 = try aes.decrypt( [UInt8](codes))
-            let decrypted = Data(hex: textUint8.toHexString())
-            return try? JSONDecoder().decode([CoreOpen2FA_AccountData].self, from: decrypted)
-        } catch { return nil }
-    }
-    
-    private func decryptFile(accountsFile: AccountsFileStruct, pass: String) async -> [AccountData]? {
-        if let kdf = accountsFile.exportKDF {
-            guard kdf.iterations == VaultService.iterations,
-                  let salt = Data(base64Encoded: kdf.salt),
-                  let accountsEncrypted = accountsFile.accounts,
-                  let key = try? await CryptoService.deriveKey(password: pass, salt: salt, iterations: kdf.iterations) else { return nil }
-            let crypto = CryptoService(key: key)
-            defer { crypto.wipe() }
-            guard let decrypted = crypto.decrypt(iv: Data(accountsFile.iv), payload: accountsEncrypted,
-                                                 cipherVersion: KDFParams.current.cipherVersion, aad: VaultService.backupAAD) else { return nil }
-            return try? JSONDecoder().decode([AccountData].self, from: decrypted)
-        }
-
-        // 7.0.0 (and early 8.0.0) files carry the vault parameters of the app that wrote them.
-        guard let publicData = accountsFile.publicEncryptData else { return nil }
-        let params = publicData.kdfParams
-        guard KDFParams.isAllowed(params),
-              let salt = CryptoService.saltData(stored: publicData.salt, isBase64: params.saltIsBase64),
-              let key = try? await CryptoService.deriveKey(password: pass, salt: salt, iterations: params.iterations) else {
-            return nil
-        }
-        let cryptoModule = CryptoService(key: key)
-        defer { cryptoModule.wipe() }
-
-        if let accountsEncrypted = accountsFile.accounts {
-            let cipher = accountsFile.accountsCipherVersion ?? params.cipherVersion
-            guard let decrypted = cryptoModule.decrypt(iv: Data(accountsFile.iv), payload: accountsEncrypted, cipherVersion: cipher) else {
-                return nil
-            }
-            return try? JSONDecoder().decode([AccountData].self, from: decrypted)
-        }
-
-        guard cryptoModule.openKVC(iv: publicData.iv_kvc, kvc: publicData.kvc) else {
-            return nil
-        }
-        return []
-    }
 }
 
 // MARK: - Alerts

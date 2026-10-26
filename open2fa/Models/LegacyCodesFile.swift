@@ -1,14 +1,6 @@
-//
-//  tmp_core2fa.swift
-//  open2fa
-//
-//  Created by Vlad Vrublevsky on 24.04.2024.
-//  Copyright © 2024 Vlad Vrublevsky. All rights reserved.
-//
-
 import Foundation
 
-/// Legacy code with secret for 2FA generation
+/// Account row inside a legacy `.o2fa` file (MD5-AES).
 public struct CoreOpen2FA_AccountData: Identifiable, Codable, Equatable, Sendable {
     public let id: UUID
     public let type: OTP_Type
@@ -17,7 +9,7 @@ public struct CoreOpen2FA_AccountData: Identifiable, Codable, Equatable, Sendabl
     public var issuer: String
     public var secret: String
     public var counter: UInt = 0
-    
+
     public init(id: UUID = UUID(), type: OTP_Type = .TOTP, date: Date = Date(), name: String, issuer: String = "", secret: String, counter: UInt = 0) {
         self.id = id
         self.type = type
@@ -27,7 +19,7 @@ public struct CoreOpen2FA_AccountData: Identifiable, Codable, Equatable, Sendabl
         self.secret = secret
         self.counter = counter
     }
-    
+
     mutating func updateHOTP() {
         self.counter += 1
     }
@@ -45,4 +37,12 @@ extension AccountData {
         self.creation_date = coreData.date
         self.modified_date = self.creation_date
     }
+}
+
+/// Pre-7.0 backup: AES-CBC with an MD5 password, hex-encoded ciphertext.
+struct CodesFile_legacy: Codable {
+    var core_version: String
+    var IV: String
+    var passcheck: Data?
+    var codes: Data?
 }

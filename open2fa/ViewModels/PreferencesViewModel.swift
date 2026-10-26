@@ -8,21 +8,24 @@
 
 import Foundation
 import SwiftUI
-import IceCream
-
 @MainActor
 class PreferencesViewModel: ObservableObject {
     @Published var isEnableLocalKeychain: Bool = false
     @Published var showKeychainText: Bool = false
     @Published var isEnableCloudSync: Bool = false
-    @Published var showConfirmCloudSyncAlert: Bool = false
-    
+
     @Published var isCloudAlreadyUsed: Bool = false
     @Published var cloudSyncAvailable: Bool = true
-    @Published var showDeleteCloudAlert: Bool = false
-    
+    /// Choice shown when turning sync on and iCloud already has a vault.
+    @Published var showCloudChoiceAlert: Bool = false
+    /// Same DEK as this device. A different vault can only be replaced, never merged.
+    @Published var cloudMergeAllowed: Bool = false
+    @Published var showDeleteCloudConfirm: Bool = false
+    @Published var cloudErrorMessage: String?
+
     var isRollbackCloud: Bool = false
     private var isRollbackKeychain = false
+    private var pendingRemoteHeader: VaultHeader?
     
     
     init() {
@@ -60,52 +63,115 @@ class PreferencesViewModel: ObservableObject {
         self.isEnableCloudSync.toggle()
     }
     
-    func onChangeCloudSync(_ value: Bool) {
+    func onChangeCloudSync(_ value: Bool, core: Core2FA_ViewModel) {
         guard !self.isRollbackCloud else { self.isRollbackCloud = false; return }
         if value {
             if isCloudAlreadyUsed {
-                showDeleteCloudAlert = true
+                Task { await prepareCloudChoice(core: core) }
             } else {
                 enableCloud()
             }
         } else {
-            showConfirmCloudSyncAlert = true
+            stopCloudSync()
         }
     }
-    
-    func disableCloud() {
-        let delegate = UIApplication.shared.delegate as! AppDelegate
-        delegate.syncEngine = nil
+
+    /// Stops sync on this device. Records and the vault header stay in iCloud.
+    func stopCloudSync() {
+        SyncCoordinator.shared.stop()
         UserDefaultsService.set(false, forKey: .cloudSync)
-        Task {
-            try? await CloudKitService.deleteAllAccounts()
-            try? await CloudKitService.deleteAllVaultMetadata()
-        }
-        isCloudAlreadyUsed = false
     }
-    
-    func enableCloud() {
-        UserDefaultsService.set(true, forKey: .cloudSync)
-        let delegate = UIApplication.shared.delegate as! AppDelegate
-        delegate.syncEngine = SyncEngine(objects: [
-            SyncObject(type: AccountObject.self)
-        ])
-        delegate.syncEngine?.pushAll()
-        if case .v2(let header) = VaultService.state() {
-            Task { _ = try? await CloudKitService.claimVaultHeader(header) }
+
+    func mergeWithCloud(core: Core2FA_ViewModel) {
+        guard cloudMergeAllowed, let remote = pendingRemoteHeader else {
+            cloudErrorMessage = NSLocalizedString("This iCloud vault belongs to a different password. It cannot be merged.", comment: "")
+            toggleBackCloud()
+            return
         }
-        isCloudAlreadyUsed = true
-    }
-    
-    func deleteFromCloudAndEnableSync() {
         Task {
-            try? await CloudKitService.deleteAllAccounts()
-            try? await CloudKitService.deleteAllVaultMetadata()
-            
-            await MainActor.run {
-                self.enableCloud()
+            do {
+                UserDefaultsService.set(true, forKey: .cloudSync)
+                if remote.revision > core.localHeaderRevision {
+                    await core.adoptNewerCloudHeader()
+                } else {
+                    try await core.pushLocalHeaderIfNewer(than: remote.revision)
+                }
+                SyncCoordinator.shared.start(pull: true)
+                isCloudAlreadyUsed = true
+            } catch {
+                UserDefaultsService.set(false, forKey: .cloudSync)
+                SyncCoordinator.shared.stop()
+                cloudErrorMessage = cloudErrorText(error)
+                toggleBackCloud()
             }
         }
+    }
+
+    func replaceCloudAndEnable() {
+        Task {
+            do {
+                try await SyncCoordinator.shared.deleteRemoteData()
+                enableCloud()
+            } catch {
+                cloudErrorMessage = cloudErrorText(error)
+                toggleBackCloud()
+            }
+        }
+    }
+
+    /// Explicit wipe. Data disappears on every device signed into this iCloud account.
+    func deleteRemoteData() {
+        Task {
+            do {
+                try await SyncCoordinator.shared.deleteRemoteData()
+                UserDefaultsService.set(false, forKey: .cloudSync)
+                isEnableCloudSync = false
+                isCloudAlreadyUsed = false
+                pendingRemoteHeader = nil
+            } catch {
+                cloudErrorMessage = cloudErrorText(error)
+            }
+        }
+    }
+
+    private func prepareCloudChoice(core: Core2FA_ViewModel) async {
+        do {
+            let header = try await CloudKitService.fetchVaultHeader()
+            pendingRemoteHeader = header
+            if let header {
+                cloudMergeAllowed = core.vaultHeaderMatches(header)
+            } else {
+                cloudMergeAllowed = false
+            }
+            showCloudChoiceAlert = true
+        } catch {
+            cloudErrorMessage = cloudErrorText(error)
+            toggleBackCloud()
+        }
+    }
+
+    private func enableCloud() {
+        UserDefaultsService.set(true, forKey: .cloudSync)
+        SyncCoordinator.shared.start(pull: false)
+        if case .v2(let header) = VaultService.state() {
+            Task {
+                do {
+                    _ = try await CloudKitService.claimVaultHeader(header)
+                    isCloudAlreadyUsed = true
+                } catch {
+                    cloudErrorMessage = cloudErrorText(error)
+                }
+            }
+        } else {
+            isCloudAlreadyUsed = true
+        }
+    }
+
+    private func cloudErrorText(_ error: Error) -> String {
+        if let vault = error as? VaultUnlockError {
+            return vault.userFacingMessage
+        }
+        return NSLocalizedString("Could not update iCloud. Sync was not changed.", comment: "")
     }
     
     private func getSavedFromCloud() async {

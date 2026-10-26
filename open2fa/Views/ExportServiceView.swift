@@ -10,12 +10,13 @@ import SwiftUI
 
 struct ExportServiceView: View {
     @EnvironmentObject var core_driver: Core2FA_ViewModel
-    @Environment(\.presentationMode) var presentationMode
+    @Environment(\.dismiss) private var dismiss
     
     var serviceUUID: String
     
-    @State private var secret: String = "error!"
+    @State private var secret: String = ""
     @State private var QRImage: Image?
+    @State private var qrFailed = false
     @Binding var isCloseExport: Bool
     
     var verticalPadding: CGFloat {
@@ -27,7 +28,7 @@ struct ExportServiceView: View {
     
     var body: some View {
         GeometryReader { geometry in
-            NavigationView {
+            NavigationStack {
                 Form {
                     Section(header: Text("Your secret code").font(.callout)) {
                         HStack {
@@ -46,23 +47,27 @@ struct ExportServiceView: View {
                     Section(header: Text("QR code")) {
                         HStack {
                             Spacer()
-                            QRImage?
-                                .resizable()
-                                .scaledToFit()
-                                .frame(height: geometry.size.height/2, alignment: .center)
-                                .padding(.vertical, verticalPadding)
+                            if let QRImage {
+                                QRImage
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(height: geometry.size.height/2, alignment: .center)
+                                    .padding(.vertical, verticalPadding)
+                            } else if qrFailed {
+                                Text("Could not build the QR code")
+                                    .foregroundColor(.secondary)
+                            }
                             Spacer()
                         }
                     }
                 }
                 .navigationTitle(Text("Exporting an Account"))
-                .navigationViewStyle(StackNavigationViewStyle())
                 .onAppear(perform: startup)
                 .toolbar(content: {
                     ToolbarItem(placement: .navigationBarLeading) {
                         Button(action: {
                             self.isCloseExport = true
-                            self.presentationMode.wrappedValue.dismiss()
+                            dismiss()
                         }, label: {
                             Text("Close")
                         })
@@ -85,22 +90,12 @@ struct ExportServiceView: View {
     func getQRCode(cs: AccountData) {
         let exportText = OTPAuthURL(name: cs.name, issuer: cs.issuer, secret: cs.secret.base32EncodedString,
                                     digits: cs.digits, period: cs.period, algorithm: cs.algorithm).uri
-        let encoded: Data = exportText.data(using: .utf8)!
-        let params = [
-            "inputMessage": encoded,
-            "inputCorrectionLevel": "H"
-        ] as [String : Any]
-        let qrEncoder = CIFilter(name: "CIQRCodeGenerator", parameters: params)
-        let ciImage: CIImage = qrEncoder!.outputImage!
-        var image = UIImage(ciImage: ciImage)
-        
-        let size: CGSize = CGSize(width: 500, height: 500)
-        UIGraphicsBeginImageContext(size);
-        let context = UIGraphicsGetCurrentContext()
-        context!.interpolationQuality = .none//
-        image.draw(in: CGRect(origin: .zero, size: size))
-        image = UIGraphicsGetImageFromCurrentImageContext()!
-        UIGraphicsEndImageContext();
+        guard let image = QRImageEncoder.image(for: exportText, size: 500) else {
+            qrFailed = true
+            QRImage = nil
+            return
+        }
+        qrFailed = false
         self.QRImage = Image(uiImage: image)
     }
 
@@ -109,9 +104,8 @@ struct ExportServiceView: View {
 struct ExportServiceView_Previews: PreviewProvider {
     static var previews: some View {
         let core_driver = Core2FA_ViewModel.TestModel
-        
-        let firstID = core_driver.codes.first!.id //core_driver.codes.first!.id
-        
-        return ExportServiceView(serviceUUID: firstID, isCloseExport: .constant(false)).environmentObject(core_driver)
+        if let firstID = core_driver.codes.first?.id {
+            ExportServiceView(serviceUUID: firstID, isCloseExport: .constant(false)).environmentObject(core_driver)
+        }
     }
 }

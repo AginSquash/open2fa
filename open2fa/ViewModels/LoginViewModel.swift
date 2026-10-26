@@ -9,8 +9,6 @@
 import Foundation
 import LocalAuthentication
 import SwiftUI
-import IceCream
-
 @MainActor
 class LoginViewModel: ObservableObject {
     @Published var isEnablelocalKeychain: Bool = true
@@ -94,10 +92,7 @@ class LoginViewModel: ObservableObject {
                     if case .v2(let header) = VaultService.state() {
                         _ = try? await CloudKitService.claimVaultHeader(header)
                     }
-                    let delegate = UIApplication.shared.delegate as? AppDelegate
-                    delegate?.syncEngine = SyncEngine(objects: [
-                        SyncObject(type: AccountObject.self)
-                    ])
+                    SyncCoordinator.shared.start(pull: false)
                 }
                 onUnlock?(core)
             } catch let error as VaultUnlockError {
@@ -134,11 +129,7 @@ class LoginViewModel: ObservableObject {
         isFirstRun = false
         isLoadedFromCloud = true
         
-        let delegate = UIApplication.shared.delegate as! AppDelegate
-        delegate.syncEngine = SyncEngine(objects: [
-            SyncObject(type: AccountObject.self)
-        ])
-        delegate.syncEngine?.pull()
+        SyncCoordinator.shared.start(pull: true)
     }
     
     func disableCloud() {

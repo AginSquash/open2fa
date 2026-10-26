@@ -8,11 +8,24 @@
 import Foundation
 
 struct OTPAuthURL: Equatable {
-    enum ParseError: Error, Equatable {
+    enum ParseError: Error, Equatable, LocalizedError {
         case notOTPAuth
         case hotpUnsupported
         case missingSecret
         case invalidParameter(String)
+
+        var errorDescription: String? {
+            switch self {
+            case .notOTPAuth:
+                return NSLocalizedString("This is not an otpauth link", comment: "")
+            case .hotpUnsupported:
+                return NSLocalizedString("HOTP is not supported yet", comment: "")
+            case .missingSecret:
+                return NSLocalizedString("The link has no secret", comment: "")
+            case .invalidParameter(let name):
+                return String(format: NSLocalizedString("Invalid parameter: %@", comment: ""), name)
+            }
+        }
     }
 
     var name: String

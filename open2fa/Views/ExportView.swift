@@ -11,7 +11,7 @@ import UniformTypeIdentifiers
 
 struct ExportView: View {
     
-    @Environment(\.presentationMode) var presentationMode
+    @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var core: Core2FA_ViewModel
     @StateObject private var viewModel = ExportViewModel()
     @FocusState private var passwordFocused: Bool
@@ -67,14 +67,14 @@ struct ExportView: View {
         .fileExporter(
             isPresented: $viewModel.showExportView,
             document: viewModel.encryptedFile,
-            contentType: UTType(filenameExtension: "o2fa")!,
+            contentType: .o2fa,
             defaultFilename: "encrypted", 
             onCompletion: viewModel.exportHandler)
     }
     
     func isDismiss(_ input: Bool) {
         if input {
-            presentationMode.wrappedValue.dismiss()
+            dismiss()
         }
     }
 }

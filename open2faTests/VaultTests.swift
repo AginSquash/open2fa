@@ -218,6 +218,74 @@ final class VaultTests: XCTestCase {
         XCTAssertEqual(AccountData(object, cm: crypto(reopened))?.secret, late.secret)
     }
 
+    func testHOTPLegacyAccountStaysVisibleWithoutCode() async throws {
+        let session = try await VaultService.unlock(password: password, saveKey: false, enforcePolicy: true)
+        let legacy = CoreOpen2FA_AccountData(type: .HOTP, name: "token", issuer: "Bank", secret: "JBSWY3DPEHPK3PXP", counter: 3)
+        let hotp = try XCTUnwrap(AccountData(legacy))
+        try store(hotp, with: crypto(session))
+        try store(AccountData(name: "totp", issuer: "Mail", secret: Data(repeating: 0xAB, count: 10)), with: crypto(session))
+
+        let core = try await Core2FA_ViewModel.unlock(password: password, saveKey: false, enforcePolicy: false)
+        let row = try XCTUnwrap(core.codes.first { $0.name == "token" })
+        XCTAssertEqual(row.type, .HOTP)
+        let secret = try XCTUnwrap("JBSWY3DPEHPK3PXP".base32DecodedData)
+        XCTAssertEqual(row.currentCode, OTPCode.hotp(secret: secret, counter: 3, digits: 6, algorithm: .sha1))
+        XCTAssertNotNil(core.codes.first { $0.name == "totp" }?.currentCode)
+    }
+
+    func testGAuthMigrationKeepsDigitsAlgorithmAndSkipsHOTP() async throws {
+        _ = try await VaultService.unlock(password: password, saveKey: false, enforcePolicy: true)
+        let secret = Data([0x48, 0x65, 0x6c, 0x6c, 0x6f, 0x21, 0xde, 0xad, 0xbe, 0xef])
+        let totp = MigrationPayloadFixture.otp(
+            secret: secret, name: "sha", issuer: "Bank",
+            algorithm: 2, digits: 2, type: 2
+        )
+        let hotp = MigrationPayloadFixture.otp(
+            secret: Data(repeating: 0x11, count: 10), name: "hot", issuer: "Bank",
+            algorithm: 1, digits: 1, type: 1, counter: 4
+        )
+        let url = MigrationPayloadFixture.url(accounts: [totp, hotp])
+
+        let core = try await Core2FA_ViewModel.unlock(password: password, saveKey: false, enforcePolicy: false)
+        let result = core.importFromGAuth(gauthString: url)
+        XCTAssertEqual(result, GAuthImportResult(imported: 1, skippedHOTP: 1, failed: 0))
+
+        let row = try XCTUnwrap(core.codes.first { $0.name == "sha" })
+        XCTAssertEqual(row.digits, 8)
+        XCTAssertEqual(row.algorithm, .sha256)
+        XCTAssertNil(core.codes.first { $0.name == "hot" })
+    }
+
+    func testRepositorySoftDeleteWipesCiphertext() async throws {
+        let session = try await VaultService.unlock(password: password, saveKey: false, enforcePolicy: true)
+        let repo = AccountRepository(storage: storage)
+        repo.bind(session) {}
+        let account = AccountData(name: "gone", issuer: "", secret: Data([1, 2, 3, 4, 5, 6, 7, 8]))
+        try repo.add(account)
+        try repo.delete(id: account.id)
+        let object = try XCTUnwrap(storage.account(id: account.id))
+        XCTAssertTrue(object.isDeleted)
+        XCTAssertEqual(object.account_data, Data())
+        XCTAssertEqual(object.iv, Data())
+        await repo.refresh()
+        XCTAssertTrue(repo.lastAccounts.isEmpty)
+    }
+
+    func testUndecryptableCiphertextIsCountedAndKept() async throws {
+        _ = try await VaultService.unlock(password: password, saveKey: false, enforcePolicy: true)
+        let broken = AccountObject()
+        broken.id = UUID().uuidString
+        broken.iv = Data(repeating: 0x01, count: 12)
+        broken.account_data = Data(repeating: 0x02, count: 40)
+        broken.cipherVersion = KDFParams.current.cipherVersion
+        try storage.realm?.write { storage.realm?.add(broken) }
+
+        let core = try await Core2FA_ViewModel.unlock(password: password, saveKey: false, enforcePolicy: false)
+        XCTAssertEqual(core.undecryptableCount, 1)
+        XCTAssertTrue(core.codes.isEmpty)
+        XCTAssertEqual(storage.fetch(by: AccountObject.self).filter { !$0.isDeleted }.count, 1)
+    }
+
     // MARK: Backup
 
     func testBackupRoundtripAndWrongPassword() async throws {
@@ -242,5 +310,61 @@ final class VaultTests: XCTestCase {
         XCTAssertEqual(opened?.first?.secret, accounts[0].secret)
         let wrong = try await open("not the password!!")
         XCTAssertNil(wrong)
+    }
+}
+
+/// Minimal protobuf writer for a Google Authenticator migration payload.
+enum MigrationPayloadFixture {
+    static func url(accounts: [Data]) -> String {
+        var payload = Data()
+        for account in accounts {
+            payload.append(field(1, message: account))
+        }
+        var components = URLComponents()
+        components.scheme = "otpauth-migration"
+        components.host = "offline"
+        components.queryItems = [URLQueryItem(name: "data", value: payload.base64EncodedString())]
+        return components.string ?? ""
+    }
+
+    static func otp(secret: Data, name: String, issuer: String, algorithm: Int, digits: Int, type: Int, counter: Int = 0) -> Data {
+        var body = Data()
+        body.append(field(1, bytes: secret))
+        body.append(field(2, bytes: Data(name.utf8)))
+        body.append(field(3, bytes: Data(issuer.utf8)))
+        if algorithm != 0 { body.append(field(4, varint: algorithm)) }
+        if digits != 0 { body.append(field(5, varint: digits)) }
+        if type != 0 { body.append(field(6, varint: type)) }
+        if counter != 0 { body.append(field(7, varint: counter)) }
+        return body
+    }
+
+    private static func field(_ number: Int, bytes: Data) -> Data {
+        var out = varintData((number << 3) | 2)
+        out.append(varintData(bytes.count))
+        out.append(bytes)
+        return out
+    }
+
+    private static func field(_ number: Int, message: Data) -> Data { field(number, bytes: message) }
+
+    private static func field(_ number: Int, varint: Int) -> Data {
+        var out = varintData((number << 3) | 0)
+        out.append(varintData(varint))
+        return out
+    }
+
+    private static func varintData(_ value: Int) -> Data {
+        var v = UInt64(value)
+        var out = Data()
+        while true {
+            let byte = UInt8(v & 0x7f)
+            v >>= 7
+            if v == 0 {
+                out.append(byte)
+                return out
+            }
+            out.append(byte | 0x80)
+        }
     }
 }

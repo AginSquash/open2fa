@@ -7,14 +7,9 @@
 //
 
 import UIKit
-import IceCream
-import CloudKit
-import RealmSwift
 
 @main
 class AppDelegate: UIResponder, UIApplicationDelegate {
-    var syncEngine: SyncEngine?
-    
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         RealmBootstrap.installDefault()
 
@@ -22,13 +17,10 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         /// Check for xcode preview
         guard ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] != "1" else { return true }
 #endif
-        guard UserDefaultsService.get(key: .cloudSync) else { return true }
-        
-        syncEngine = SyncEngine(objects: [
-            SyncObject(type: AccountObject.self)
-        ])
-        
-        application.registerForRemoteNotifications()
+        SyncCoordinator.shared.startIfEnabled()
+        if UserDefaultsService.get(key: .cloudSync) {
+            application.registerForRemoteNotifications()
+        }
         return true
     }
 
@@ -48,9 +40,10 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable : Any], fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
         
-        if let dict = userInfo as? [String: NSObject], let notification = CKNotification(fromRemoteNotificationDictionary: dict), let subscriptionID = notification.subscriptionID, IceCreamSubscription.allIDs.contains(subscriptionID) {
-                   NotificationCenter.default.post(name: Notifications.cloudKitDataDidChangeRemotely.name, object: nil, userInfo: userInfo)
-                   completionHandler(.newData)
+        if SyncCoordinator.shared.handleRemoteNotification(userInfo) {
+            completionHandler(.newData)
+        } else {
+            completionHandler(.noData)
         }
     }
 

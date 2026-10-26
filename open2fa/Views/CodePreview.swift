@@ -17,10 +17,14 @@ struct CodePreview: View {
 
     /// "123 456" (or "1234 5678" for 8 digits).
     var codeSpaced: String {
-        let digits = code.currentCode
+        guard let digits = code.currentCode, !digits.isEmpty else {
+            return NSLocalizedString("HOTP is not supported yet", comment: "")
+        }
         let mid = digits.index(digits.startIndex, offsetBy: digits.count / 2)
         return digits[..<mid] + " " + digits[mid...]
     }
+
+    private var canCopy: Bool { code.currentCode != nil }
 
     func getParsedName(name: String, issuer: String) -> String {
         issuer.isEmpty ? name : "\(issuer) (\(name))"
@@ -32,7 +36,8 @@ struct CodePreview: View {
                 Text(getParsedName(name: code.name, issuer: code.issuer))
                     .lineLimit(1)
                 Text(codeSpaced)
-                    .font(.system(size: 21).monospacedDigit())
+                    .font(canCopy ? .system(size: 21).monospacedDigit() : .system(size: 15))
+                    .foregroundColor(canCopy ? .primary : .secondary)
                     .contentTransition(.numericText())
                     .animation(.snappy, value: code.currentCode)
             }
@@ -46,16 +51,17 @@ struct CodePreview: View {
         .animation(.easeInOut(duration: 0.15), value: isCopied)
         .contentShape(Rectangle())
         .frame(height: 40)
-        .onTapGesture(perform: copy)
+        .onTapGesture { if canCopy { copy() } }
         .sensoryFeedback(.success, trigger: copyTick)
         .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityHint("Copies the code")
+        .accessibilityAddTraits(canCopy ? .isButton : [])
+        .accessibilityHint(canCopy ? "Copies the code" : "HOTP is not supported yet")
     }
 
     func copy() {
+        guard let value = code.currentCode else { return }
         // The code is useless after this step ends; do not leave it on the pasteboard longer.
-        SensitivePasteboard.copy(code.currentCode, lifetime: code.remaining(at: Date()) + 1)
+        SensitivePasteboard.copy(value, lifetime: code.remaining(at: Date()) + 1)
         copyTick += 1
         isCopied = true
         Task {

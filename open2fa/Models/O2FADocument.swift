@@ -10,16 +10,13 @@ import Foundation
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct CodesFile_legacy: Codable {
-    var core_version: String
-    var IV: String
-    var passcheck: Data?
-    var codes: Data?
+extension UTType {
+    static let o2fa = UTType(exportedAs: "com.vladvrublevsky.open2fa.vault")
 }
 
 struct O2FADocument: FileDocument {
     static var readableContentTypes: [UTType] {
-        [UTType(filenameExtension: "o2fa")!]
+        [.o2fa]
     }
     
     var accountsFileStruct: AccountsFileStruct
