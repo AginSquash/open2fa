@@ -28,16 +28,23 @@ struct AccountCurrentCode: Identifiable, Hashable, Sendable {
     var algorithm: OTPHashAlgorithm = .sha1
     /// TOTP time step the code belongs to.
     var counter: Int = 0
+    var isFavorite: Bool = false
+    var tags: [String] = []
+    var steam: Bool = false
+    var upcomingCode: String?
+    /// HOTP counter stored on the account. TOTP uses `counter` as the time step.
+    var hotpCounter: UInt = 0
 }
 
 extension AccountCurrentCode: Comparable {
     static func < (lhs: AccountCurrentCode, rhs: AccountCurrentCode) -> Bool {
+        if lhs.isFavorite != rhs.isFavorite { return lhs.isFavorite }
         return lhs.creation_date < rhs.creation_date
     }
 }
 
 extension AccountCurrentCode {
-    init(_ accountData: AccountData, currentCode: String?) {
+    init(_ accountData: AccountData, currentCode: String?, now: Date = Date()) {
         self.id = accountData.id
         self.type = accountData.type
         self.name = accountData.name
@@ -47,7 +54,12 @@ extension AccountCurrentCode {
         self.period = accountData.period
         self.digits = accountData.digits
         self.algorithm = accountData.algorithm
-        self.counter = accountData.counter(at: Date())
+        self.counter = accountData.counter(at: now)
+        self.isFavorite = accountData.isFavorite
+        self.tags = accountData.tags
+        self.steam = accountData.steam
+        self.hotpCounter = accountData.counter
+        self.upcomingCode = accountData.upcomingCode(at: now)
     }
 
     /// Seconds left in the current step, fractional (drives the ring).

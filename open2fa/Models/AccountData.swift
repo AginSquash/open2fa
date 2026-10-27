@@ -21,6 +21,12 @@ struct AccountData: Codable, Identifiable, Sendable {
     var digits: Int = 6
     var period: Int = 30
     var algorithm: OTPHashAlgorithm = .sha1
+    /// Manual order. Favorites sort above this.
+    var sortOrder: Int = 0
+    var isFavorite: Bool = false
+    var tags: [String] = []
+    /// Steam Guard: 5 characters from Steam's alphabet, still a 30-second TOTP.
+    var steam: Bool = false
 }
 
 enum OTPHashAlgorithm: String, Codable, Sendable, CaseIterable {
@@ -41,10 +47,15 @@ extension AccountData {
         digits = try c.decodeIfPresent(Int.self, forKey: .digits) ?? 6
         period = try c.decodeIfPresent(Int.self, forKey: .period) ?? 30
         algorithm = try c.decodeIfPresent(OTPHashAlgorithm.self, forKey: .algorithm) ?? .sha1
+        sortOrder = try c.decodeIfPresent(Int.self, forKey: .sortOrder) ?? 0
+        isFavorite = try c.decodeIfPresent(Bool.self, forKey: .isFavorite) ?? false
+        tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
+        steam = try c.decodeIfPresent(Bool.self, forKey: .steam) ?? false
     }
 
     /// Code valid at `date`. HOTP uses the stored counter. Nil for unsupported parameters.
     func code(at date: Date) -> String? {
+        if steam { return OTPCode.steam(secret: secret, time: date) }
         switch type {
         case .TOTP:
             return OTPCode.totp(secret: secret, time: date, period: period, digits: digits, algorithm: algorithm)
@@ -53,18 +64,29 @@ extension AccountData {
         }
     }
 
+    /// The code for the following step, shown only in the last few seconds.
+    func upcomingCode(at date: Date) -> String? {
+        guard type == .TOTP else { return nil }
+        let remain = Double(max(period, 1)) - date.timeIntervalSince1970.truncatingRemainder(dividingBy: Double(max(period, 1)))
+        guard remain < 5 else { return nil }
+        return code(at: date.addingTimeInterval(Double(max(period, 1))))
+    }
+
     func counter(at date: Date) -> Int { Int(date.timeIntervalSince1970) / max(period, 1) }
 }
 
 extension AccountData: Comparable {
     static func < (lhs: AccountData, rhs: AccountData) -> Bool {
+        if lhs.isFavorite != rhs.isFavorite { return lhs.isFavorite }
+        if lhs.sortOrder != rhs.sortOrder { return lhs.sortOrder < rhs.sortOrder }
         return lhs.creation_date < rhs.creation_date
     }
 }
 
 extension AccountData {
     init(id: String = NSUUID().uuidString, type: OTP_Type = .TOTP, name: String, issuer: String, secret: Data,
-         counter: UInt = 0, created: Date = Date(), digits: Int = 6, period: Int = 30, algorithm: OTPHashAlgorithm = .sha1) {
+         counter: UInt = 0, created: Date = Date(), digits: Int = 6, period: Int = 30, algorithm: OTPHashAlgorithm = .sha1,
+         sortOrder: Int = 0, isFavorite: Bool = false, tags: [String] = [], steam: Bool = false) {
         self.id = id
         self.type = type
         self.name = name
@@ -76,12 +98,20 @@ extension AccountData {
         self.digits = digits
         self.period = period
         self.algorithm = algorithm
+        self.sortOrder = sortOrder
+        self.isFavorite = isFavorite
+        self.tags = tags
+        self.steam = steam
     }
-    
-    init?(_ object: AccountObject, cm: CryptoService) {
-        guard let data = object.account_data, !data.isEmpty else { return nil }
-        guard let decrypted = cm.decrypt(iv: object.iv, payload: data, cipherVersion: object.cipherVersion, aad: Data(object.id.utf8)),
+
+    init?(record: AccountRecord, cm: CryptoService) {
+        guard record.isLive else { return nil }
+        guard let decrypted = cm.decrypt(iv: record.iv, payload: record.accountData, cipherVersion: record.cipherVersion, aad: Data(record.id.utf8)),
               let decoded = try? JSONDecoder().decode(AccountData.self, from: decrypted) else { return nil }
         self = decoded
+    }
+
+    func sameIdentity(as other: AccountData) -> Bool {
+        secret == other.secret && issuer == other.issuer && name == other.name
     }
 }

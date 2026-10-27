@@ -11,6 +11,12 @@ import Foundation
 class AppSettings {
     enum SettingsKeys: String {
         case lockTimeout
+        case lastCloudSync
+        case lastBackup
+        case hideCodesUntilTap
+        case widgetNames
+        case autofill
+        case backupReminderDismissedUntil
     }
     
     static let possibleLockTimeout: [Double] = [15.0, 30.0, 60.0, 120.0, 180.0, 300.0, 600.0]

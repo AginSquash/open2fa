@@ -25,8 +25,10 @@ final class OTPAuthURLTests: XCTestCase {
         XCTAssertEqual(url.algorithm, .sha256)
     }
 
-    func testRejects() {
-        XCTAssertThrowsError(try OTPAuthURL(string: "otpauth://hotp/x?secret=ABCD")) { XCTAssertEqual($0 as? OTPAuthURL.ParseError, .hotpUnsupported) }
+    func testRejects() throws {
+        let hotp = try OTPAuthURL(string: "otpauth://hotp/x?secret=ABCD&counter=3")
+        XCTAssertEqual(hotp.type, .HOTP)
+        XCTAssertEqual(hotp.counter, 3)
         XCTAssertThrowsError(try OTPAuthURL(string: "https://example.com")) { XCTAssertEqual($0 as? OTPAuthURL.ParseError, .notOTPAuth) }
         XCTAssertThrowsError(try OTPAuthURL(string: "otpauth://totp/x")) { XCTAssertEqual($0 as? OTPAuthURL.ParseError, .missingSecret) }
         XCTAssertThrowsError(try OTPAuthURL(string: "otpauth://totp/x?secret=AB&digits=9"))

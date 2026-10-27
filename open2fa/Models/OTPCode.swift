@@ -57,19 +57,38 @@ enum OTPCode {
 
     static func hotp(secret: Data, counter: UInt64, digits: Int, algorithm: OTPHashAlgorithm) -> String? {
         guard (6...8).contains(digits), !secret.isEmpty else { return nil }
+        guard let binary = hotpBinary(secret: secret, counter: counter, algorithm: algorithm) else { return nil }
+        let modulo = UInt32(pow(10, Double(digits)))
+        let code = binary % modulo
+        return String(format: "%0*u", digits, code)
+    }
+
+    /// Steam Guard: same HMAC as TOTP, then five characters from Steam's alphabet.
+    static func steam(secret: Data, time: Date) -> String? {
+        guard !secret.isEmpty else { return nil }
+        let counter = UInt64(time.timeIntervalSince1970) / 30
+        guard let binary = hotpBinary(secret: secret, counter: counter, algorithm: .sha1) else { return nil }
+        let alphabet = Array("23456789BCDFGHJKMNPQRTVWXY")
+        var value = binary
+        var result = ""
+        for _ in 0..<5 {
+            result.append(alphabet[Int(value % 26)])
+            value /= 26
+        }
+        return result
+    }
+
+    private static func hotpBinary(secret: Data, counter: UInt64, algorithm: OTPHashAlgorithm) -> UInt32? {
         var big = counter.bigEndian
         let message = Data(bytes: &big, count: MemoryLayout<UInt64>.size)
         let mac = hmac(message, secret: secret, algorithm: algorithm)
         guard mac.count >= 4 else { return nil }
         let offset = Int(mac[mac.count - 1] & 0x0f)
         guard offset + 3 < mac.count else { return nil }
-        let binary = (UInt32(mac[offset] & 0x7f) << 24)
+        return (UInt32(mac[offset] & 0x7f) << 24)
             | (UInt32(mac[offset + 1]) << 16)
             | (UInt32(mac[offset + 2]) << 8)
             | UInt32(mac[offset + 3])
-        let modulo = UInt32(pow(10, Double(digits)))
-        let code = binary % modulo
-        return String(format: "%0*u", digits, code)
     }
 
     private static func hmac(_ data: Data, secret: Data, algorithm: OTPHashAlgorithm) -> Data {
