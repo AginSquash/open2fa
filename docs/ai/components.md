@@ -1,6 +1,12 @@
 # Components
 
-- `VaultService` — create/unlock/миграция v1→v2/смена пароля/заголовок в облаке/бэкап. `VaultSession` = DEK + legacy-ключ + заголовок.
+- `VaultService` — экземпляр create/unlock/миграция v1→v2/смена пароля/заголовок/бэкап. `VaultSession` = DEK + legacy-ключ + заголовок.
+- `VaultStore` — SwiftData. `RealmMigrator` один раз копирует старый файл и удаляет его после следующего unlock.
+- `SyncCoordinator` — единственный владелец `CKSyncEngine`. Схема зоны `AccountObjectsZone` / `AccountObject` сохранена.
+- `AppModel` — фазы onboarding / locked / unlocked. `LockController` — scenePhase. `CodesListModel`, `AccountEditorModel`, `SettingsModel` делят бывший `Core2FA_ViewModel`.
+- `Dependencies` — `.live`, `.preview`, `.test`.
+- `ForeignBackup` — Aegis, 2FAS, Raivo, andOTP, Bitwarden, список otpauth.
+- `CopyCodeIntent` — код в буфер только после биометрии.
 - `VaultHeader` — формат заголовка (+ CKRecord, `VaultHeaderObject` в Realm).
 - `CryptoService` — PBKDF2 (CommonCrypto), AES-GCM (CryptoKit; CryptoSwift только для v1), wrap/unwrap ключей, `constantTimeEqual`.
 - `KDFParams` — параметры v1/legacy-файлов; `PasswordPolicy` — правила нового пароля.

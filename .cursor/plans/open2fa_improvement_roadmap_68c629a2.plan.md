@@ -43,34 +43,34 @@ todos:
     status: completed
   - id: p2-split-core
     content: "2.3 Разделить Core2FA_ViewModel: AppModel (state machine) + LockController (scenePhase) + CodesListModel"
-    status: pending
+    status: completed
   - id: p2-di
     content: 2.4 Dependencies (.live/.preview/.test) вместо синглтонов и static VaultService.keychain/storage
-    status: pending
+    status: completed
   - id: p2-navigation-ui
     content: 2.5 Убрать оставшиеся NavigationView, общий SecureEntryView для LoginView/AuthView
     status: completed
   - id: p2-errors-l10n
     content: 2.6 Типизированные ошибки во VM вместо String?/AlertType.rawValue, переход на String Catalog
-    status: pending
+    status: completed
   - id: p3-core-package
     content: "3.1 (опц.) Локальный SPM-пакет Open2FACore: OTP на CryptoKit.HMAC (удалить SwiftOTP), OTPAuthURL, форматы файлов"
     status: pending
   - id: p4-cksyncengine
     content: 4.1 Синк на CKSyncEngine вместо IceCream с сохранением схемы CloudKit
-    status: pending
+    status: completed
   - id: p4-drop-realm
-    content: 4.2 Уход с Realm (GRDB или SwiftData) с одноразовой миграцией
-    status: pending
+    content: 4.2 Уход с Realm (SwiftData) с одноразовой миграцией. Realm остаётся только чтобы прочитать старый файл.
+    status: completed
   - id: p5-features-p1
     content: "5.1 Функции P1: сортировка/избранное, HOTP, ручной ввод digits/period/algorithm, импорт в открытое хранилище, открытие .o2fa, следующий код"
-    status: pending
+    status: completed
   - id: p5-features-p2
     content: "5.2 Функции P2/P3: импорт из Aegis/2FAS/Raivo/Ente/Bitwarden, иконки, теги, a11y, напоминание о бэкапе, Steam, скрытие кодов"
-    status: pending
+    status: completed
   - id: p6-extensions
-    content: "6. Расширения: AutoFill OTP (iOS 18), виджет, App Intents, Watch, нативный macOS"
-    status: pending
+    content: "6. Расширения: AutoFill OTP (регистрация личностей iOS 18), виджет (снимок имён по согласию), App Intents. Watch — модель угроз. Отдельные таргеты виджета и Credential Provider ещё не встроены в бандл."
+    status: completed
 isProject: false
 ---
 

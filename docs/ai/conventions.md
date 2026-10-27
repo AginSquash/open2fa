@@ -8,14 +8,14 @@
 - Keychain service `com.vladvrublevsky.open2fa.local`: только материал v1 (salt, IV, KVC, params) до миграции. Без iCloud Keychain (`synchronizable(false)`, `whenUnlockedThisDeviceOnly`).
 - DEK только в `com.vladvrublevsky.open2fa.biometric` с `.biometryCurrentSet`. Fallback — пароль, не device passcode.
 - `UserDefaults.alreadyInited` писать только после успешного создания vault.
-- Нет заголовка и нет v1-материала, но есть `alreadyInited` или ciphertext в Realm — не создавать новый vault (`needsRecovery`). Иначе старые аккаунты молча становятся нечитаемыми.
-- Удаление аккаунта: IceCream soft-delete, но `account_data` и IV затираются.
+- Нет заголовка и нет v1-материала, но есть `alreadyInited` или ciphertext в SwiftData (или неперенесённый Realm-файл) — не создавать новый vault (`needsRecovery`).
+- Удаление аккаунта: tombstone в CloudKit, `account_data` и IV затираются. В SwiftData флаг называется `tombstone` (имя `isDeleted` SwiftData не сохранял).
 - Не возвращать plaintext export. `O2FA_Unencrypted` удалён намеренно.
 - Legacy MD5-AES (старый `.o2fa`) — только import, затем сразу re-encrypt текущей схемой.
-- Крипто-логику vault держать в `VaultService`, не во ViewModel. Для тестов `VaultService.storage/keychain` подменяются (`KeychainService(inMemory: true)`).
+- Крипто-логику vault держать в `VaultService`. Для тестов собирается `Dependencies.test()` (`KeychainService(inMemory: true)`, SwiftData в памяти).
 - Новые поля `AccountData` — с значением по умолчанию и `decodeIfPresent`: записи шифруются и синхронизируются между версиями.
 - Автофокус полей — `.autofocus(...)` (только Catalyst); `.defaultFocus` на iOS не срабатывает.
 - Хост unit-тестов — само приложение: под XCTest `SceneDelegate` не поднимает UI (иначе CloudKit/Keychain без подписи падают).
-- Сборка Realm 14.5.2 под Xcode 26 требует `-Wno-invalid-specialization` (`OTHER_CFLAGS`/`OTHER_CPLUSPLUSFLAGS` в командной строке) — до обновления Realm.
+- Сборка: Realm ещё линкуется для одноразового чтения `default.realm`, поэтому флаг `-Wno-invalid-specialization` остаётся. После того как пользователи обновятся, пакет можно убрать. IceCream удалён. Минимальная iOS — 17.0.
 - KeychainAccess 4.2.2 лежит локально в `Packages/KeychainAccess` (без unsafe linker flag: Xcode 26 не принимает его у remote-пакета). Тестовый таргет — Swift 6. OTP на CryptoKit, SwiftOTP удалён.
 - `screenshots/` (~15 МБ) остаются в git: перевод в LFS переписывает историю.
