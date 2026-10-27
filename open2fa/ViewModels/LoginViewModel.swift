@@ -21,8 +21,8 @@ class LoginViewModel: ObservableObject {
     @Published var isUnlocking: Bool = false
     @Published var isLegacyVault: Bool = false
     
-    /// Set by the owner (RootView); receives the unlocked session.
-    var onUnlock: ((Core2FA_ViewModel) -> Void)?
+    /// The owner. Unlocking moves `app.phase` to `.unlocked`.
+    private let app: AppModel
     
     @Published var publicEncryptData: PublicEncryptData? = nil
     private var cloudHeader: VaultHeader?
@@ -43,8 +43,9 @@ class LoginViewModel: ObservableObject {
     var availableBiometricAuth: String
     var availableBiometricAuthImg: String
     
-    init() {
-        switch VaultService.state() {
+    init(app: AppModel) {
+        self.app = app
+        switch app.dependencies.vault.state() {
         case .uninitialized:
             self.isFirstRun = !UserDefaultsService.get(key: .alreadyInited)
         case .v1:
@@ -61,7 +62,7 @@ class LoginViewModel: ObservableObject {
         
         if isFirstRun {
             // Leftovers from a previous install survive in the Keychain; Realm is gone with the app.
-            if !StorageService.shared.hasLiveCiphertext() { KeychainService.shared.reset() }
+            if !app.dependencies.storage.hasLiveCiphertext() { app.dependencies.keychain.reset() }
             Task { await loadCloudSyncAvailable() }
             Task { await getSavedFromCloud() }
         } else {
@@ -79,7 +80,7 @@ class LoginViewModel: ObservableObject {
         Task {
             defer { isUnlocking = false }
             do {
-                let core = try await Core2FA_ViewModel.unlock(password: password, saveKey: saveKey, enforcePolicy: firstRun)
+                try await app.unlock(password: password, saveKey: saveKey, enforcePolicy: firstRun)
                 if firstRun || isLoadedFromCloud {
                     UserDefaultsService.set(saveKey, forKey: .storageLocalKeychainEnable)
                     UserDefaultsService.set(enableCloud, forKey: .cloudSync)
@@ -89,12 +90,11 @@ class LoginViewModel: ObservableObject {
                 self.enteredPassword = ""
                 self.enteredPasswordSecond = ""
                 if firstRun && enableCloud {
-                    if case .v2(let header) = VaultService.state() {
+                    if case .v2(let header) = app.dependencies.vault.state() {
                         _ = try? await CloudKitService.claimVaultHeader(header)
                     }
-                    SyncCoordinator.shared.start(pull: false)
+                    app.dependencies.sync.start(pull: false)
                 }
-                onUnlock?(core)
             } catch let error as VaultUnlockError {
                 self.errorDiscription = .from(error)
             } catch {
@@ -116,9 +116,9 @@ class LoginViewModel: ObservableObject {
     
     func restoreCloudData() {
         if let header = cloudHeader {
-            guard (try? StorageService.shared.saveVaultHeader(header)) != nil else { return }
+            guard (try? app.dependencies.storage.saveVaultHeader(header)) != nil else { return }
         } else if let publicED = publicEncryptData {
-            KeychainService.shared.apply(publicED)
+            app.dependencies.keychain.apply(publicED)
             isLegacyVault = true
         } else {
             return
@@ -129,7 +129,7 @@ class LoginViewModel: ObservableObject {
         isFirstRun = false
         isLoadedFromCloud = true
         
-        SyncCoordinator.shared.start(pull: true)
+        app.dependencies.sync.start(pull: true)
     }
     
     func disableCloud() {
@@ -143,8 +143,7 @@ class LoginViewModel: ObservableObject {
         
         Task { @MainActor in
             do {
-                let core = try await Core2FA_ViewModel.unlockWithBiometrics()
-                self.onUnlock?(core)
+                try await app.unlockWithBiometrics()
             } catch VaultUnlockError.keyNotSaved {
                 self.errorDiscription = .init(error: .keyNotSaved)
             } catch VaultUnlockError.needsPassword {

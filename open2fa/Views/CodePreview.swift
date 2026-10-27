@@ -10,6 +10,9 @@ import SwiftUI
 import UIKit
 
 struct CodePreview: View {
+    @AppStorage(AppSettings.SettingsKeys.hideCodesUntilTap.rawValue) private var hideCodes = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var revealed = false
     @State private var isCopied = false
     @State private var copyTick = 0
 
@@ -18,7 +21,10 @@ struct CodePreview: View {
     /// "123 456" (or "1234 5678" for 8 digits).
     var codeSpaced: String {
         guard let digits = code.currentCode, !digits.isEmpty else {
-            return NSLocalizedString("HOTP is not supported yet", comment: "")
+            return String(localized: "Code unavailable")
+        }
+        if hideCodes && !revealed {
+            return String(repeating: "•", count: digits.count)
         }
         let mid = digits.index(digits.startIndex, offsetBy: digits.count / 2)
         return digits[..<mid] + " " + digits[mid...]
@@ -39,7 +45,7 @@ struct CodePreview: View {
                     .font(canCopy ? .system(size: 21).monospacedDigit() : .system(size: 15))
                     .foregroundColor(canCopy ? .primary : .secondary)
                     .contentTransition(.numericText())
-                    .animation(.snappy, value: code.currentCode)
+        .animation(reduceMotion ? nil : .snappy, value: code.currentCode)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .opacity(isCopied ? 0 : 1)
@@ -53,12 +59,27 @@ struct CodePreview: View {
         .frame(height: 40)
         .onTapGesture { if canCopy { copy() } }
         .sensoryFeedback(.success, trigger: copyTick)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityName)
+        .accessibilityValue(spelledCode)
         .accessibilityAddTraits(canCopy ? .isButton : [])
-        .accessibilityHint(canCopy ? "Copies the code" : "HOTP is not supported yet")
+        .accessibilityHint(canCopy ? String(localized: "Copies the code") : "")
+    }
+
+    private var accessibilityName: String {
+        code.issuer.isEmpty ? code.name : "\(code.issuer), \(code.name)"
+    }
+
+    private var spelledCode: String {
+        guard let digits = code.currentCode, canCopy, !hideCodes || revealed else { return String(localized: "Hidden") }
+        return digits.map { String($0) }.joined(separator: " ")
     }
 
     func copy() {
+        if hideCodes && !revealed {
+            revealed = true
+            return
+        }
         guard let value = code.currentCode else { return }
         // The code is useless after this step ends; do not leave it on the pasteboard longer.
         SensitivePasteboard.copy(value, lifetime: code.remaining(at: Date()) + 1)

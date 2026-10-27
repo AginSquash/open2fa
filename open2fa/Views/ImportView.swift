@@ -13,9 +13,16 @@ struct ImportView: View {
     
     @Environment(\.dismiss) private var dismiss
     
-    @StateObject var viewModel = ImportViewModel()
+    @StateObject var viewModel: ImportViewModel
     var importedSuccessfully: (Bool)->()
     @FocusState private var passwordFocused: Bool
+
+    init(app: AppModel, merge: Bool = false, importedSuccessfully: @escaping (Bool) -> Void) {
+        let model = ImportViewModel(app: app)
+        model.mergeIntoOpenVault = merge
+        _viewModel = StateObject(wrappedValue: model)
+        self.importedSuccessfully = importedSuccessfully
+    }
 
     private func startImport() {
         guard !viewModel.enteredPassword.isEmpty else { return }
@@ -73,7 +80,7 @@ struct ImportView: View {
 
 struct ImportView_Previews: PreviewProvider {
     static var previews: some View {
-        ImportView(importedSuccessfully: {_ in })
+        ImportView(app: AppModel(dependencies: .preview()), importedSuccessfully: {_ in })
         
     }
 }

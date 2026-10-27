@@ -39,13 +39,25 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
                 window.rootViewController = UIViewController()
             } else {
-                window.rootViewController = UIHostingController(rootView: RootView())
+                window.rootViewController = UIHostingController(rootView: RootView(app: AppModel(dependencies: .live)))
             }
             self.window = window
             window.makeKeyAndVisible()
             NotificationCenter.default.addObserver(self, selector: #selector(captureChanged),
                                                    name: UIScreen.capturedDidChangeNotification, object: nil)
+            if !connectionOptions.urlContexts.isEmpty {
+                open(connectionOptions.urlContexts)
+            }
         }
+    }
+
+    func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
+        open(URLContexts)
+    }
+
+    private func open(_ contexts: Set<UIOpenURLContext>) {
+        guard let url = contexts.first?.url else { return }
+        NotificationCenter.default.post(name: .openBackupRequested, object: url)
     }
 
     func sceneDidDisconnect(_ scene: UIScene) {

@@ -9,7 +9,7 @@
 import SwiftUI
 
 struct AuthView: View {
-    @EnvironmentObject var core_driver: Core2FA_ViewModel
+    @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State var isEnableLocalKeyChain: Bool = UserDefaultsService.get(key: .storageLocalKeychainEnable)
     
@@ -26,7 +26,7 @@ struct AuthView: View {
         isChecking = true
         let password = enteredPassword
         Task {
-            let isValid = await core_driver.verifyPassword(password)
+            let isValid = await app.settings?.verifyPassword(password) ?? false
             isChecking = false
             if isValid {
                 isUnlocked = true
@@ -51,7 +51,6 @@ struct AuthView: View {
                 NavigationLink(
                     destination:
                         ExportServiceView(serviceUUID: serviceUUID, isCloseExport: $isCloseExport)
-                        .environmentObject(core_driver)
                         .navigationBarTitle("")
                         .navigationBarHidden(true),
                     isActive: $isUnlocked,
@@ -99,9 +98,6 @@ struct AuthView: View {
 
 struct AuthView_Previews: PreviewProvider {
     static var previews: some View {
-        let core_driver = Core2FA_ViewModel.TestModel
-        if let firstID = core_driver.codes.first?.id {
-            AuthView(serviceUUID: firstID).environmentObject(core_driver)
-        }
+        AuthView(serviceUUID: "preview").environment(AppModel.preview())
     }
 }

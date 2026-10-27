@@ -10,43 +10,62 @@ import SwiftUI
 
 struct PreferencesView: View {
     @AppStorage(AppSettings.SettingsKeys.lockTimeout.rawValue) var lockTimeout: Double = 60.0
-    
-    @EnvironmentObject var core_driver: Core2FA_ViewModel
-    @StateObject private var viewModel = PreferencesViewModel()
-    
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        if let settings = app.settings {
+            PreferencesForm(settings: settings)
+        }
+    }
+}
+
+private struct PreferencesForm: View {
+    @AppStorage(AppSettings.SettingsKeys.lockTimeout.rawValue) var lockTimeout: Double = 60.0
+    @Environment(AppModel.self) private var app
+    @Bindable var settings: SettingsModel
     @State private var chosenForDelete: AccountCurrentCode? = nil
+    @State private var showOpenImport = false
     
     var body: some View {
             Form {
                 Section(header: Text("Settings")) {
-                    NavigationLink(destination: ExportView().environmentObject(core_driver), label: { Text("Export") })
-                    Toggle(isOn: $viewModel.isEnableLocalKeychain) {
+                    NavigationLink(destination: ExportView(app: app), label: { Text("Export") })
+                    NavigationLink(destination: ImportView(app: app, merge: true, importedSuccessfully: { _ in })) { Text("Import") }
+                    Toggle(isOn: $settings.isEnableLocalKeychain) {
                         Text("Enable FaceID / TouchID")
                     }
-                    .onChange(of: viewModel.isEnableLocalKeychain) { value in
-                        viewModel.onChangeLocalKeychain(value, core: core_driver)
+                    .onChange(of: settings.isEnableLocalKeychain) { value in
+                        settings.onChangeLocalKeychain(value)
                     }
-                    NavigationLink(destination: ChangePasswordView().environmentObject(core_driver)) {
+                    NavigationLink(destination: ChangePasswordView()) {
                         Text("Change password")
                     }
-                    if viewModel.showKeychainText {
+                    if settings.showKeychainText {
                         Text("Please, restart app and enter password to appear change")
                             .foregroundColor(.secondary)
                     }
                     
-                    Toggle(isOn: $viewModel.isEnableCloudSync) {
+                    Toggle(isOn: $settings.isEnableCloudSync) {
                         Text("Sync on this device")
                     }
-                    .onChange(of: viewModel.isEnableCloudSync) { value in
-                        viewModel.onChangeCloudSync(value, core: core_driver)
+                    .onChange(of: settings.isEnableCloudSync) { value in
+                        settings.onChangeCloudSync(value)
                     }
-                    .disabled(!viewModel.cloudSyncAvailable)
-                    if viewModel.isEnableCloudSync || viewModel.isCloudAlreadyUsed {
+                    .disabled(!settings.cloudSyncAvailable)
+                    if settings.isEnableCloudSync || settings.isCloudAlreadyUsed {
                         Button("Delete data from iCloud", role: .destructive) {
-                            viewModel.showDeleteCloudConfirm = true
+                            settings.showDeleteCloudConfirm = true
                         }
                     }
                     
+                    if settings.isEnableCloudSync {
+                        Text(settings.syncStatusText)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    Toggle("Hide codes until tapped", isOn: Binding(get: { settings.hideCodesUntilTap }, set: { settings.setHideCodes($0) }))
+                    Toggle("Show account names on the widget", isOn: Binding(get: { settings.widgetNamesEnabled }, set: { settings.setWidgetNames($0) }))
+                    Toggle("Allow AutoFill", isOn: Binding(get: { settings.autofillEnabled }, set: { settings.setAutofill($0) }))
                     NavigationLink(destination: TimeoutSettingsView()) {
                         HStack {
                             Text("Session timeout")
@@ -70,7 +89,7 @@ struct PreferencesView: View {
                     #endif
                 }.layoutPriority(1)
                 ) {
-                    ForEach(Array(core_driver.codes.enumerated()), id: \.element) { index, c in
+                    ForEach(Array(app.codes.codes.enumerated()), id: \.element) { index, c in
                         HStack {
                             VStack(alignment: .leading) {
                                 if c.issuer.isNotEmpty() {
@@ -84,8 +103,7 @@ struct PreferencesView: View {
                             Spacer()
                             NavigationLink(
                                 destination:
-                                    EditCodeView(service: c)
-                                    .environmentObject(core_driver),
+                                    EditCodeView(service: c),
                                 label: {
                                     Image(systemName: "square.and.pencil")
                                         .resizable()
@@ -110,31 +128,31 @@ struct PreferencesView: View {
             .navigationBarTitle("Preferences", displayMode: .inline)
             .alert(item: $chosenForDelete, content: deletionAlert)
             .alert("iCloud already has a vault",
-                   isPresented: $viewModel.showCloudChoiceAlert,
+                   isPresented: $settings.showCloudChoiceAlert,
                    actions: {
-                Button("Cancel", role: .cancel, action: viewModel.toggleBackCloud)
-                if viewModel.cloudMergeAllowed {
-                    Button("Merge with iCloud") { viewModel.mergeWithCloud(core: core_driver) }
+                Button("Cancel", role: .cancel, action: settings.toggleBackCloud)
+                if settings.cloudMergeAllowed {
+                    Button("Merge with iCloud") { settings.mergeWithCloud() }
                 }
-                Button("Replace data in iCloud", role: .destructive, action: viewModel.replaceCloudAndEnable)
+                Button("Replace data in iCloud", role: .destructive, action: settings.replaceCloudAndEnable)
             }, message: {
-                Text(viewModel.cloudMergeAllowed
+                Text(settings.cloudMergeAllowed
                      ? "Merge downloads this vault and uploads accounts from this device. Replace deletes iCloud data on every device, then uploads this device."
                      : "This iCloud vault was created with a different password. Merging would mix two vaults. You can only replace the data in iCloud.")
             })
             .alert("Delete data from iCloud?",
-                   isPresented: $viewModel.showDeleteCloudConfirm,
+                   isPresented: $settings.showDeleteCloudConfirm,
                    actions: {
                 Button("Cancel", role: .cancel, action: {})
-                Button("Delete from iCloud", role: .destructive, action: viewModel.deleteRemoteData)
+                Button("Delete from iCloud", role: .destructive, action: settings.deleteRemoteData)
             }, message: {
                 Text("Data will disappear on all devices.")
             })
             .alert("Error",
-                   isPresented: Binding(get: { viewModel.cloudErrorMessage != nil },
-                                        set: { if !$0 { viewModel.cloudErrorMessage = nil } }),
-                   actions: { Button("OK", role: .cancel, action: { viewModel.cloudErrorMessage = nil }) },
-                   message: { Text(viewModel.cloudErrorMessage ?? "") })
+                   isPresented: Binding(get: { settings.cloudErrorMessage != nil },
+                                        set: { if !$0 { settings.cloudErrorMessage = nil } }),
+                   actions: { Button("OK", role: .cancel, action: { settings.cloudErrorMessage = nil }) },
+                   message: { Text(settings.cloudErrorMessage ?? "") })
     }
     
     func deletionAlert(_ codeDelete: AccountCurrentCode) -> Alert {
@@ -142,14 +160,14 @@ struct PreferencesView: View {
               message: Text("This action is irreversible"),
               primaryButton:
                 .destructive(Text("Delete"), action: {
-                    self.core_driver.deleteService(uuid: codeDelete.id )
+                    self.app.editor?.delete(id: codeDelete.id)
                     self.chosenForDelete = nil
                 }),
                 secondaryButton: .cancel())
     }
     
     func callAlert(at offset: Int) {
-        self.chosenForDelete = core_driver.codes[offset]
+        self.chosenForDelete = app.codes.codes[offset]
     }
     
     func getWrappedDate(date: Date) -> String {
@@ -167,7 +185,7 @@ extension String {
 }
 
 struct ChangePasswordView: View {
-    @EnvironmentObject var core: Core2FA_ViewModel
+    @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
 
     @State private var current = ""
@@ -227,7 +245,7 @@ struct ChangePasswordView: View {
         let replacement = newPassword
         Task {
             do {
-                try await core.changePassword(current: currentPassword, newPassword: replacement)
+                try await app.settings?.changePassword(current: currentPassword, newPassword: replacement)
                 dismiss()
             } catch let error as VaultUnlockError {
                 errorMessage = error.userFacingMessage
@@ -266,8 +284,6 @@ extension VaultUnlockError {
 
 struct PreferencesView_Previews: PreviewProvider {
     static var previews: some View {
-        let core_driver = Core2FA_ViewModel.TestModel
-        
-        return PreferencesView().environmentObject(core_driver)
+        return PreferencesView().environment(AppModel.preview())
     }
 }

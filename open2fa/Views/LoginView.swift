@@ -10,9 +10,14 @@ import SwiftUI
 import LocalAuthentication
 
 struct LoginView: View {
-    @StateObject private var vm = LoginViewModel()
+    @StateObject private var vm: LoginViewModel
+    private let app: AppModel
     @FocusState private var focus: Field?
-    var onUnlock: (Core2FA_ViewModel) -> Void = { _ in }
+
+    init(app: AppModel) {
+        self.app = app
+        _vm = StateObject(wrappedValue: LoginViewModel(app: app))
+    }
 
     private enum Field { case password, confirm }
 
@@ -122,7 +127,7 @@ struct LoginView: View {
                             VStack {
                                 Spacer(minLength: 5)
                                 Text("Already used Open2fa?")
-                                NavigationLink("Import", destination: ImportView( importedSuccessfully: vm.importHandler))
+                                NavigationLink("Import") { ImportView(app: app, importedSuccessfully: vm.importHandler) }
                                     .padding(.bottom, geo.size.height / 15)
                             }
                         } else {
@@ -136,7 +141,6 @@ struct LoginView: View {
         }
         .autofocus($focus, .password)
         .onAppear {
-            vm.onUnlock = onUnlock
             vm.onAppear()
         }
         .onChange(of: vm.errorDiscription == nil) { _, isClear in
@@ -243,9 +247,9 @@ struct SecureEntryView: View {
 struct PasswordEnterView_Previews: PreviewProvider {
     static var previews: some View {
         Group {
-            LoginView()
+            LoginView(app: AppModel(dependencies: .preview()))
                 .previewDevice("iPhone 11")
-            LoginView()
+            LoginView(app: AppModel(dependencies: .preview()))
                 .previewDevice("iPhone 8")
         }
     }

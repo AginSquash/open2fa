@@ -9,7 +9,7 @@
 import SwiftUI
 
 struct ExportServiceView: View {
-    @EnvironmentObject var core_driver: Core2FA_ViewModel
+    @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     
     var serviceUUID: String
@@ -78,7 +78,7 @@ struct ExportServiceView: View {
     }
     
     func startup() {
-        guard let code_secure = core_driver.accountForExport(id: serviceUUID) else {
+        guard let code_secure = app.editor?.accountForExport(id: serviceUUID) else {
             secret = ""
             return
         }
@@ -89,7 +89,8 @@ struct ExportServiceView: View {
     
     func getQRCode(cs: AccountData) {
         let exportText = OTPAuthURL(name: cs.name, issuer: cs.issuer, secret: cs.secret.base32EncodedString,
-                                    digits: cs.digits, period: cs.period, algorithm: cs.algorithm).uri
+                                    digits: cs.digits, period: cs.period, algorithm: cs.algorithm,
+                                    type: cs.type, counter: cs.counter, steam: cs.steam).uri
         guard let image = QRImageEncoder.image(for: exportText, size: 500) else {
             qrFailed = true
             QRImage = nil
@@ -103,9 +104,6 @@ struct ExportServiceView: View {
 
 struct ExportServiceView_Previews: PreviewProvider {
     static var previews: some View {
-        let core_driver = Core2FA_ViewModel.TestModel
-        if let firstID = core_driver.codes.first?.id {
-            ExportServiceView(serviceUUID: firstID, isCloseExport: .constant(false)).environmentObject(core_driver)
-        }
+        ExportServiceView(serviceUUID: "preview", isCloseExport: .constant(false)).environment(AppModel.preview())
     }
 }

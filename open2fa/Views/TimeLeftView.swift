@@ -13,6 +13,7 @@ import SwiftUI
 struct TimeLeftView: View {
     let period: Int
     var paused: Bool = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private func progress(at date: Date) -> Double {
         let p = Double(max(period, 1))
@@ -26,10 +27,10 @@ struct TimeLeftView: View {
     }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: paused)) { context in
+            TimelineView(.periodic(from: .now, by: reduceMotion ? 1 : 1.0 / 30.0)) { context in
             let value = progress(at: context.date)
             let secondsLeft = value * Double(period)
-            let pulse = secondsLeft <= 5 ? 0.8 + 0.2 * sin(context.date.timeIntervalSinceReferenceDate * 6) : 1
+            let pulse = (reduceMotion || secondsLeft > 5) ? 1.0 : 0.8 + 0.2 * sin(context.date.timeIntervalSinceReferenceDate * 6)
 
             ZStack {
                 Circle()

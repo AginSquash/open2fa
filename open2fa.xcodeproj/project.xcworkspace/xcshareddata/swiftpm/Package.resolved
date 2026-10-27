@@ -1,5 +1,5 @@
 {
-  "originHash" : "36548ec9624208e3d20ccd88de972028c6026865a3ae5fae24c001f9f5be5a4f",
+  "originHash" : "42dfa566a08ab3aa7cd778b499220ab99f7757f8a9402e0757acbf209948a1ae",
   "pins" : [
     {
       "identity" : "base32",
@@ -35,14 +35,6 @@
       "state" : {
         "revision" : "042600782e3eb06acbf0526f5980474750646243",
         "version" : "2.0.0"
-      }
-    },
-    {
-      "identity" : "icecream",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/leoz/IceCream/",
-      "state" : {
-        "revision" : "2640543e2402301a11f41c1d0a5abcb3063aaf6e"
       }
     },
     {

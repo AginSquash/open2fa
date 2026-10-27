@@ -24,7 +24,6 @@ class KeychainService {
     private let keychainBiometric: Keychain
     /// Non-nil only in tests (the unsigned test host has no Keychain entitlement).
     private var memory: [String: Data]?
-    static public let shared = KeychainService()
 
     // MARK: v1 vault material (salt, check value, params). Removed once the vault is upgraded.
 

@@ -9,7 +9,7 @@
 import SwiftUI
 
 struct EditCodeView: View {
-    @EnvironmentObject var core_driver: Core2FA_ViewModel
+    @Environment(AppModel.self) private var app
     
     @Environment(\.dismiss) private var dismiss
     
@@ -20,6 +20,11 @@ struct EditCodeView: View {
     @State private var error: String? = nil
     @State private var deleteThisService = false
     
+    @State private var digits = 6
+    @State private var period = 30
+    @State private var algorithm = OTPHashAlgorithm.sha1
+    @State private var tags = ""
+    @State private var steam = false
     @State private var showAuth: Bool = false
     @FocusState private var field: Field?
     private enum Field { case name, issuer }
@@ -59,6 +64,22 @@ struct EditCodeView: View {
                     .foregroundColor(.secondary)
                 }
                 
+                Section("Advanced") {
+                    Picker("Digits", selection: $digits) {
+                        Text("6").tag(6)
+                        Text("7").tag(7)
+                        Text("8").tag(8)
+                    }
+                    Stepper(value: $period, in: 1...300) { Text("Period: \(period) s") }
+                    Picker("Algorithm", selection: $algorithm) {
+                        Text("SHA1").tag(OTPHashAlgorithm.sha1)
+                        Text("SHA256").tag(OTPHashAlgorithm.sha256)
+                        Text("SHA512").tag(OTPHashAlgorithm.sha512)
+                    }
+                    TextField("Tags", text: $tags)
+                    Toggle("Steam Guard", isOn: $steam)
+                }
+
                 Section {
                     saveButton
                 }
@@ -88,7 +109,7 @@ struct EditCodeView: View {
             .alert(isPresented: $deleteThisService) {
                 Alert(title: Text("Are you sure want to delete \(name)?"), message: Text("This action is irreversible"),
                       primaryButton: .destructive(Text("Delete"), action: {
-                        self.core_driver.deleteService(uuid: service.id )
+                        self.app.editor?.delete(id: service.id)
                         dismiss()
                 }),
                       secondaryButton: .cancel())
@@ -97,7 +118,7 @@ struct EditCodeView: View {
     
     func save() {
         if self.name.isEmpty {
-            self.error = NSLocalizedString("Name cannot be empty", comment: "Error empty name")
+            self.error = String(localized: "Name cannot be empty")
             return
         }
         
@@ -108,9 +129,19 @@ struct EditCodeView: View {
         
         let parsed_issuer = issuer.trimmingCharacters(in: .whitespaces)
         
-        self.error = self.core_driver.editAccount(serviceID: service.id, newName: self.name, newIssuer: parsed_issuer)
-        if self.error == nil {
+        guard var account = app.codes.accountData(id: service.id) else { dismiss(); return }
+        account.name = name
+        account.issuer = parsed_issuer
+        account.digits = digits
+        account.period = period
+        account.algorithm = algorithm
+        account.steam = steam
+        account.tags = tags.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        do {
+            try app.editor?.edit(account)
             dismiss()
+        } catch {
+            self.error = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
     }
 
@@ -153,6 +184,11 @@ struct EditCodeView: View {
         
         self._name = State(wrappedValue: service.name)
         self._issuer = State(wrappedValue: service.issuer)
+        self._digits = State(wrappedValue: service.digits)
+        self._period = State(wrappedValue: service.period)
+        self._algorithm = State(wrappedValue: service.algorithm)
+        self._tags = State(wrappedValue: service.tags.joined(separator: ", "))
+        self._steam = State(wrappedValue: service.steam)
     }
     
     func getParsedDate(date: Date) -> String {
@@ -166,11 +202,7 @@ struct EditCodeView: View {
 
 struct EditCodeView_Previews: PreviewProvider {
     static var previews: some View {
-        let core_driver = Core2FA_ViewModel.TestModel
-
-        //core_driver.DEBUG()
-        let service = AccountCurrentCode(id: "id", type: .TOTP, name: "Name", issuer: "Issuer", currentCode: "code", creation_date: Date())
-        
-        return EditCodeView(service: service).environmentObject(core_driver)
+        let service = AccountCurrentCode(id: "id", type: .TOTP, name: "Name", issuer: "Issuer", currentCode: "123456", creation_date: Date())
+        return EditCodeView(service: service).environment(AppModel.preview())
     }
 }

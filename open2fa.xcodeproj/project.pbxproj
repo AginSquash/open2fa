@@ -32,7 +32,6 @@
 		CD5ADD692BDC5352004956F8 /* LoginViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD5ADD682BDC5352004956F8 /* LoginViewModel.swift */; };
 		CD630CBD2BDE40F4004774C1 /* PublicEncryptData.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD630CBC2BDE40F4004774C1 /* PublicEncryptData.swift */; };
 		CD6A580128E49D930075C0CE /* GAuthDecrypt in Frameworks */ = {isa = PBXBuildFile; productRef = CD6A580028E49D930075C0CE /* GAuthDecrypt */; };
-		CD7CA0ED248AD0DA00EA9B4B /* Core2FA_ViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD7CA0EC248AD0DA00EA9B4B /* Core2FA_ViewModel.swift */; };
 		CD7CA0EF248AD35800EA9B4B /* CodePreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD7CA0EE248AD35800EA9B4B /* CodePreview.swift */; };
 		CD7CA0F1248AFC8C00EA9B4B /* AddCodeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD7CA0F0248AFC8C00EA9B4B /* AddCodeView.swift */; };
 		CD87B4D0246F53B800E04D70 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD87B4CF246F53B800E04D70 /* AppDelegate.swift */; };
@@ -51,7 +50,6 @@
 		CDA74CC62BE1E05F007C8D62 /* ImportViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDA74CC52BE1E05F007C8D62 /* ImportViewModel.swift */; };
 		CDA74CC82BE1F87E007C8D62 /* AccountsFileStruct.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDA74CC72BE1F87E007C8D62 /* AccountsFileStruct.swift */; };
 		CDA74CCC2BE30058007C8D62 /* ExportViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDA74CCB2BE30058007C8D62 /* ExportViewModel.swift */; };
-		CDA74CD02BE45179007C8D62 /* PreferencesViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDA74CCF2BE45179007C8D62 /* PreferencesViewModel.swift */; };
 		CDB61AF32804572D001A0FA9 /* ExportServiceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDB61AF22804572D001A0FA9 /* ExportServiceView.swift */; };
 		CDB61AF52804614C001A0FA9 /* AuthView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDB61AF42804614C001A0FA9 /* AuthView.swift */; };
 		CDD361F62BDD453E00583AC6 /* AccountData.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDD361F52BDD453E00583AC6 /* AccountData.swift */; };
@@ -59,9 +57,7 @@
 		CDD361F82BDD457000583AC6 /* AccountCurrentCode.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDD361F72BDD457000583AC6 /* AccountCurrentCode.swift */; };
 		CDD6703224EC13C40097D45D /* TimeLeftView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDD6703124EC13C40097D45D /* TimeLeftView.swift */; };
 		CDDBFE6624A61A2000EE41AF /* KeychainService.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDDBFE6524A61A2000EE41AF /* KeychainService.swift */; };
-		CDDDB67A2BD5BD9B00FEB3F8 /* AccountModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDDDB6792BD5BD9B00FEB3F8 /* AccountModel.swift */; };
-		CDDDB67D2BD5C30600FEB3F8 /* IceCream in Frameworks */ = {isa = PBXBuildFile; productRef = CDDDB67C2BD5C30600FEB3F8 /* IceCream */; };
-		CDDDB67F2BD5CB5200FEB3F8 /* StorageService.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDDDB67E2BD5CB5200FEB3F8 /* StorageService.swift */; };
+		CDDDB67D2BD5C30600FEB3F8 /* RealmSwift in Frameworks */ = {isa = PBXBuildFile; productRef = CDDDB67C2BD5C30600FEB3F8 /* RealmSwift */; };
 		CDDDB6812BD5EBB900FEB3F8 /* CryptoService.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDDDB6802BD5EBB900FEB3F8 /* CryptoService.swift */; };
 		CDDFC0FB2BEA73DF0091DFEE /* Debug.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDDFC0FA2BEA73DF0091DFEE /* Debug.swift */; };
 		CDE763072BD998BE00234D18 /* CryptoSwift in Frameworks */ = {isa = PBXBuildFile; productRef = CDE763062BD998BE00234D18 /* CryptoSwift */; };
@@ -70,6 +66,21 @@
 		CDEADD9B2BE637D600917B88 /* BiometricAuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDEADD9A2BE637D600917B88 /* BiometricAuthService.swift */; };
 		D40D329ADBF18C9A3FDA5C37 /* VaultHeader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 466CCC514F8FDA2CF0F485A8 /* VaultHeader.swift */; };
 		FE5F49983CE00474861E9A51 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C8DD17DBE58AF343DB5E5A05 /* Foundation.framework */; };
+		B11B00012C0F100100A01F01 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11A00012C0F100100A01F01 /* AppModel.swift */; };
+		B11B00022C0F100100A01F02 /* LockController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11A00022C0F100100A01F02 /* LockController.swift */; };
+		B11B00032C0F100100A01F03 /* Dependencies.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11A00032C0F100100A01F03 /* Dependencies.swift */; };
+		B11B00042C0F100100A01F04 /* CopyCodeIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11A00042C0F100100A01F04 /* CopyCodeIntent.swift */; };
+		B11B00052C0F100100A01F05 /* RealmMigrator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11A00052C0F100100A01F05 /* RealmMigrator.swift */; };
+		B11B00062C0F100100A01F06 /* AccountCloudRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11A00062C0F100100A01F06 /* AccountCloudRecord.swift */; };
+		B11B00072C0F100100A01F07 /* AccountRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11A00072C0F100100A01F07 /* AccountRecord.swift */; };
+		B11B00082C0F100100A01F08 /* AppError.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11A00082C0F100100A01F08 /* AppError.swift */; };
+		B11B00092C0F100100A01F09 /* VaultStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11A00092C0F100100A01F09 /* VaultStore.swift */; };
+		B11B000A2C0F100100A01F0A /* ForeignBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11A000A2C0F100100A01F0A /* ForeignBackup.swift */; };
+		B11B000B2C0F100100A01F0B /* CodesListModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11A000B2C0F100100A01F0B /* CodesListModel.swift */; };
+		B11B000C2C0F100100A01F0C /* AccountEditorModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11A000C2C0F100100A01F0C /* AccountEditorModel.swift */; };
+		B11B000D2C0F100100A01F0D /* SettingsModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11A000D2C0F100100A01F0D /* SettingsModel.swift */; };
+		B11B000E2C0F100100A01F0E /* LockControllerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11A000E2C0F100100A01F0E /* LockControllerTests.swift */; };
+		B11B000F2C0F100100A01F0F /* ForeignBackupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11A000F2C0F100100A01F0F /* ForeignBackupTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -109,7 +120,6 @@
 		CD5ADD682BDC5352004956F8 /* LoginViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginViewModel.swift; sourceTree = "<group>"; };
 		CD630CBC2BDE40F4004774C1 /* PublicEncryptData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PublicEncryptData.swift; sourceTree = "<group>"; };
 		CD6786FA24AB7F3C00422233 /* open2fa.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = open2fa.entitlements; sourceTree = "<group>"; };
-		CD7CA0EC248AD0DA00EA9B4B /* Core2FA_ViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Core2FA_ViewModel.swift; sourceTree = "<group>"; };
 		CD7CA0EE248AD35800EA9B4B /* CodePreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodePreview.swift; sourceTree = "<group>"; };
 		CD7CA0F0248AFC8C00EA9B4B /* AddCodeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddCodeView.swift; sourceTree = "<group>"; };
 		CD87B4CC246F53B800E04D70 /* open2fa.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = open2fa.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -129,7 +139,6 @@
 		CDA74CC52BE1E05F007C8D62 /* ImportViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportViewModel.swift; sourceTree = "<group>"; };
 		CDA74CC72BE1F87E007C8D62 /* AccountsFileStruct.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountsFileStruct.swift; sourceTree = "<group>"; };
 		CDA74CCB2BE30058007C8D62 /* ExportViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportViewModel.swift; sourceTree = "<group>"; };
-		CDA74CCF2BE45179007C8D62 /* PreferencesViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferencesViewModel.swift; sourceTree = "<group>"; };
 		CDB61AF22804572D001A0FA9 /* ExportServiceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportServiceView.swift; sourceTree = "<group>"; };
 		CDB61AF42804614C001A0FA9 /* AuthView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthView.swift; sourceTree = "<group>"; };
 		CDD361F52BDD453E00583AC6 /* AccountData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountData.swift; sourceTree = "<group>"; };
@@ -137,8 +146,6 @@
 		CDD361F72BDD457000583AC6 /* AccountCurrentCode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountCurrentCode.swift; sourceTree = "<group>"; };
 		CDD6703124EC13C40097D45D /* TimeLeftView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimeLeftView.swift; sourceTree = "<group>"; };
 		CDDBFE6524A61A2000EE41AF /* KeychainService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainService.swift; sourceTree = "<group>"; };
-		CDDDB6792BD5BD9B00FEB3F8 /* AccountModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountModel.swift; sourceTree = "<group>"; };
-		CDDDB67E2BD5CB5200FEB3F8 /* StorageService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageService.swift; sourceTree = "<group>"; };
 		CDDDB6802BD5EBB900FEB3F8 /* CryptoService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CryptoService.swift; sourceTree = "<group>"; };
 		CDDFC0FA2BEA73DF0091DFEE /* Debug.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Debug.swift; sourceTree = "<group>"; };
 		CDDFC0FC2BEA75F30091DFEE /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
@@ -147,6 +154,21 @@
 		CDEADD9A2BE637D600917B88 /* BiometricAuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BiometricAuthService.swift; sourceTree = "<group>"; };
 		CF0FDF71FAA7D8FC01B138CD /* QRImageDecoder.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = QRImageDecoder.swift; sourceTree = "<group>"; };
 		EC06D86E725839630B0B3D3A /* OTPAuthURL.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = OTPAuthURL.swift; sourceTree = "<group>"; };
+		A11A00012C0F100100A01F01 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		A11A00022C0F100100A01F02 /* LockController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LockController.swift; sourceTree = "<group>"; };
+		A11A00032C0F100100A01F03 /* Dependencies.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Dependencies.swift; sourceTree = "<group>"; };
+		A11A00042C0F100100A01F04 /* CopyCodeIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CopyCodeIntent.swift; sourceTree = "<group>"; };
+		A11A00052C0F100100A01F05 /* RealmMigrator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RealmMigrator.swift; sourceTree = "<group>"; };
+		A11A00062C0F100100A01F06 /* AccountCloudRecord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountCloudRecord.swift; sourceTree = "<group>"; };
+		A11A00072C0F100100A01F07 /* AccountRecord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountRecord.swift; sourceTree = "<group>"; };
+		A11A00082C0F100100A01F08 /* AppError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppError.swift; sourceTree = "<group>"; };
+		A11A00092C0F100100A01F09 /* VaultStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultStore.swift; sourceTree = "<group>"; };
+		A11A000A2C0F100100A01F0A /* ForeignBackup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ForeignBackup.swift; sourceTree = "<group>"; };
+		A11A000B2C0F100100A01F0B /* CodesListModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodesListModel.swift; sourceTree = "<group>"; };
+		A11A000C2C0F100100A01F0C /* AccountEditorModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountEditorModel.swift; sourceTree = "<group>"; };
+		A11A000D2C0F100100A01F0D /* SettingsModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsModel.swift; sourceTree = "<group>"; };
+		A11A000E2C0F100100A01F0E /* LockControllerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LockControllerTests.swift; sourceTree = "<group>"; };
+		A11A000F2C0F100100A01F0F /* ForeignBackupTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ForeignBackupTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -164,7 +186,7 @@
 			files = (
 				CD6A580128E49D930075C0CE /* GAuthDecrypt in Frameworks */,
 				CD188EBF2BD88CB00029D7E0 /* KeychainAccess in Frameworks */,
-				CDDDB67D2BD5C30600FEB3F8 /* IceCream in Frameworks */,
+				CDDDB67D2BD5C30600FEB3F8 /* RealmSwift in Frameworks */,
 				CD9A8F2925B6F58C00DFD47F /* CodeScanner in Frameworks */,
 				CDE763072BD998BE00234D18 /* CryptoSwift in Frameworks */,
 			);
@@ -218,7 +240,8 @@
 				CD87B4DA246F53B900E04D70 /* LaunchScreen.storyboard */,
 				CD87B4DD246F53B900E04D70 /* Info.plist */,
 				CD87B4D7246F53B900E04D70 /* Preview Content */,
-			);
+							A11A00102C0F100100A01F10 /* App */,
+);
 			path = open2fa;
 			sourceTree = "<group>";
 		};
@@ -275,12 +298,13 @@
 		CDD361F42BDD450400583AC6 /* ViewModels */ = {
 			isa = PBXGroup;
 			children = (
-				CD7CA0EC248AD0DA00EA9B4B /* Core2FA_ViewModel.swift */,
 				CD5ADD682BDC5352004956F8 /* LoginViewModel.swift */,
 				CDA74CC52BE1E05F007C8D62 /* ImportViewModel.swift */,
 				CDA74CCB2BE30058007C8D62 /* ExportViewModel.swift */,
-				CDA74CCF2BE45179007C8D62 /* PreferencesViewModel.swift */,
-			);
+							A11A000B2C0F100100A01F0B /* CodesListModel.swift */,
+				A11A000C2C0F100100A01F0C /* AccountEditorModel.swift */,
+				A11A000D2C0F100100A01F0D /* SettingsModel.swift */,
+);
 			path = ViewModels;
 			sourceTree = "<group>";
 		};
@@ -289,7 +313,9 @@
 			children = (
 				B1A0A0A42C0F000100A01F4F /* AccountRepository.swift */,
 				B1A0A0A72C0F000100A01F4F /* SyncCoordinator.swift */,
-			);
+							A11A00052C0F100100A01F05 /* RealmMigrator.swift */,
+				A11A00062C0F100100A01F06 /* AccountCloudRecord.swift */,
+);
 			path = Data;
 			sourceTree = "<group>";
 		};
@@ -297,21 +323,21 @@
 			isa = PBXGroup;
 			children = (
 				CDDBFE6524A61A2000EE41AF /* KeychainService.swift */,
-				CDDDB67E2BD5CB5200FEB3F8 /* StorageService.swift */,
 				CDDDB6802BD5EBB900FEB3F8 /* CryptoService.swift */,
 				CD0EF0232BDD554800F4FEB1 /* UserDefaultsService.swift */,
 				CD0EF0252BDD74CC00F4FEB1 /* CloudKitService.swift */,
 				CDEADD9A2BE637D600917B88 /* BiometricAuthService.swift */,
 				1AF3176CCF51AB1E3892A952 /* VaultService.swift */,
 				B1A0A0A02C0F000100A01F4F /* BackupReader.swift */,
-			);
+							A11A00092C0F100100A01F09 /* VaultStore.swift */,
+				A11A000A2C0F100100A01F0A /* ForeignBackup.swift */,
+);
 			path = Services;
 			sourceTree = "<group>";
 		};
 		CDDDB6732BD5BB3A00FEB3F8 /* Models */ = {
 			isa = PBXGroup;
 			children = (
-				CDDDB6792BD5BD9B00FEB3F8 /* AccountModel.swift */,
 				CDD361F52BDD453E00583AC6 /* AccountData.swift */,
 				B1A0A0AA2C0F000100A01F4F /* OTPCode.swift */,
 				CDD361F72BDD457000583AC6 /* AccountCurrentCode.swift */,
@@ -322,7 +348,9 @@
 				93B9222F2C0E054300A01F4F /* AppSettings.swift */,
 				466CCC514F8FDA2CF0F485A8 /* VaultHeader.swift */,
 				EC06D86E725839630B0B3D3A /* OTPAuthURL.swift */,
-			);
+							A11A00072C0F100100A01F07 /* AccountRecord.swift */,
+				A11A00082C0F100100A01F08 /* AppError.swift */,
+);
 			path = Models;
 			sourceTree = "<group>";
 		};
@@ -342,9 +370,22 @@
 				C9885F8A3D8503AF3153A346 /* OTPAuthURLTests.swift */,
 				768D86A1B4D9B0DA8F1A8E0E /* QRTests.swift */,
 				B1A0A0A22C0F000100A01F4F /* GoldenTests.swift */,
-			);
+							A11A000E2C0F100100A01F0E /* LockControllerTests.swift */,
+				A11A000F2C0F100100A01F0F /* ForeignBackupTests.swift */,
+);
 			name = open2faTests;
 			path = open2faTests;
+			sourceTree = "<group>";
+		};
+		A11A00102C0F100100A01F10 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				A11A00012C0F100100A01F01 /* AppModel.swift */,
+				A11A00022C0F100100A01F02 /* LockController.swift */,
+				A11A00032C0F100100A01F03 /* Dependencies.swift */,
+				A11A00042C0F100100A01F04 /* CopyCodeIntent.swift */,
+			);
+			path = App;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -384,7 +425,7 @@
 			packageProductDependencies = (
 				CD9A8F2825B6F58C00DFD47F /* CodeScanner */,
 				CD6A580028E49D930075C0CE /* GAuthDecrypt */,
-				CDDDB67C2BD5C30600FEB3F8 /* IceCream */,
+				CDDDB67C2BD5C30600FEB3F8 /* RealmSwift */,
 				CD188EBE2BD88CB00029D7E0 /* KeychainAccess */,
 				CDE763062BD998BE00234D18 /* CryptoSwift */,
 			);
@@ -421,7 +462,7 @@
 			packageReferences = (
 				CD9A8F2725B6F58C00DFD47F /* XCRemoteSwiftPackageReference "CodeScanner" */,
 				CD6A57FF28E49D930075C0CE /* XCRemoteSwiftPackageReference "GAuthDecrypt" */,
-				CDDDB67B2BD5C30600FEB3F8 /* XCRemoteSwiftPackageReference "IceCream" */,
+				CDDDB67B2BD5C30600FEB3F8 /* XCRemoteSwiftPackageReference "RealmSwift" */,
 				CD188EBD2BD88CB00029D7E0 /* XCLocalSwiftPackageReference "KeychainAccess" */,
 				CDE763052BD998BE00234D18 /* XCRemoteSwiftPackageReference "CryptoSwift" */,
 			);
@@ -467,6 +508,8 @@
 				43D6C7CADE6BC898721C690B /* OTPAuthURLTests.swift in Sources */,
 				84F6034A89C429DED1765796 /* QRTests.swift in Sources */,
 				B1A0A0A32C0F000100A01F4F /* GoldenTests.swift in Sources */,
+				B11B000E2C0F100100A01F0E /* LockControllerTests.swift in Sources */,
+				B11B000F2C0F100100A01F0F /* ForeignBackupTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -479,13 +522,10 @@
 				CD0EF0242BDD554800F4FEB1 /* UserDefaultsService.swift in Sources */,
 				CDB61AF32804572D001A0FA9 /* ExportServiceView.swift in Sources */,
 				CD5ADD692BDC5352004956F8 /* LoginViewModel.swift in Sources */,
-				CDDDB67A2BD5BD9B00FEB3F8 /* AccountModel.swift in Sources */,
 				CD58E2E127885ADF00D9047E /* EditCodeView.swift in Sources */,
-				CDA74CD02BE45179007C8D62 /* PreferencesViewModel.swift in Sources */,
 				CD87B4D0246F53B800E04D70 /* AppDelegate.swift in Sources */,
 				CDA02C93263ACCFE0097882E /* CreditsView.swift in Sources */,
 				CDA74CC82BE1F87E007C8D62 /* AccountsFileStruct.swift in Sources */,
-				CDDDB67F2BD5CB5200FEB3F8 /* StorageService.swift in Sources */,
 				CDD361F62BDD453E00583AC6 /* AccountData.swift in Sources */,
 				B1A0A0AB2C0F000100A01F4F /* OTPCode.swift in Sources */,
 				CD7CA0EF248AD35800EA9B4B /* CodePreview.swift in Sources */,
@@ -496,7 +536,6 @@
 				CDDDB6812BD5EBB900FEB3F8 /* CryptoService.swift in Sources */,
 				CDDBFE6624A61A2000EE41AF /* KeychainService.swift in Sources */,
 				CD87B4D4246F53B800E04D70 /* ContentView.swift in Sources */,
-				CD7CA0ED248AD0DA00EA9B4B /* Core2FA_ViewModel.swift in Sources */,
 				CD630CBD2BDE40F4004774C1 /* PublicEncryptData.swift in Sources */,
 				CDEADD9B2BE637D600917B88 /* BiometricAuthService.swift in Sources */,
 				CD7CA0F1248AFC8C00EA9B4B /* AddCodeView.swift in Sources */,
@@ -513,6 +552,19 @@
 				CDA74CCC2BE30058007C8D62 /* ExportViewModel.swift in Sources */,
 				CDA74CC62BE1E05F007C8D62 /* ImportViewModel.swift in Sources */,
 				BF2D028A6C9BBB974FA99F63 /* VaultService.swift in Sources */,
+				B11B00012C0F100100A01F01 /* AppModel.swift in Sources */,
+				B11B00022C0F100100A01F02 /* LockController.swift in Sources */,
+				B11B00032C0F100100A01F03 /* Dependencies.swift in Sources */,
+				B11B00042C0F100100A01F04 /* CopyCodeIntent.swift in Sources */,
+				B11B00052C0F100100A01F05 /* RealmMigrator.swift in Sources */,
+				B11B00062C0F100100A01F06 /* AccountCloudRecord.swift in Sources */,
+				B11B00072C0F100100A01F07 /* AccountRecord.swift in Sources */,
+				B11B00082C0F100100A01F08 /* AppError.swift in Sources */,
+				B11B00092C0F100100A01F09 /* VaultStore.swift in Sources */,
+				B11B000A2C0F100100A01F0A /* ForeignBackup.swift in Sources */,
+				B11B000B2C0F100100A01F0B /* CodesListModel.swift in Sources */,
+				B11B000C2C0F100100A01F0C /* AccountEditorModel.swift in Sources */,
+				B11B000D2C0F100100A01F0D /* SettingsModel.swift in Sources */,
 				B1A0A0A12C0F000100A01F4F /* BackupReader.swift in Sources */,
 				B1A0A0A52C0F000100A01F4F /* AccountRepository.swift in Sources */,
 				B1A0A0A82C0F000100A01F4F /* SyncCoordinator.swift in Sources */,
@@ -836,12 +888,12 @@
 				minimumVersion = 1.0.7;
 			};
 		};
-		CDDDB67B2BD5C30600FEB3F8 /* XCRemoteSwiftPackageReference "IceCream" */ = {
+		CDDDB67B2BD5C30600FEB3F8 /* XCRemoteSwiftPackageReference "RealmSwift" */ = {
 			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/leoz/IceCream/";
+			repositoryURL = "https://github.com/realm/realm-swift";
 			requirement = {
-				kind = revision;
-				revision = 2640543e2402301a11f41c1d0a5abcb3063aaf6e;
+				kind = upToNextMajorVersion;
+				minimumVersion = 10.49.2;
 			};
 		};
 		CDE763052BD998BE00234D18 /* XCRemoteSwiftPackageReference "CryptoSwift" */ = {
@@ -870,10 +922,10 @@
 			package = CD9A8F2725B6F58C00DFD47F /* XCRemoteSwiftPackageReference "CodeScanner" */;
 			productName = CodeScanner;
 		};
-		CDDDB67C2BD5C30600FEB3F8 /* IceCream */ = {
+		CDDDB67C2BD5C30600FEB3F8 /* RealmSwift */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = CDDDB67B2BD5C30600FEB3F8 /* XCRemoteSwiftPackageReference "IceCream" */;
-			productName = IceCream;
+			package = CDDDB67B2BD5C30600FEB3F8 /* XCRemoteSwiftPackageReference "RealmSwift" */;
+			productName = RealmSwift;
 		};
 		CDE763062BD998BE00234D18 /* CryptoSwift */ = {
 			isa = XCSwiftPackageProductDependency;

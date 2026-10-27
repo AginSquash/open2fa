@@ -1,56 +1,35 @@
-//
-//  RootView.swift
-//  open2fa
-//
-//  Single owner of the unlocked session. Locking drops the session (and its key) and shows the login screen.
-//
-
 import SwiftUI
-import Combine
-
-@MainActor
-final class SessionController: ObservableObject {
-    @Published private(set) var core: Core2FA_ViewModel?
-    private var lockSubscription: AnyCancellable?
-
-    func unlock(with core: Core2FA_ViewModel) {
-        lockSubscription = core.lockRequested.sink { [weak self] in
-            self?.drop()
-        }
-        withAnimation { self.core = core }
-    }
-
-    func lock() {
-        core?.lock()
-        drop()
-    }
-
-    private func drop() {
-        lockSubscription = nil
-        withAnimation { core = nil }
-    }
-}
 
 struct RootView: View {
-    @StateObject private var session = SessionController()
+    @Bindable var app: AppModel
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         Group {
-            if let core = session.core {
-                ContentView(core_driver: core)
+            if app.phase == .unlocked {
+                ContentView()
                     .transition(.opacity)
             } else {
-                LoginView(onUnlock: session.unlock)
+                LoginView(app: app)
                     .transition(.opacity)
             }
         }
+        .environment(app)
+        .onChange(of: scenePhase) { _, phase in
+            app.noteScenePhase(phase)
+        }
         .onReceive(NotificationCenter.default.publisher(for: .lockVaultRequested)) { _ in
-            session.lock()
+            app.lock()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .openBackupRequested)) { note in
+            if let url = note.object as? URL {
+                app.pendingImportURL = url
+            }
         }
     }
 }
 
 extension Notification.Name {
-    /// Posted by the menu command (⌘L).
     static let lockVaultRequested = Notification.Name("open2fa.lockVaultRequested")
+    static let openBackupRequested = Notification.Name("open2fa.openBackupRequested")
 }

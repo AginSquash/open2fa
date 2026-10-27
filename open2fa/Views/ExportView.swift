@@ -12,9 +12,12 @@ import UniformTypeIdentifiers
 struct ExportView: View {
     
     @Environment(\.dismiss) private var dismiss
-    @EnvironmentObject var core: Core2FA_ViewModel
-    @StateObject private var viewModel = ExportViewModel()
+    @StateObject private var viewModel: ExportViewModel
     @FocusState private var passwordFocused: Bool
+
+    init(app: AppModel) {
+        _viewModel = StateObject(wrappedValue: ExportViewModel(app: app))
+    }
     
     var body: some View {
         return Form {
@@ -26,7 +29,7 @@ struct ExportView: View {
                     .focused($passwordFocused)
                     .submitLabel(.go)
                     .onSubmit {
-                        if !viewModel.passwordEntered.isEmpty { viewModel.exportButtonAction(core: core) }
+                        if !viewModel.passwordEntered.isEmpty { viewModel.exportButtonAction() }
                     }
             }
             
@@ -34,7 +37,7 @@ struct ExportView: View {
                 Text("🔐 All your codes will remain encrypted with AES-256")
             }
             
-            Button(action: { viewModel.exportButtonAction(core: core) }, label: {
+            Button(action: { viewModel.exportButtonAction() }, label: {
                 HStack {
                     Spacer()
                     if viewModel.isExporting {
@@ -81,6 +84,6 @@ struct ExportView: View {
 
 struct ExportView_Previews: PreviewProvider {
     static var previews: some View {
-        ExportView()
+        ExportView(app: .preview())
     }
 }

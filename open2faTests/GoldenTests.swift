@@ -60,11 +60,11 @@ final class GoldenTests: XCTestCase {
         let data = try frozen("v1_vault.json", try makeV1JSON())
         let fixture = try JSONDecoder().decode(V1VaultFixture.self, from: data)
 
-        let storage = StorageService(inMemory: true)
-        let keychain = KeychainService(inMemory: true)
+        let deps = Dependencies.test()
+        let storage = deps.storage
+        let keychain = deps.keychain
+        let vault = deps.vault
         keychain.reset()
-        VaultService.storage = storage
-        VaultService.keychain = keychain
         UserDefaultsService.set(false, forKey: .alreadyInited)
         UserDefaultsService.set(false, forKey: .cloudSync)
 
@@ -72,21 +72,18 @@ final class GoldenTests: XCTestCase {
         keychain.setIV_KVC(iv: [UInt8](Data(base64Encoded: fixture.kvcIV) ?? Data()))
         keychain.setKVC(kvc: Data(base64Encoded: fixture.kvc) ?? Data())
         keychain.saveParams(.legacy)
-        let object = AccountObject()
-        object.id = fixture.accountID
-        object.iv = Data(base64Encoded: fixture.accountIV) ?? Data()
-        object.account_data = Data(base64Encoded: fixture.accountData) ?? Data()
-        object.cipherVersion = 1
-        try storage.realm?.write { storage.realm?.add(object) }
+        let object = AccountRecord(id: fixture.accountID, iv: Data(base64Encoded: fixture.accountIV) ?? Data(),
+                                   accountData: Data(base64Encoded: fixture.accountData) ?? Data(), cipherVersion: 1, isDeleted: false)
+        try storage.upsert([object])
 
         do {
-            _ = try await VaultService.unlock(password: "wrong password!!", saveKey: false, enforcePolicy: false)
+            _ = try await vault.unlock(password: "wrong password!!", saveKey: false, enforcePolicy: false)
             XCTFail("wrong password must fail")
         } catch VaultUnlockError.wrongPassword {}
 
-        let session = try await VaultService.unlock(password: password, saveKey: false, enforcePolicy: false)
+        let session = try await vault.unlock(password: password, saveKey: false, enforcePolicy: false)
         let cm = CryptoService(key: session.dek, legacyKey: session.legacyKey)
-        let read = storage.fetch(by: AccountObject.self).compactMap { AccountData($0, cm: cm) }
+        let read = storage.accounts().compactMap { AccountData(record: $0, cm: cm) }
         XCTAssertEqual(read.map(\.name), ["golden"])
         XCTAssertEqual(read.first?.secret, totp.secret)
     }

@@ -7,7 +7,6 @@
 
 import Foundation
 import CloudKit
-import RealmSwift
 
 struct VaultHeader: Codable, Equatable, Sendable {
     static let currentFormat = 2
@@ -82,11 +81,3 @@ extension VaultHeader {
     }
 }
 
-// MARK: - Realm (local only, never synced by IceCream)
-
-class VaultHeaderObject: Object {
-    static let singletonID = "header"
-
-    @Persisted(primaryKey: true) var id = "header"
-    @Persisted var payload = Data()
-}

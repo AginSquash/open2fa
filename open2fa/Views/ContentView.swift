@@ -13,9 +13,10 @@ struct ContentView: View {
         case preferences
         case add
         case edit(id: String)
+        case importBackup
     }
 
-    @StateObject var core_driver: Core2FA_ViewModel
+    @Environment(AppModel.self) private var app
 
     @State private var path: [Route] = []
     @State private var query = ""
@@ -23,97 +24,29 @@ struct ContentView: View {
     @State private var selection: String?
     @State private var pendingDelete: AccountCurrentCode?
 
-    /// Matches name or issuer, ignoring case and diacritics.
     private var visibleCodes: [AccountCurrentCode] {
         let text = query.trimmingCharacters(in: .whitespaces)
-        guard !text.isEmpty else { return core_driver.codes }
-        return core_driver.codes.filter {
+        let codes = app.codes.codes
+        guard !text.isEmpty else { return codes }
+        return codes.filter {
             $0.name.localizedStandardContains(text) || $0.issuer.localizedStandardContains(text)
+                || $0.tags.contains { $0.localizedStandardContains(text) }
         }
     }
 
     var body: some View {
         NavigationStack(path: $path) {
-            ZStack {
-                List(visibleCodes, selection: $selection) { c in
-                    HStack {
-                        if c.type == .TOTP, c.currentCode != nil {
-                            TimeLeftView(period: c.period, paused: !core_driver.isActive)
-                                .frame(width: 30, height: 30, alignment: .center)
-                        }
-                        CodePreview(code: c)
-                            .padding(.leading, 5)
-                    }
-                    .tag(c.id)
-                    .hoverEffect()
-                    .contextMenu {
-                        if c.currentCode != nil {
-                            Button("Copy", systemImage: "doc.on.doc") { copy(c) }
-                        }
-                        Button("Edit", systemImage: "square.and.pencil") { path.append(.edit(id: c.id)) }
-                        Button("Delete", systemImage: "trash", role: .destructive) { pendingDelete = c }
-                    }
-                }
-                .onKeyPress(.return) { copySelected() ? .handled : .ignored }
-                .onKeyPress(.escape) {
-                    guard !query.isEmpty else { return .ignored }
-                    query = ""
-                    return .handled
-                }
-
-                if core_driver.codes.isEmpty {
-                    Text("Add your accounts using the button above")
-                        .multilineTextAlignment(.center)
-                        .font(.title)
-                        .foregroundColor(.secondary)
-                        .padding()
-                } else if visibleCodes.isEmpty {
-                    ContentUnavailableView.search(text: query)
-                }
-            }
-            .safeAreaInset(edge: .top) {
-                if core_driver.undecryptableCount > 0 {
-                    Text(String(format: NSLocalizedString("%d records could not be opened. They may belong to another vault or a newer version of the app.", comment: ""), core_driver.undecryptableCount))
-                        .font(.footnote)
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(10)
-                        .background(Color.orange)
-                }
-            }
-            .navigationTitle("Open2FA")
-            .searchable(text: $query, isPresented: $isSearching,
-                        placement: .navigationBarDrawer(displayMode: .always), prompt: "Search")
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Preferences") { path.append(.preferences) }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Add") { path.append(.add) }
-                }
-            }
-            .navigationDestination(for: Route.self) { route in
-                switch route {
-                case .preferences:
-                    PreferencesView().environmentObject(core_driver)
-                case .add:
-                    AddCodeView().environmentObject(core_driver)
-                case .edit(let id):
-                    if let code = core_driver.codes.first(where: { $0.id == id }) {
-                        EditCodeView(service: code).environmentObject(core_driver)
-                    }
-                }
-            }
-            .background {
-                // ⌘C on the selected row (hardware keyboard / Mac). Disabled with no selection so text fields keep their ⌘C.
-                Button("Copy code") { _ = copySelected() }
-                    .keyboardShortcut("c", modifiers: .command)
-                    .disabled(selection == nil || isSearching)
-                    .hidden()
-            }
+            accountList
+                .safeAreaInset(edge: .top) { banners }
+                .navigationTitle("Open2FA")
+                .searchable(text: $query, isPresented: $isSearching,
+                            placement: .navigationBarDrawer(displayMode: .always), prompt: "Search")
+                .toolbar { toolbar }
+                .navigationDestination(for: Route.self, destination: destination)
+                .background { copyShortcut }
         }
-        .onAppear(perform: core_driver.syncTimer)
-        .blur(radius: core_driver.isActive ? 0 : 5)
+        .onAppear { app.dependencies.sync.pull() }
+        .blur(radius: app.codes.isActive ? 0 : 5)
         .onReceive(NotificationCenter.default.publisher(for: .focusSearchRequested)) { _ in isSearching = true }
         .onReceive(NotificationCenter.default.publisher(for: .addAccountRequested)) { _ in
             if path.last != .add { path.append(.add) }
@@ -124,9 +57,130 @@ struct ContentView: View {
         .alert(item: $pendingDelete) { code in
             Alert(title: Text("Are you sure want to delete \(code.name)?"),
                   message: Text("This action is irreversible"),
-                  primaryButton: .destructive(Text("Delete")) { core_driver.deleteService(uuid: code.id) },
+                  primaryButton: .destructive(Text("Delete")) { app.editor?.delete(id: code.id) },
                   secondaryButton: .cancel())
         }
+    }
+
+    private var accountList: some View {
+        ZStack {
+            List(selection: $selection) {
+                ForEach(visibleCodes) { code in
+                    CodeRow(code: code, paused: !app.codes.isActive, favorite: code.isFavorite)
+                        .tag(code.id)
+                        .hoverEffect()
+                        .contextMenu { rowMenu(code) }
+                }
+                .onMove(perform: move)
+            }
+            .onKeyPress(.return) { copySelected() ? .handled : .ignored }
+            .onKeyPress(.escape) {
+                guard !query.isEmpty else { return .ignored }
+                query = ""
+                return .handled
+            }
+
+            if app.codes.codes.isEmpty {
+                Text("Add your accounts using the button above")
+                    .multilineTextAlignment(.center)
+                    .font(.title)
+                    .foregroundColor(.secondary)
+                    .padding()
+            } else if visibleCodes.isEmpty {
+                ContentUnavailableView.search(text: query)
+            }
+        }
+    }
+
+    private var banners: some View {
+        VStack(spacing: 0) {
+            if app.settings?.backupReminder == true {
+                HStack {
+                    Text("Export a backup. iCloud sync is off.")
+                        .font(.footnote)
+                    Spacer()
+                    Button("Dismiss") { app.settings?.dismissBackupReminder() }
+                        .font(.footnote)
+                }
+                .padding(10)
+                .background(Color.yellow.opacity(0.35))
+            }
+            if app.codes.undecryptableCount > 0 {
+                Text(undecryptableBanner)
+                    .font(.footnote)
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+                    .background(Color.orange)
+            }
+        }
+    }
+
+    private var undecryptableBanner: String {
+        String(format: String(localized: "%d records could not be opened. They may belong to another vault or a newer version of the app."), app.codes.undecryptableCount)
+    }
+
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Button("Preferences") { path.append(.preferences) }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Button("Add") { path.append(.add) }
+        }
+    }
+
+    @ViewBuilder
+    private func destination(_ route: Route) -> some View {
+        switch route {
+        case .preferences:
+            PreferencesView()
+        case .add:
+            AddCodeView()
+        case .edit(let id):
+            if let code = app.codes.codes.first(where: { $0.id == id }) {
+                EditCodeView(service: code)
+            }
+        case .importBackup:
+            ImportView(app: app, merge: true, importedSuccessfully: { _ in })
+        }
+    }
+
+    private var copyShortcut: some View {
+        Button("Copy code") { _ = copySelected() }
+            .keyboardShortcut("c", modifiers: .command)
+            .disabled(selection == nil || isSearching)
+            .hidden()
+    }
+
+    private func move(_ indices: IndexSet, _ destination: Int) {
+        guard query.isEmpty else { return }
+        var ids = visibleCodes.map(\.id)
+        ids.move(fromOffsets: indices, toOffset: destination)
+        try? app.editor?.move(idsInOrder: ids)
+    }
+
+    @ViewBuilder
+    private func rowMenu(_ code: AccountCurrentCode) -> some View {
+        if code.currentCode != nil {
+            Button("Copy", systemImage: "doc.on.doc") { copy(code) }
+        }
+        if code.type == .HOTP {
+            Button("Next code", systemImage: "arrow.clockwise") { advance(code.id) }
+        }
+        Button(code.isFavorite ? "Unfavorite" : "Favorite", systemImage: code.isFavorite ? "star.slash" : "star") {
+            favorite(code)
+        }
+        Button("Edit", systemImage: "square.and.pencil") { path.append(.edit(id: code.id)) }
+        Button("Delete", systemImage: "trash", role: .destructive) { pendingDelete = code }
+    }
+
+    private func advance(_ id: String) {
+        try? app.editor?.advanceHOTP(id: id)
+    }
+
+    private func favorite(_ code: AccountCurrentCode) {
+        try? app.editor?.setFavorite(id: code.id, !code.isFavorite)
     }
 
     private func copy(_ code: AccountCurrentCode) {
@@ -144,6 +198,37 @@ struct ContentView: View {
     }
 }
 
+struct CodeRow: View {
+    let code: AccountCurrentCode
+    var paused: Bool
+    var favorite: Bool
+
+    var body: some View {
+        HStack {
+            Image(systemName: IssuerIcon.symbol(for: code.issuer))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            if code.type == .TOTP, code.currentCode != nil {
+                TimeLeftView(period: code.period, paused: paused)
+                    .frame(width: 30, height: 30)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                CodePreview(code: code)
+                if let next = code.upcomingCode {
+                    Text(next)
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if favorite {
+                Image(systemName: "star.fill")
+                    .font(.caption)
+                    .foregroundStyle(.yellow)
+            }
+        }
+    }
+}
+
 extension Notification.Name {
     static let focusSearchRequested = Notification.Name("open2fa.focusSearchRequested")
     static let addAccountRequested = Notification.Name("open2fa.addAccountRequested")
@@ -152,8 +237,6 @@ extension Notification.Name {
 
 struct ContentView_Previews: PreviewProvider {
     static var previews: some View {
-        let core_driver = Core2FA_ViewModel.TestModel
-        
-        return ContentView(core_driver: core_driver)
+        ContentView().environment(AppModel.preview())
     }
 }

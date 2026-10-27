@@ -11,13 +11,12 @@ import UIKit
 @main
 class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        RealmBootstrap.installDefault()
-
+        // The store migrates Realm on first open. Sync starts only when iCloud is on.
+        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return true }
 #if DEBUG
-        /// Check for xcode preview
         guard ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] != "1" else { return true }
 #endif
-        SyncCoordinator.shared.startIfEnabled()
+        Dependencies.live.bootstrap()
         if UserDefaultsService.get(key: .cloudSync) {
             application.registerForRemoteNotifications()
         }
@@ -40,7 +39,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable : Any], fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
         
-        if SyncCoordinator.shared.handleRemoteNotification(userInfo) {
+        if Dependencies.live.sync.handleRemoteNotification(userInfo) {
             completionHandler(.newData)
         } else {
             completionHandler(.noData)

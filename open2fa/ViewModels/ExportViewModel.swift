@@ -16,21 +16,26 @@ class ExportViewModel: ObservableObject {
     @Published var encryptedFile: O2FADocument? = nil
     @Published var isExporting = false
     
+    private let app: AppModel
     private var exportedCount: Int = 0
+
+    init(app: AppModel) {
+        self.app = app
+    }
     
-    func exportButtonAction(core: Core2FA_ViewModel) {
-        guard !isExporting else { return }
+    func exportButtonAction() {
+        guard !isExporting, let settings = app.settings else { return }
         isExporting = true
         let password = passwordEntered
         Task {
             defer { isExporting = false }
             do {
-                let result = try await core.exportBackup(password: password)
+                let result = try await settings.exportBackup(password: password)
                 self.exportedCount = result.count
                 self.encryptedFile = O2FADocument(accountsFileStruct: result.file)
                 self.showExportView = true
-            } catch VaultUnlockError.wrongPassword {
-                showError(.DecryptError)
+            } catch TransferError.wrongPassword {
+                showError(.wrongPassword)
             } catch {
                 showError(.cannotEncode)
             }
@@ -38,11 +43,11 @@ class ExportViewModel: ObservableObject {
     }
     
     func showSuccessAlert() {
-        self.exportResult = ExportResult(title: "Exported!", message: "Successfully exported \(exportedCount) accounts", isSuccessful: true)
+        self.exportResult = ExportResult(title: String(localized: "Exported!"), message: String(format: String(localized: "Successfully exported %d accounts"), exportedCount), isSuccessful: true)
     }
     
-    func showError(_ type: AlertType) {
-        self.exportResult = ExportResult(title: "Error", message: type.rawValue)
+    func showError(_ type: TransferError) {
+        self.exportResult = ExportResult(title: String(localized: "Error"), message: type.localizedDescription)
     }
     
     func exportHandler(_ result: Result<URL, any Error>) {
@@ -52,7 +57,7 @@ class ExportViewModel: ObservableObject {
             passwordEntered = ""
             showSuccessAlert()
         case .failure(let error):
-            self.exportResult = ExportResult(title: "Error", message: error.localizedDescription )
+            self.exportResult = ExportResult(title: String(localized: "Error"), message: error.localizedDescription )
         }
     }
 }
@@ -63,10 +68,5 @@ extension ExportViewModel {
         var title: String
         var message: String
         var isSuccessful: Bool = false
-    }
-    
-    enum AlertType: String {
-        case DecryptError = "Wrong password"
-        case cannotEncode = "Cannot encode Accounts"
     }
 }

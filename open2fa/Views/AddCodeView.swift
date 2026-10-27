@@ -37,7 +37,7 @@ struct AddCodeView: View {
         }
     }
     
-    @EnvironmentObject var core: Core2FA_ViewModel
+    @Environment(AppModel.self) private var app
     
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) var colorScheme
@@ -53,20 +53,24 @@ struct AddCodeView: View {
     @State private var otpDigits = 6
     @State private var otpPeriod = 30
     @State private var otpAlgorithm = OTPHashAlgorithm.sha1
+    @State private var otpType = OTP_Type.TOTP
+    @State private var otpCounter = ""
+    @State private var steam = false
     
     @FocusState private var field: Field?
     private enum Field { case name, issuer, code }
 
     private func save() {
         if self.name.isEmpty {
-            self.alertMsg = AlertMessage(NSLocalizedString("Name cannot be empty", comment: "Error empty name"))
+            self.alertMsg = AlertMessage(String(localized: "Name cannot be empty"))
             return
         }
-
-        if let error = self.core.addAccount(name: self.name, issuer: self.issuer, secret: self.code, digits: otpDigits, period: otpPeriod, algorithm: otpAlgorithm) {
-            self.alertMsg = AlertMessage(error)
-        } else {
+        do {
+            try app.editor?.add(name: name, issuer: issuer, secret: code, digits: otpDigits, period: otpPeriod,
+                               algorithm: otpAlgorithm, type: otpType, counter: UInt(otpCounter) ?? 0, steam: steam)
             dismiss()
+        } catch {
+            alertMsg = AlertMessage((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
         }
     }
 
@@ -96,6 +100,30 @@ struct AddCodeView: View {
                     Button("Choose QR image…", systemImage: "qrcode", action: { showImagePicker = true })
                 } footer: {
                     Text("Paste an otpauth:// link or an image with a QR code.")
+                }
+
+                Section("Advanced") {
+                    Picker("Type", selection: $otpType) {
+                        Text("TOTP").tag(OTP_Type.TOTP)
+                        Text("HOTP").tag(OTP_Type.HOTP)
+                    }
+                    Picker("Digits", selection: $otpDigits) {
+                        Text("6").tag(6)
+                        Text("7").tag(7)
+                        Text("8").tag(8)
+                    }
+                    Stepper(value: $otpPeriod, in: 1...300) {
+                        Text("Period: \(otpPeriod) s")
+                    }
+                    Picker("Algorithm", selection: $otpAlgorithm) {
+                        Text("SHA1").tag(OTPHashAlgorithm.sha1)
+                        Text("SHA256").tag(OTPHashAlgorithm.sha256)
+                        Text("SHA512").tag(OTPHashAlgorithm.sha512)
+                    }
+                    if otpType == .HOTP {
+                        TextField("Counter", text: $otpCounter)
+                    }
+                    Toggle("Steam Guard", isOn: $steam)
                 }
 
                 Section {
@@ -206,7 +234,7 @@ struct AddCodeView: View {
         let parsed = code.trimmingCharacters(in: .whitespacesAndNewlines)
 
         if parsed.contains("otpauth-migration://") {
-            let importResult = core.importFromGAuth(gauthString: parsed)
+            let importResult = app.editor?.importFromGAuth(gauthString: parsed) ?? GAuthImportResult(imported: 0, skippedHOTP: 0, failed: 1)
             let kind: AlertMessage.AlertMsgType = importResult.imported > 0 ? .Successful : .Error
             alertMsg = AlertMessage(type: kind, importResult.summary)
             isCodeScanned = true
@@ -224,6 +252,9 @@ struct AddCodeView: View {
             self.otpDigits = key.digits
             self.otpPeriod = key.period
             self.otpAlgorithm = key.algorithm
+            self.otpType = key.type
+            self.otpCounter = key.type == .HOTP ? String(key.counter) : ""
+            self.steam = key.steam
             self.isCodeScanned = true
             UINotificationFeedbackGenerator().notificationOccurred(.success)
         } catch {
@@ -234,9 +265,7 @@ struct AddCodeView: View {
 
 struct AddCodeView_Previews: PreviewProvider {
     static var previews: some View {
-        let core_driver = Core2FA_ViewModel.TestModel
-        
-        return AddCodeView().environmentObject(core_driver)
+        return AddCodeView().environment(AppModel.preview())
     }
 }
 
