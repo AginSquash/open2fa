@@ -1,19 +1,12 @@
-//
-//  OTPAuthURL.swift
-//  open2fa
-//
-//  Parser for otpauth://totp/... key URIs (Google Authenticator "Key URI format").
-//
-
 import Foundation
 
-struct OTPAuthURL: Equatable {
-    enum ParseError: Error, Equatable, LocalizedError {
+public struct OTPAuthURL: Equatable {
+    public enum ParseError: Error, Equatable, LocalizedError {
         case notOTPAuth
         case missingSecret
         case invalidParameter(String)
 
-        var errorDescription: String? {
+        public var errorDescription: String? {
             switch self {
             case .notOTPAuth:
                 return String(localized: "This is not an otpauth link")
@@ -25,19 +18,18 @@ struct OTPAuthURL: Equatable {
         }
     }
 
-    var name: String
-    var issuer: String
-    /// Base32 as written in the URI (spaces removed, upper-cased).
-    var secret: String
-    var digits: Int = 6
-    var period: Int = 30
-    var algorithm: OTPHashAlgorithm = .sha1
-    var type: OTP_Type = .TOTP
-    var counter: UInt = 0
-    var steam: Bool = false
+    public var name: String
+    public var issuer: String
+    public var secret: String
+    public var digits: Int
+    public var period: Int
+    public var algorithm: OTPHashAlgorithm
+    public var type: OTP_Type
+    public var counter: UInt
+    public var steam: Bool
 
-    init(name: String, issuer: String, secret: String, digits: Int = 6, period: Int = 30, algorithm: OTPHashAlgorithm = .sha1,
-         type: OTP_Type = .TOTP, counter: UInt = 0, steam: Bool = false) {
+    public init(name: String, issuer: String, secret: String, digits: Int = 6, period: Int = 30, algorithm: OTPHashAlgorithm = .sha1,
+                type: OTP_Type = .TOTP, counter: UInt = 0, steam: Bool = false) {
         self.name = name
         self.issuer = issuer
         self.secret = secret
@@ -49,12 +41,11 @@ struct OTPAuthURL: Equatable {
         self.steam = steam
     }
 
-    init(string: String) throws {
+    public init(string: String) throws {
         guard let components = URLComponents(string: string.trimmingCharacters(in: .whitespacesAndNewlines)),
               components.scheme?.lowercased() == "otpauth" else { throw ParseError.notOTPAuth }
         switch components.host?.lowercased() {
-        case "totp": break
-        case "hotp": break
+        case "totp", "hotp": break
         default: throw ParseError.notOTPAuth
         }
         let type: OTP_Type = components.host?.lowercased() == "hotp" ? .HOTP : .TOTP
@@ -67,7 +58,6 @@ struct OTPAuthURL: Equatable {
         let secret = rawSecret.filter { !$0.isWhitespace }.uppercased()
         guard !secret.isEmpty else { throw ParseError.missingSecret }
 
-        // Label is "Issuer:Account" or "Account"; `path` is already percent-decoded.
         var label = components.path
         if label.hasPrefix("/") { label.removeFirst() }
         var labelIssuer = ""
@@ -106,8 +96,7 @@ struct OTPAuthURL: Equatable {
                   type: type, counter: counter, steam: steam)
     }
 
-    /// Key URI for QR export.
-    var uri: String {
+    public var uri: String {
         var components = URLComponents()
         components.scheme = "otpauth"
         components.host = type == .HOTP ? "hotp" : "totp"

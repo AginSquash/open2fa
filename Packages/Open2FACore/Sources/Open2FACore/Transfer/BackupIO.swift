@@ -1,14 +1,13 @@
 import Foundation
 import CryptoSwift
 
-enum BackupReadError: Error, Equatable {
+public enum BackupReadError: Error, Equatable, Sendable {
     case wrongFormat
     case wrongPassword
 }
 
-/// Decrypts `.o2fa` backups (v8, v7, legacy MD5-AES) without UI.
-enum BackupReader {
-    static func accounts(from data: Data, password: String) async throws -> [AccountData] {
+public enum BackupReader {
+    public static func accounts(from data: Data, password: String) async throws -> [AccountData] {
         if let file = try? JSONDecoder().decode(AccountsFileStruct.self, from: data) {
             return try await decryptCurrent(file, password: password)
         }
@@ -21,16 +20,14 @@ enum BackupReader {
 
     private static func decryptCurrent(_ file: AccountsFileStruct, password: String) async throws -> [AccountData] {
         if let kdf = file.exportKDF {
-            guard kdf.iterations == VaultService.iterations,
+            guard kdf.iterations == BackupWriter.iterations,
                   let salt = Data(base64Encoded: kdf.salt),
                   let accountsEncrypted = file.accounts,
-                  let key = try? await CryptoService.deriveKey(password: password, salt: salt, iterations: kdf.iterations) else {
+                  let key = try? await FileCrypto.deriveKey(password: password, salt: salt, iterations: kdf.iterations) else {
                 throw BackupReadError.wrongPassword
             }
-            let crypto = CryptoService(key: key)
-            defer { crypto.wipe() }
-            guard let decrypted = crypto.decrypt(iv: Data(file.iv), payload: accountsEncrypted,
-                                                 cipherVersion: KDFParams.current.cipherVersion, aad: VaultService.backupAAD),
+            guard let decrypted = FileCrypto.open(iv: Data(file.iv), payload: accountsEncrypted, key: key,
+                                                  cipherVersion: KDFParams.current.cipherVersion, aad: BackupWriter.backupAAD),
                   let accounts = try? JSONDecoder().decode([AccountData].self, from: decrypted) else {
                 throw BackupReadError.wrongPassword
             }
@@ -40,23 +37,22 @@ enum BackupReader {
         guard let publicData = file.publicEncryptData else { throw BackupReadError.wrongFormat }
         let params = publicData.kdfParams
         guard KDFParams.isAllowed(params),
-              let salt = CryptoService.saltData(stored: publicData.salt, isBase64: params.saltIsBase64),
-              let key = try? await CryptoService.deriveKey(password: password, salt: salt, iterations: params.iterations) else {
+              let salt = FileCrypto.saltData(stored: publicData.salt, isBase64: params.saltIsBase64),
+              let key = try? await FileCrypto.deriveKey(password: password, salt: salt, iterations: params.iterations) else {
             throw BackupReadError.wrongPassword
         }
-        let crypto = CryptoService(key: key)
-        defer { crypto.wipe() }
-
         if let accountsEncrypted = file.accounts {
             let cipher = file.accountsCipherVersion ?? params.cipherVersion
-            guard let decrypted = crypto.decrypt(iv: Data(file.iv), payload: accountsEncrypted, cipherVersion: cipher),
+            guard let decrypted = FileCrypto.open(iv: Data(file.iv), payload: accountsEncrypted, key: key, cipherVersion: cipher, aad: nil),
                   let accounts = try? JSONDecoder().decode([AccountData].self, from: decrypted) else {
                 throw BackupReadError.wrongPassword
             }
             return accounts
         }
-
-        guard crypto.openKVC(iv: publicData.iv_kvc, kvc: publicData.kvc) else { throw BackupReadError.wrongPassword }
+        guard FileCrypto.open(iv: Data(publicData.iv_kvc), payload: publicData.kvc, key: key, cipherVersion: 1, aad: nil)
+            .flatMap({ try? JSONDecoder().decode(AccountData.self, from: $0) }) != nil else {
+            throw BackupReadError.wrongPassword
+        }
         return []
     }
 
@@ -71,5 +67,21 @@ enum BackupReader {
         } catch {
             return nil
         }
+    }
+}
+
+public enum BackupWriter {
+    public static let iterations = 600_000
+    public static let backupAAD = Data("open2fa.backup.v8".utf8)
+
+    public static func seal(accounts: [AccountData], password: String) async throws -> AccountsFileStruct {
+        let salt = try FileCrypto.randomBytes(16)
+        let key = try await FileCrypto.deriveKey(password: password, salt: salt, iterations: iterations)
+        let sealed = try FileCrypto.seal(plaintext: try JSONEncoder().encode(accounts), key: key, aad: backupAAD)
+        return AccountsFileStruct(
+            exportKDF: ExportKDF(iterations: iterations, salt: salt.base64EncodedString()),
+            iv: [UInt8](sealed.iv),
+            accounts: sealed.ciphertext
+        )
     }
 }

@@ -33,22 +33,6 @@ enum VaultUnlockError: Error {
     case headerConflict
 }
 
-struct KDFParams: Codable, Equatable {
-    var version: Int
-    var iterations: Int
-    var cipherVersion: Int
-    var saltIsBase64: Bool
-
-    static let legacy = KDFParams(version: 1, iterations: 4096, cipherVersion: 1, saltIsBase64: false)
-    static let current = KDFParams(version: 2, iterations: 600_000, cipherVersion: 2, saltIsBase64: true)
-
-    static func isAllowed(_ params: KDFParams) -> Bool {
-        (params.iterations == legacy.iterations || params.iterations == current.iterations)
-            && (params.cipherVersion == 1 || params.cipherVersion == 2)
-            && (params.version == 1 || params.version == 2)
-    }
-}
-
 enum PasswordPolicy {
     static func rejectionReason(_ password: String) -> String? {
         if password.count < 12 {

@@ -28,7 +28,7 @@ Open2FA — локальный 2FA vault (iOS 17+ / Mac Catalyst 17+), SwiftUI.
 - Новые поля `AccountData` (`sortOrder`, `isFavorite`, `tags`, `steam`) пишутся с дефолтами и `decodeIfPresent`.
 - Импорт Aegis / 2FAS / Raivo / andOTP / Bitwarden / списка `otpauth://` — `ForeignBackup`. Зашифрованные экспорты отклоняются.
 - AutoFill (iOS 18) и виджет пишут данные в App Group только после тумблера. В файле виджета нет кодов. AutoFill-файл — шифротекст; код выдаётся только после биометрии (`CopyCodeIntent`).
-- `.o2fa` открывается через `scene(_:openURLContexts:)` и попадает в импорт.
+- OTP, `otpauth` и форматы `.o2fa` живут в локальном пакете `Packages/Open2FACore`. `swift test --package-path Packages/Open2FACore` гоняет RFC-векторы и golden-файлы без симулятора. CryptoSwift в пакете нужен только для чтения v7 и legacy.
 
 ## Миграция v1 → v2
 

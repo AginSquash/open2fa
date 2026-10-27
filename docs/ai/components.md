@@ -1,6 +1,7 @@
 # Components
 
-- `VaultService` — экземпляр create/unlock/миграция v1→v2/смена пароля/заголовок/бэкап. `VaultSession` = DEK + legacy-ключ + заголовок.
+- `Open2FACore` — OTP, `OTPAuthURL`, `BackupReader` / `BackupWriter`, `KDFParams`. Приложение реэкспортирует пакет.
+- `VaultService` — create/unlock/миграция v1→v2/смена пароля/заголовок. Бэкап пишет `BackupWriter`. `VaultSession` = DEK + legacy-ключ + заголовок.
 - `VaultStore` — SwiftData. `RealmMigrator` один раз копирует старый файл и удаляет его после следующего unlock.
 - `SyncCoordinator` — единственный владелец `CKSyncEngine`. Схема зоны `AccountObjectsZone` / `AccountObject` сохранена.
 - `AppModel` — фазы onboarding / locked / unlocked. `LockController` — scenePhase. `CodesListModel`, `AccountEditorModel`, `SettingsModel` делят бывший `Core2FA_ViewModel`.

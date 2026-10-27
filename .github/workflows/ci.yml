@@ -21,6 +21,9 @@ jobs:
           key: spm-${{ hashFiles('**/Package.resolved') }}
           restore-keys: spm-
 
+      - name: Test Open2FACore
+        run: swift test --package-path Packages/Open2FACore
+
       - name: Build and test
         run: |
           set -euo pipefail

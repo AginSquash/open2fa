@@ -54,8 +54,8 @@ todos:
     content: 2.6 Типизированные ошибки во VM вместо String?/AlertType.rawValue, переход на String Catalog
     status: completed
   - id: p3-core-package
-    content: "3.1 (опц.) Локальный SPM-пакет Open2FACore: OTP на CryptoKit.HMAC (удалить SwiftOTP), OTPAuthURL, форматы файлов"
-    status: pending
+    content: "3.1 Локальный SPM-пакет Open2FACore: OTP, OTPAuthURL, BackupReader/BackupWriter, swift test"
+    status: completed
   - id: p4-cksyncengine
     content: 4.1 Синк на CKSyncEngine вместо IceCream с сохранением схемы CloudKit
     status: completed

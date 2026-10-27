@@ -8,12 +8,6 @@
 
 import Foundation
 
-// MARK: - OTP_Type
-public enum OTP_Type: Codable, Sendable {
-    case TOTP
-    case HOTP
-}
-
 // MARK: - AccountCurrentCode
 struct AccountCurrentCode: Identifiable, Hashable, Sendable {
     let id: String

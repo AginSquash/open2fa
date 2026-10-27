@@ -4,3 +4,7 @@
 *.xcuserstate
 open2fa.xcodeproj/xcuserdata
 core-open2fa
+
+# Swift Package Manager
+.build/
+.swiftpm/

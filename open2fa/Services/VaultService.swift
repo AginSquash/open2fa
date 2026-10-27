@@ -23,8 +23,8 @@ enum VaultState {
 
 @MainActor
 final class VaultService {
-    nonisolated static let iterations = 600_000
-    nonisolated static let backupAAD = Data("open2fa.backup.v8".utf8)
+    nonisolated static let iterations = BackupWriter.iterations
+    nonisolated static let backupAAD = BackupWriter.backupAAD
 
     let keychain: KeychainService
     let storage: VaultStore
@@ -230,15 +230,6 @@ final class VaultService {
     }
 
     static func sealBackup(accounts: [AccountData], password: String) async throws -> AccountsFileStruct {
-        let salt = try CryptoService.randomBytes(16)
-        let key = try await CryptoService.deriveKey(password: password, salt: salt, iterations: iterations)
-        let crypto = CryptoService(key: key)
-        defer { crypto.wipe() }
-        let sealed = try crypto.encrypt(plaintext: try JSONEncoder().encode(accounts), aad: backupAAD)
-        return AccountsFileStruct(
-            exportKDF: ExportKDF(iterations: iterations, salt: salt.base64EncodedString()),
-            iv: [UInt8](sealed.iv),
-            accounts: sealed.ciphertext
-        )
+        try await BackupWriter.seal(accounts: accounts, password: password)
     }
 }
