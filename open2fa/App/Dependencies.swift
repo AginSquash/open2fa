@@ -8,25 +8,27 @@ final class Dependencies {
     let sync: SyncCoordinator
     let clock: any AppClock
     let cloud: any CloudGateway
+    let biometrics: any BiometricAuthenticating
 
-    init(vault: VaultService, storage: VaultStore, keychain: KeychainService, sync: SyncCoordinator, clock: any AppClock, cloud: any CloudGateway) {
+    init(vault: VaultService, storage: VaultStore, keychain: KeychainService, sync: SyncCoordinator, clock: any AppClock, cloud: any CloudGateway, biometrics: any BiometricAuthenticating) {
         self.vault = vault
         self.storage = storage
         self.keychain = keychain
         self.sync = sync
         self.clock = clock
         self.cloud = cloud
+        self.biometrics = biometrics
     }
 
-    static func make(inMemory: Bool, clock: any AppClock = SystemClock(), syncingEnabled: Bool = true, defaults: UserDefaults = .standard, cloud: any CloudGateway = LiveCloudGateway()) -> Dependencies {
+    static func make(inMemory: Bool, clock: any AppClock = SystemClock(), syncingEnabled: Bool = true, defaults: UserDefaults = .standard, cloud: any CloudGateway = LiveCloudGateway(), biometrics: any BiometricAuthenticating = LiveBiometrics()) -> Dependencies {
         UserDefaultsService.defaults = defaults
         let keychain = KeychainService(inMemory: inMemory)
         let storage = VaultStore(inMemory: inMemory)
-        let vault = VaultService(keychain: keychain, storage: storage, cloud: cloud, cloudEnabled: {
+        let vault = VaultService(keychain: keychain, storage: storage, cloud: cloud, biometrics: biometrics, cloudEnabled: {
             inMemory ? false : UserDefaultsService.get(key: .cloudSync)
         })
         let sync = SyncCoordinator(storage: storage, cloud: cloud, syncingEnabled: syncingEnabled && !inMemory)
-        return Dependencies(vault: vault, storage: storage, keychain: keychain, sync: sync, clock: clock, cloud: cloud)
+        return Dependencies(vault: vault, storage: storage, keychain: keychain, sync: sync, clock: clock, cloud: cloud, biometrics: biometrics)
     }
 
     /// The process-wide graph. The only place a long-lived instance is created.
@@ -34,7 +36,7 @@ final class Dependencies {
 
     static func preview() -> Dependencies {
         #if DEBUG
-        make(inMemory: true, syncingEnabled: false, cloud: InMemoryCloudGateway())
+        make(inMemory: true, syncingEnabled: false, cloud: InMemoryCloudGateway(), biometrics: StubBiometrics())
         #else
         make(inMemory: true, syncingEnabled: false)
         #endif
@@ -42,7 +44,7 @@ final class Dependencies {
 
     static func test(clock: any AppClock = SystemClock()) -> Dependencies {
         #if DEBUG
-        make(inMemory: true, clock: clock, syncingEnabled: false, cloud: InMemoryCloudGateway())
+        make(inMemory: true, clock: clock, syncingEnabled: false, cloud: InMemoryCloudGateway(), biometrics: StubBiometrics())
         #else
         make(inMemory: true, clock: clock, syncingEnabled: false)
         #endif

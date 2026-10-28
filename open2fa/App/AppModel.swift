@@ -126,7 +126,7 @@ final class AppModel {
 
     private func reauthenticate() async -> Bool {
         do {
-            let context = try await BiometricAuthService.authenticatedContext()
+            let context = try await dependencies.biometrics.authenticatedContext()
             let session = try dependencies.vault.session(using: context)
             self.session = session
             repository?.resume(session)

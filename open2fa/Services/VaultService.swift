@@ -29,12 +29,14 @@ final class VaultService {
     let keychain: KeychainService
     let storage: VaultStore
     private let cloud: any CloudGateway
+    private let biometrics: any BiometricAuthenticating
     private let cloudEnabled: () -> Bool
 
-    init(keychain: KeychainService, storage: VaultStore, cloud: any CloudGateway, cloudEnabled: @escaping () -> Bool) {
+    init(keychain: KeychainService, storage: VaultStore, cloud: any CloudGateway, biometrics: any BiometricAuthenticating, cloudEnabled: @escaping () -> Bool) {
         self.keychain = keychain
         self.storage = storage
         self.cloud = cloud
+        self.biometrics = biometrics
         self.cloudEnabled = cloudEnabled
     }
 
@@ -69,7 +71,7 @@ final class VaultService {
     }
 
     func unlockWithBiometrics() async throws -> VaultSession {
-        let context = try await BiometricAuthService.authenticatedContext()
+        let context = try await biometrics.authenticatedContext()
         return try session(using: context)
     }
 

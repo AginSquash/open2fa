@@ -15,6 +15,16 @@ extension LAContext {
         case touchID = "TouchID"
         case faceID = "FaceID"
         case opticID = "OpticID"
+
+        init(biometryType: LABiometryType) {
+            switch biometryType {
+            case .none: self = .none
+            case .touchID: self = .touchID
+            case .faceID: self = .faceID
+            case .opticID: self = .opticID
+            @unknown default: self = .none
+            }
+        }
     }
 
     var biometricType: BiometricType {

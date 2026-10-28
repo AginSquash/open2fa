@@ -88,10 +88,10 @@ struct AuthView: View {
     
     func auth() {
         Task {
-            guard let isAuth = try? await BiometricAuthService.tryBiometricAuth() else {
+            guard (try? await app.dependencies.biometrics.authenticatedContext()) != nil else {
                 return _debugPrint("Error on Auth");
             }
-            self.isUnlocked = isAuth
+            self.isUnlocked = true
         }
     }
 }

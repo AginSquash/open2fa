@@ -56,7 +56,7 @@ class LoginViewModel: ObservableObject {
             UserDefaultsService.set(true, forKey: .alreadyInited)
         }
         
-        let biometricType = LAContext().biometricType
+        let biometricType = LAContext.BiometricType(biometryType: app.dependencies.biometrics.biometryType)
         availableBiometricAuth = biometricType.rawValue
         availableBiometricAuthImg = biometricType.rawValue.lowercased()
         
