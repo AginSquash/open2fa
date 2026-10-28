@@ -22,12 +22,14 @@ final class Dependencies {
         self.extensionFolder = extensionFolder
     }
 
-    static func make(inMemory: Bool, clock: any AppClock = SystemClock(), syncingEnabled: Bool = true, defaults: UserDefaults = .standard, cloud: any CloudGateway = LiveCloudGateway(), biometrics: any BiometricAuthenticating = LiveBiometrics(), extensionFolder: URL = ExtensionBridge.defaultFolder()) -> Dependencies {
+    static func make(inMemory: Bool, clock: any AppClock = SystemClock(), syncingEnabled: Bool = true, defaults: UserDefaults = .standard, cloud: any CloudGateway = LiveCloudGateway(), biometrics: any BiometricAuthenticating = LiveBiometrics(), extensionFolder: URL = ExtensionBridge.defaultFolder(), cloudEnabled: Bool? = nil) -> Dependencies {
         UserDefaultsService.defaults = defaults
         let keychain = KeychainService(inMemory: inMemory)
         let storage = VaultStore(inMemory: inMemory)
+        let forcedCloud = cloudEnabled
         let vault = VaultService(keychain: keychain, storage: storage, cloud: cloud, biometrics: biometrics, cloudEnabled: {
-            inMemory ? false : UserDefaultsService.get(key: .cloudSync)
+            if let forcedCloud { return forcedCloud }
+            return inMemory ? false : UserDefaultsService.get(key: .cloudSync)
         })
         let sync = SyncCoordinator(storage: storage, cloud: cloud, syncingEnabled: syncingEnabled && !inMemory)
         return Dependencies(vault: vault, storage: storage, keychain: keychain, sync: sync, clock: clock, cloud: cloud, biometrics: biometrics, extensionFolder: extensionFolder)

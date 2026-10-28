@@ -5,7 +5,7 @@ import CryptoSwift
 
 /// Frozen `.o2fa` and v1-vault bytes. Regenerate with OPEN2FA_REGEN_FIXTURES=1.
 @MainActor
-final class GoldenTests: XCTestCase {
+final class GoldenTests: AppTestCase {
     private let password = "correct horse battery"
     private let created = Date(timeIntervalSince1970: 1_700_000_000)
 
@@ -60,10 +60,9 @@ final class GoldenTests: XCTestCase {
         let data = try frozen("v1_vault.json", try makeV1JSON())
         let fixture = try JSONDecoder().decode(V1VaultFixture.self, from: data)
 
-        let deps = Dependencies.test()
-        let storage = deps.storage
-        let keychain = deps.keychain
-        let vault = deps.vault
+        let storage = env.storage
+        let keychain = env.keychain
+        let vault = env.vault
         keychain.reset()
         UserDefaultsService.set(false, forKey: .alreadyInited)
         UserDefaultsService.set(false, forKey: .cloudSync)
