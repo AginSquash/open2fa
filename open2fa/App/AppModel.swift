@@ -85,7 +85,8 @@ final class AppModel {
         let editor = AccountEditorModel(repository: repository, codes: codes)
         self.editor = editor
         settings = SettingsModel(session: session, vault: dependencies.vault, keychain: dependencies.keychain,
-                                 sync: dependencies.sync, cloud: dependencies.cloud, repository: repository) { [weak self] updated in
+                                 sync: dependencies.sync, cloud: dependencies.cloud, repository: repository,
+                                 extensionFolder: dependencies.extensionFolder) { [weak self] updated in
             self?.session = updated
             self?.repository?.resume(updated)
         }
@@ -168,9 +169,9 @@ final class AppModel {
         let accounts = repository?.lastAccounts ?? []
         let names = UserDefaultsService.bool(.widgetNames)
         let autofill = UserDefaultsService.bool(.autofill)
-        ExtensionBridge.writeWidget(codes: accounts, enabled: names)
+        ExtensionBridge.writeWidget(codes: accounts, enabled: names, folder: dependencies.extensionFolder)
         let labels = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, (issuer: $0.issuer, name: $0.name)) })
-        ExtensionBridge.writeAutofill(records: dependencies.storage.accounts(), labels: labels, enabled: autofill)
+        ExtensionBridge.writeAutofill(records: dependencies.storage.accounts(), labels: labels, enabled: autofill, folder: dependencies.extensionFolder)
     }
 
     /// Preview and tests: a session that is already unwrapped.

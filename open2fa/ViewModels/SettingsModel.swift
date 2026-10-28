@@ -27,16 +27,18 @@ final class SettingsModel {
     private let sync: SyncCoordinator
     private let cloud: any CloudGateway
     private let repository: AccountRepository
+    private let extensionFolder: URL
     private let onSession: (VaultSession) -> Void
 
     init(session: VaultSession, vault: VaultService, keychain: KeychainService, sync: SyncCoordinator,
-         cloud: any CloudGateway, repository: AccountRepository, onSession: @escaping (VaultSession) -> Void) {
+         cloud: any CloudGateway, repository: AccountRepository, extensionFolder: URL, onSession: @escaping (VaultSession) -> Void) {
         self.session = session
         self.vault = vault
         self.keychain = keychain
         self.sync = sync
         self.cloud = cloud
         self.repository = repository
+        self.extensionFolder = extensionFolder
         self.onSession = onSession
         isEnableLocalKeychain = UserDefaultsService.get(key: .storageLocalKeychainEnable)
         isEnableCloudSync = UserDefaultsService.get(key: .cloudSync)
@@ -177,14 +179,14 @@ final class SettingsModel {
     func setWidgetNames(_ value: Bool) {
         widgetNamesEnabled = value
         UserDefaultsService.set(value, for: .widgetNames)
-        ExtensionBridge.writeWidget(codes: repository.lastAccounts, enabled: value)
+        ExtensionBridge.writeWidget(codes: repository.lastAccounts, enabled: value, folder: extensionFolder)
     }
 
     func setAutofill(_ value: Bool) {
         autofillEnabled = value
         UserDefaultsService.set(value, for: .autofill)
         let labels = Dictionary(uniqueKeysWithValues: repository.lastAccounts.map { ($0.id, (issuer: $0.issuer, name: $0.name)) })
-        ExtensionBridge.writeAutofill(records: vault.storage.accounts(), labels: labels, enabled: value)
+        ExtensionBridge.writeAutofill(records: vault.storage.accounts(), labels: labels, enabled: value, folder: extensionFolder)
     }
 
     func dismissBackupReminder() {

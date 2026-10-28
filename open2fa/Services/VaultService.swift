@@ -41,7 +41,7 @@ final class VaultService {
     }
 
     func state() -> VaultState {
-        if storage.migrationFailed || (storage.tracksLegacyFile && RealmMigrator.hasUnmigratedFile) {
+        if storage.migrationFailed || (storage.tracksLegacyFile && RealmMigrator.hasUnmigratedFile()) {
             if let header = storage.vaultHeader() { return .v2(header) }
             return .uninitialized
         }
@@ -51,7 +51,7 @@ final class VaultService {
     }
 
     func unlock(password: String, saveKey: Bool, enforcePolicy: Bool) async throws -> VaultSession {
-        if storage.migrationFailed || (storage.tracksLegacyFile && RealmMigrator.hasUnmigratedFile) {
+        if storage.migrationFailed || (storage.tracksLegacyFile && RealmMigrator.hasUnmigratedFile()) {
             throw VaultUnlockError.needsRecovery
         }
         if enforcePolicy, let reason = PasswordPolicy.rejectionReason(password) {

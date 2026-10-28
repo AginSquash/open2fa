@@ -9,8 +9,9 @@ final class Dependencies {
     let clock: any AppClock
     let cloud: any CloudGateway
     let biometrics: any BiometricAuthenticating
+    let extensionFolder: URL
 
-    init(vault: VaultService, storage: VaultStore, keychain: KeychainService, sync: SyncCoordinator, clock: any AppClock, cloud: any CloudGateway, biometrics: any BiometricAuthenticating) {
+    init(vault: VaultService, storage: VaultStore, keychain: KeychainService, sync: SyncCoordinator, clock: any AppClock, cloud: any CloudGateway, biometrics: any BiometricAuthenticating, extensionFolder: URL) {
         self.vault = vault
         self.storage = storage
         self.keychain = keychain
@@ -18,9 +19,10 @@ final class Dependencies {
         self.clock = clock
         self.cloud = cloud
         self.biometrics = biometrics
+        self.extensionFolder = extensionFolder
     }
 
-    static func make(inMemory: Bool, clock: any AppClock = SystemClock(), syncingEnabled: Bool = true, defaults: UserDefaults = .standard, cloud: any CloudGateway = LiveCloudGateway(), biometrics: any BiometricAuthenticating = LiveBiometrics()) -> Dependencies {
+    static func make(inMemory: Bool, clock: any AppClock = SystemClock(), syncingEnabled: Bool = true, defaults: UserDefaults = .standard, cloud: any CloudGateway = LiveCloudGateway(), biometrics: any BiometricAuthenticating = LiveBiometrics(), extensionFolder: URL = ExtensionBridge.defaultFolder()) -> Dependencies {
         UserDefaultsService.defaults = defaults
         let keychain = KeychainService(inMemory: inMemory)
         let storage = VaultStore(inMemory: inMemory)
@@ -28,7 +30,7 @@ final class Dependencies {
             inMemory ? false : UserDefaultsService.get(key: .cloudSync)
         })
         let sync = SyncCoordinator(storage: storage, cloud: cloud, syncingEnabled: syncingEnabled && !inMemory)
-        return Dependencies(vault: vault, storage: storage, keychain: keychain, sync: sync, clock: clock, cloud: cloud, biometrics: biometrics)
+        return Dependencies(vault: vault, storage: storage, keychain: keychain, sync: sync, clock: clock, cloud: cloud, biometrics: biometrics, extensionFolder: extensionFolder)
     }
 
     /// The process-wide graph. The only place a long-lived instance is created.

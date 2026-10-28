@@ -11,22 +11,21 @@ enum RealmMigrator {
     }
 
     /// Realm file is still the only copy. Unlock must not create a new vault over it.
-    static var hasUnmigratedFile: Bool {
-        FileManager.default.fileExists(atPath: legacyFileURL.path)
-            && !UserDefaultsService.defaults.bool(forKey: doneKey)
+    static func hasUnmigratedFile(fileURL: URL = legacyFileURL, defaults: UserDefaults = UserDefaultsService.defaults) -> Bool {
+        FileManager.default.fileExists(atPath: fileURL.path)
+            && !defaults.bool(forKey: doneKey)
     }
 
     @MainActor
-    static func migrateIfNeeded(into store: VaultStore) throws {
-        let defaults = UserDefaultsService.defaults
+    static func migrateIfNeeded(into store: VaultStore, fileURL: URL = legacyFileURL, defaults: UserDefaults = UserDefaultsService.defaults) throws {
         guard !defaults.bool(forKey: doneKey) else { return }
-        guard FileManager.default.fileExists(atPath: legacyFileURL.path) else {
+        guard FileManager.default.fileExists(atPath: fileURL.path) else {
             defaults.set(true, forKey: doneKey)
             return
         }
 
         let configuration = Realm.Configuration(
-            fileURL: legacyFileURL,
+            fileURL: fileURL,
             schemaVersion: 2,
             migrationBlock: { migration, old in
                 if old < 1 {
@@ -68,10 +67,9 @@ enum RealmMigrator {
     }
 
     /// Called after the next successful unlock, once SwiftData has been proven readable.
-    static func deleteLegacyFileIfPending() {
-        let defaults = UserDefaultsService.defaults
+    static func deleteLegacyFileIfPending(fileURL: URL = legacyFileURL, defaults: UserDefaults = UserDefaultsService.defaults) {
         guard defaults.bool(forKey: pendingDeleteKey) else { return }
-        let url = legacyFileURL
+        let url = fileURL
         let extras = [
             url,
             URL(fileURLWithPath: url.path + ".lock"),

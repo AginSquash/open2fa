@@ -182,8 +182,13 @@ enum ExtensionBridge {
         var cipherVersion: Int
     }
 
-    static func writeWidget(codes: [AccountData], enabled: Bool) {
-        let url = file("widget.json")
+    static func defaultFolder() -> URL {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: AppGroup.id)
+            ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    }
+
+    static func writeWidget(codes: [AccountData], enabled: Bool, folder: URL = ExtensionBridge.defaultFolder()) {
+        let url = file("widget.json", folder: folder)
         guard enabled else { try? FileManager.default.removeItem(at: url); return }
         let items = codes.map { WidgetItem(issuer: $0.issuer, name: $0.name, favorite: $0.isFavorite) }
         guard let data = try? JSONEncoder().encode(items) else { return }
@@ -192,11 +197,11 @@ enum ExtensionBridge {
     }
 
     /// Ciphertext plus the issuer and name, written only when the user turns AutoFill on.
-    static func writeAutofill(records: [AccountRecord], labels: [String: (issuer: String, name: String)], enabled: Bool) {
-        let url = file("autofill.json")
+    static func writeAutofill(records: [AccountRecord], labels: [String: (issuer: String, name: String)], enabled: Bool, folder: URL = ExtensionBridge.defaultFolder(), updatesCredentialStore: Bool = true) {
+        let url = file("autofill.json", folder: folder)
         guard enabled else {
             try? FileManager.default.removeItem(at: url)
-            if #available(iOS 18.0, *) {
+            if updatesCredentialStore, #available(iOS 18.0, *) {
                 Task { try? await ASCredentialIdentityStore.shared.removeAllCredentialIdentities() }
             }
             return
@@ -209,7 +214,7 @@ enum ExtensionBridge {
         guard let data = try? JSONEncoder().encode(payload) else { return }
         try? data.write(to: url, options: .atomic)
         protect(url)
-        if #available(iOS 18.0, *) {
+        if updatesCredentialStore, #available(iOS 18.0, *) {
             let identities: [ASCredentialIdentity] = payload.map { item in
                 let service = item.issuer.isEmpty ? item.name : item.issuer
                 return ASOneTimeCodeCredentialIdentity(
@@ -222,16 +227,14 @@ enum ExtensionBridge {
         }
     }
 
-    static func readWidget() -> [WidgetItem] {
-        guard let data = try? Data(contentsOf: file("widget.json")),
+    static func readWidget(folder: URL = ExtensionBridge.defaultFolder()) -> [WidgetItem] {
+        guard let data = try? Data(contentsOf: file("widget.json", folder: folder)),
               let items = try? JSONDecoder().decode([WidgetItem].self, from: data) else { return [] }
         return items
     }
 
-    private static func file(_ name: String) -> URL {
-        let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: AppGroup.id)
-            ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return folder.appendingPathComponent(name)
+    private static func file(_ name: String, folder: URL) -> URL {
+        folder.appendingPathComponent(name)
     }
 
     private static func protect(_ url: URL) {

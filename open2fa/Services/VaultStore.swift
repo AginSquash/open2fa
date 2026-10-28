@@ -65,16 +65,16 @@ final class VaultStore {
     /// Set when the Realm file was present but could not be copied, or the store file would not open.
     private(set) var migrationFailed = false
 
-    init(inMemory: Bool) {
+    init(inMemory: Bool, url: URL? = nil, legacyRealmURL: URL? = nil) {
         self.tracksLegacyFile = !inMemory
         let schema = Schema([StoredAccount.self, StoredVaultHeader.self])
         let configuration: ModelConfiguration
+        let storeURL = url ?? Self.storeURL()
         if inMemory {
             configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
         } else {
-            let url = Self.storeURL()
-            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            configuration = ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)
+            try? FileManager.default.createDirectory(at: storeURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            configuration = ModelConfiguration(schema: schema, url: storeURL, cloudKitDatabase: .none)
         }
         if let opened = try? ModelContainer(for: schema, configurations: [configuration]) {
             container = opened
@@ -85,9 +85,9 @@ final class VaultStore {
             container = try? ModelContainer(for: schema, configurations: [memory])
         }
         if !inMemory {
-            Self.protect(Self.storeURL())
+            Self.protect(storeURL)
             do {
-                try RealmMigrator.migrateIfNeeded(into: self)
+                try RealmMigrator.migrateIfNeeded(into: self, fileURL: legacyRealmURL ?? RealmMigrator.legacyFileURL)
             } catch {
                 migrationFailed = true
                 _debugPrint("realm migration failed")
