@@ -42,7 +42,6 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 #if DEBUG
                 if UITestLaunch.isActive {
                     let launch = UITestLaunch.current()
-                    UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier ?? "com.vladvrublevsky.open2fa")
                     launch.applyStandardDefaults()
                     UIView.setAnimationsEnabled(false)
                     window.rootViewController = UIViewController()

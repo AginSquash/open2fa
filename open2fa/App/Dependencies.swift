@@ -135,6 +135,7 @@ struct UITestLaunch {
     }
 
     func applyStandardDefaults() {
+        UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier ?? "com.vladvrublevsky.open2fa")
         if let timeout = lockTimeout {
             UserDefaultsService.set(timeout, for: .lockTimeout)
         }
