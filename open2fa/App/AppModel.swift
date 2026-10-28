@@ -114,7 +114,7 @@ final class AppModel {
     private func installLock() {
         lockController = LockController(
             clock: dependencies.clock,
-            timeout: { UserDefaults.standard.double(forKey: AppSettings.SettingsKeys.lockTimeout.rawValue) },
+            timeout: { UserDefaultsService.double(.lockTimeout) },
             platform: .current,
             biometricsEnabled: { UserDefaultsService.get(key: .storageLocalKeychainEnable) },
             reauthenticate: { [weak self] in await self?.reauthenticate() ?? false },
@@ -166,8 +166,8 @@ final class AppModel {
 
     private func publishExtensions() {
         let accounts = repository?.lastAccounts ?? []
-        let names = UserDefaults.standard.bool(forKey: AppSettings.SettingsKeys.widgetNames.rawValue)
-        let autofill = UserDefaults.standard.bool(forKey: AppSettings.SettingsKeys.autofill.rawValue)
+        let names = UserDefaultsService.bool(.widgetNames)
+        let autofill = UserDefaultsService.bool(.autofill)
         ExtensionBridge.writeWidget(codes: accounts, enabled: names)
         let labels = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, (issuer: $0.issuer, name: $0.name)) })
         ExtensionBridge.writeAutofill(records: dependencies.storage.accounts(), labels: labels, enabled: autofill)

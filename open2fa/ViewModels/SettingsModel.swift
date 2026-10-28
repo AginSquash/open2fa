@@ -38,9 +38,9 @@ final class SettingsModel {
         self.onSession = onSession
         isEnableLocalKeychain = UserDefaultsService.get(key: .storageLocalKeychainEnable)
         isEnableCloudSync = UserDefaultsService.get(key: .cloudSync)
-        hideCodesUntilTap = UserDefaults.standard.bool(forKey: AppSettings.SettingsKeys.hideCodesUntilTap.rawValue)
-        widgetNamesEnabled = UserDefaults.standard.bool(forKey: AppSettings.SettingsKeys.widgetNames.rawValue)
-        autofillEnabled = UserDefaults.standard.bool(forKey: AppSettings.SettingsKeys.autofill.rawValue)
+        hideCodesUntilTap = UserDefaultsService.bool(.hideCodesUntilTap)
+        widgetNamesEnabled = UserDefaultsService.bool(.widgetNames)
+        autofillEnabled = UserDefaultsService.bool(.autofill)
         backupReminder = Self.shouldRemindBackup()
         Task { await sync.refreshAccountStatus(); cloudSyncAvailable = sync.accountStatus == .available || sync.accountStatus == nil }
         Task { await loadCloudPresence() }
@@ -48,7 +48,7 @@ final class SettingsModel {
 
     var syncStatusText: String {
         if let error = sync.lastError { return error }
-        if let date = sync.lastSync ?? UserDefaults.standard.object(forKey: AppSettings.SettingsKeys.lastCloudSync.rawValue) as? Date {
+        if let date = sync.lastSync ?? UserDefaultsService.date(.lastCloudSync) {
             return String(format: String(localized: "Last synced %@"), date.formatted(date: .abbreviated, time: .shortened))
         }
         if let status = sync.accountStatus, status != .available {
@@ -162,32 +162,32 @@ final class SettingsModel {
         guard await verifyPassword(password) else { throw TransferError.wrongPassword }
         let accounts = try await repository.liveAccounts()
         let file = try await VaultService.sealBackup(accounts: accounts, password: password)
-        UserDefaults.standard.set(Date(), forKey: AppSettings.SettingsKeys.lastBackup.rawValue)
+        UserDefaultsService.set(Date(), for: .lastBackup)
         backupReminder = false
         return (file, accounts.count)
     }
 
     func setHideCodes(_ value: Bool) {
         hideCodesUntilTap = value
-        UserDefaults.standard.set(value, forKey: AppSettings.SettingsKeys.hideCodesUntilTap.rawValue)
+        UserDefaultsService.set(value, for: .hideCodesUntilTap)
     }
 
     func setWidgetNames(_ value: Bool) {
         widgetNamesEnabled = value
-        UserDefaults.standard.set(value, forKey: AppSettings.SettingsKeys.widgetNames.rawValue)
+        UserDefaultsService.set(value, for: .widgetNames)
         ExtensionBridge.writeWidget(codes: repository.lastAccounts, enabled: value)
     }
 
     func setAutofill(_ value: Bool) {
         autofillEnabled = value
-        UserDefaults.standard.set(value, forKey: AppSettings.SettingsKeys.autofill.rawValue)
+        UserDefaultsService.set(value, for: .autofill)
         let labels = Dictionary(uniqueKeysWithValues: repository.lastAccounts.map { ($0.id, (issuer: $0.issuer, name: $0.name)) })
         ExtensionBridge.writeAutofill(records: vault.storage.accounts(), labels: labels, enabled: value)
     }
 
     func dismissBackupReminder() {
         let until = Date().addingTimeInterval(14 * 24 * 60 * 60)
-        UserDefaults.standard.set(until, forKey: AppSettings.SettingsKeys.backupReminderDismissedUntil.rawValue)
+        UserDefaultsService.set(until, for: .backupReminderDismissedUntil)
         backupReminder = false
     }
 
@@ -233,11 +233,11 @@ final class SettingsModel {
 
     private static func shouldRemindBackup() -> Bool {
         guard !UserDefaultsService.get(key: .cloudSync) else { return false }
-        if let until = UserDefaults.standard.object(forKey: AppSettings.SettingsKeys.backupReminderDismissedUntil.rawValue) as? Date,
+        if let until = UserDefaultsService.date(.backupReminderDismissedUntil),
            until > Date() {
             return false
         }
-        guard let last = UserDefaults.standard.object(forKey: AppSettings.SettingsKeys.lastBackup.rawValue) as? Date else {
+        guard let last = UserDefaultsService.date(.lastBackup) else {
             return UserDefaultsService.get(key: .alreadyInited)
         }
         return Date().timeIntervalSince(last) > 14 * 24 * 60 * 60

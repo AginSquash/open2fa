@@ -16,7 +16,8 @@ final class Dependencies {
         self.clock = clock
     }
 
-    static func make(inMemory: Bool, clock: any AppClock = SystemClock(), syncingEnabled: Bool = true) -> Dependencies {
+    static func make(inMemory: Bool, clock: any AppClock = SystemClock(), syncingEnabled: Bool = true, defaults: UserDefaults = .standard) -> Dependencies {
+        UserDefaultsService.defaults = defaults
         let keychain = KeychainService(inMemory: inMemory)
         let storage = VaultStore(inMemory: inMemory)
         let vault = VaultService(keychain: keychain, storage: storage, cloudEnabled: {

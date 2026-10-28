@@ -75,7 +75,7 @@ final class SyncCoordinator {
     fileprivate func noteSyncSuccess() {
         lastSync = Date()
         lastError = nil
-        UserDefaults.standard.set(lastSync, forKey: AppSettings.SettingsKeys.lastCloudSync.rawValue)
+        UserDefaultsService.set(lastSync, for: .lastCloudSync)
     }
 
     fileprivate func noteSyncFailure(_ message: String) {

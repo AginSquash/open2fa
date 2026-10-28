@@ -28,11 +28,11 @@ class AppSettings {
         #else
         let timeout = 60.0
         #endif
-        UserDefaults.standard.set(timeout, forKey: SettingsKeys.lockTimeout.rawValue)
+        UserDefaultsService.set(timeout, for: .lockTimeout)
     }
     
     init() {
-        if UserDefaults.standard.value(forKey: SettingsKeys.lockTimeout.rawValue) as? Double == nil {
+        if UserDefaultsService.defaults.object(forKey: SettingsKeys.lockTimeout.rawValue) as? Double == nil {
             Self.setDefaultsSettings()
         }
     }

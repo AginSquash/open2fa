@@ -13,12 +13,12 @@ enum RealmMigrator {
     /// Realm file is still the only copy. Unlock must not create a new vault over it.
     static var hasUnmigratedFile: Bool {
         FileManager.default.fileExists(atPath: legacyFileURL.path)
-            && !UserDefaults.standard.bool(forKey: doneKey)
+            && !UserDefaultsService.defaults.bool(forKey: doneKey)
     }
 
     @MainActor
     static func migrateIfNeeded(into store: VaultStore) throws {
-        let defaults = UserDefaults.standard
+        let defaults = UserDefaultsService.defaults
         guard !defaults.bool(forKey: doneKey) else { return }
         guard FileManager.default.fileExists(atPath: legacyFileURL.path) else {
             defaults.set(true, forKey: doneKey)
@@ -69,7 +69,7 @@ enum RealmMigrator {
 
     /// Called after the next successful unlock, once SwiftData has been proven readable.
     static func deleteLegacyFileIfPending() {
-        let defaults = UserDefaults.standard
+        let defaults = UserDefaultsService.defaults
         guard defaults.bool(forKey: pendingDeleteKey) else { return }
         let url = legacyFileURL
         let extras = [
