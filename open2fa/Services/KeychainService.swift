@@ -88,8 +88,16 @@ class KeychainService {
         return data
     }
 
+    #if DEBUG
+    /// In-memory only. Tests use this to force the keychain toggle to roll back.
+    var failWrites = false
+    #endif
+
     func setKey(_ key: Data, context: LAContext? = nil) throws {
         if memory != nil {
+            #if DEBUG
+            if failWrites { throw CocoaError(.fileWriteUnknown) }
+            #endif
             memory?[KTag.key.rawValue] = key
             UserDefaultsService.set(true, forKey: .biometricKeyStored)
             return

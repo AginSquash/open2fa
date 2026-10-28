@@ -46,9 +46,14 @@ final class SettingsModel {
         widgetNamesEnabled = UserDefaultsService.bool(.widgetNames)
         autofillEnabled = UserDefaultsService.bool(.autofill)
         backupReminder = Self.shouldRemindBackup()
-        Task { await sync.refreshAccountStatus(); cloudSyncAvailable = sync.accountStatus == .available || sync.accountStatus == nil }
-        Task { await loadCloudPresence() }
+        startupTask = Task {
+            await sync.refreshAccountStatus()
+            cloudSyncAvailable = sync.accountStatus == .available || sync.accountStatus == nil
+            await loadCloudPresence()
+        }
     }
+
+    private(set) var startupTask: Task<Void, Never>?
 
     var syncStatusText: String {
         if let error = sync.lastError { return error }

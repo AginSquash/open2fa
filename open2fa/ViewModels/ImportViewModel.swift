@@ -44,7 +44,7 @@ class ImportViewModel: ObservableObject {
         self.alertObject = AlertObject(title: String(localized: "Imported"), message: String(format: String(localized: "Successfully imported %d accounts"), importedAccountCount), isSuccessful: true)
     }
     
-    private func importData(_ data: Data) async {
+    func importData(_ data: Data) async {
         let legacy = (try? JSONDecoder().decode(AccountsFileStruct.self, from: data)) == nil
         do {
             let accounts = try await BackupReader.accounts(from: data, password: enteredPassword)

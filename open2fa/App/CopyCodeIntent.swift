@@ -10,7 +10,7 @@ struct CopyCodeIntent: AppIntent {
     var accountName: String
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        guard let code = try await AccountReader.code(named: accountName) else {
+        guard let code = try await AccountReader.code(named: accountName, dependencies: .live, biometrics: LiveBiometrics()) else {
             throw AccountEditorError.notFound
         }
         SensitivePasteboard.copy(code, lifetime: 30)
@@ -18,11 +18,10 @@ struct CopyCodeIntent: AppIntent {
     }
 }
 
-private enum AccountReader {
+enum AccountReader {
     @MainActor
-    static func code(named accountName: String) async throws -> String? {
-        let context = try await BiometricAuthService.authenticatedContext()
-        let dependencies = Dependencies.live
+    static func code(named accountName: String, dependencies: Dependencies, biometrics: any BiometricAuthenticating) async throws -> String? {
+        let context = try await biometrics.authenticatedContext()
         let session = try dependencies.vault.session(using: context)
         let repository = AccountRepository(storage: dependencies.storage)
         repository.resume(session)

@@ -134,9 +134,11 @@ final class AccountEditorModel {
         repository.account(id: id)
     }
 
+    private(set) var pendingReload: Task<Void, Never>?
+
     private func publish() {
         codes.apply(repository.lastAccounts, failed: repository.undecryptableCount)
-        Task { await reload() }
+        pendingReload = Task { await reload() }
     }
 
     private func reload() async {
