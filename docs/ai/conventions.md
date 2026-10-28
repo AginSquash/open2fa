@@ -16,6 +16,14 @@
 - Новые поля `AccountData` — с значением по умолчанию и `decodeIfPresent`: записи шифруются и синхронизируются между версиями.
 - Автофокус полей — `.autofocus(...)` (только Catalyst); `.defaultFocus` на iOS не срабатывает.
 - Хост unit-тестов — само приложение: под XCTest `SceneDelegate` не поднимает UI (иначе CloudKit/Keychain без подписи падают).
+
+## Тесты
+
+- Фейки собираются в `Dependencies.make` (`InMemoryCloudGateway`, `StubBiometrics`, свой `UserDefaults`, временная `extensionFolder`). Хелпер — `makeTestDependencies` / `AppTestCase`.
+- Ждать состояние через `waitUntil`. `Task.sleep` в тестах только внутри `waitUntil`.
+- Тесты не пишут в `UserDefaults.standard`, реальный Keychain, CloudKit, App Group и `Documents/default.realm`.
+- UI-тесты — схема `open2faUITests`, только локально. Запуск с `-uiTesting` (in-memory граф). В симуляторе выключить I/O → Keyboard → Connect Hardware Keyboard.
+- Пакет: `swift test --package-path Packages/Open2FACore`. Приложение: `xcodebuild -project open2fa.xcodeproj -scheme open2fa -destination 'platform=iOS Simulator,name=iPhone 17' -collect-test-diagnostics never test` (на этой машине iPhone 16 нет; CI берёт iPhone 16 или первый доступный). Покрытие печатается, порога нет.
 - Сборка: Realm ещё линкуется для одноразового чтения `default.realm`, поэтому флаг `-Wno-invalid-specialization` остаётся. После того как пользователи обновятся, пакет можно убрать. IceCream удалён. Минимальная iOS — 17.0.
 - KeychainAccess 4.2.2 лежит локально в `Packages/KeychainAccess` (без unsafe linker flag: Xcode 26 не принимает его у remote-пакета). Тестовый таргет — Swift 6. OTP на CryptoKit, SwiftOTP удалён.
 - `screenshots/` (~15 МБ) остаются в git: перевод в LFS переписывает историю.

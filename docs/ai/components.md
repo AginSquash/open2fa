@@ -4,27 +4,26 @@
 - `VaultService` — create/unlock/миграция v1→v2/смена пароля/заголовок. Бэкап пишет `BackupWriter`. `VaultSession` = DEK + legacy-ключ + заголовок.
 - `VaultStore` — SwiftData. `RealmMigrator` один раз копирует старый файл и удаляет его после следующего unlock.
 - `SyncCoordinator` — единственный владелец `CKSyncEngine`. Схема зоны `AccountObjectsZone` / `AccountObject` сохранена.
-- `AppModel` — фазы onboarding / locked / unlocked. `LockController` — scenePhase. `CodesListModel`, `AccountEditorModel`, `SettingsModel` делят бывший `Core2FA_ViewModel`.
-- `Dependencies` — `.live`, `.preview`, `.test`.
+- `AppModel` — фазы onboarding / locked / unlocked. `LockController` — scenePhase. `CodesListModel`, `AccountEditorModel`, `SettingsModel`.
+- `Dependencies` — `.live`, `.preview`, `.test`. `CloudGateway` (`LiveCloudGateway` / `InMemoryCloudGateway`), `BiometricAuthenticating` (`LiveBiometrics` / `StubBiometrics`). `UITestLaunch` разбирает `-uiTesting`.
+- `SyncMerge` — чистые правила слияния записей; `AccountSyncEngine` только переводит `CKRecord`.
 - `ForeignBackup` — Aegis, 2FAS, Raivo, andOTP, Bitwarden, список otpauth.
 - `CopyCodeIntent` — код в буфер только после биометрии.
 - `VaultHeader` — формат заголовка (+ CKRecord, `VaultHeaderObject` в Realm).
 - `CryptoService` — PBKDF2 (CommonCrypto), AES-GCM (CryptoKit; CryptoSwift только для v1), wrap/unwrap ключей, `constantTimeEqual`.
 - `KDFParams` — параметры v1/legacy-файлов; `PasswordPolicy` — правила нового пароля.
 - `KeychainService` — DEK под биометрией + материал v1; `inMemory` для тестов.
-- `BiometricAuthService.authenticatedContext()` — `LAContext` после успешной биометрии, передаётся в Keychain.
-- `StorageService` — Realm schemaVersion 2 (`cipherVersion`, `VaultHeaderObject`), `commitMigration`, wipe on delete.
-- `CloudKitService` — private DB; `VaultHeader` (claim / push с `ifServerRecordUnchanged`), v1 `PublicEncryptData` только для чтения.
+- `BiometricAuthService.authenticatedContext()` — `LAContext` после успешной биометрии, передаётся в Keychain. `LiveBiometrics` вызывает его; тесты подставляют `StubBiometrics`.
+- `CloudKitService` — private DB; снаружи его вызывает только `LiveCloudGateway`. `VaultHeader` (claim / push с `ifServerRecordUnchanged`), v1 `PublicEncryptData` только для чтения.
 - `BackupReader` — расшифровка `.o2fa` (v8, v7, legacy) без UI.
-- `AccountRepository` — CRUD и расшифровка записей (копии уходят с main actor). `Core2FA_ViewModel` Realm не импортирует.
-- `SyncCoordinator` — единственный владелец `SyncEngine`. Вью-модели не читают `UIApplication.shared.delegate`.
+- `AccountRepository` — CRUD и расшифровка записей (копии уходят с main actor).
+- `SyncCoordinator` — единственный владелец `CKSyncEngine`. Вью-модели не читают `UIApplication.shared.delegate`.
 - `QRImageEncoder` — QR для экспорта, `UIImage?`.
-- `Core2FA_ViewModel` — сессия: DEK, аккаунты, таймер от часов, lock/wipe, экспорт бэкапа.
-- `SessionController` / `RootView` — владелец сессии, переключение логин ↔ главный экран.
+- `RootView` — переключение логин ↔ главный экран по фазе `AppModel`.
 - `OTPCode` — TOTP/HOTP на CryptoKit.HMAC. SwiftOTP удалён. Base32 — свой кодек.
 - `OTPAuthURL` — разбор/сборка `otpauth://` (digits/period/algorithm). `QRImageDecoder` — QR из картинки.
 - `SensitivePasteboard` — `localOnly` + TTL.
 - `SceneDelegate` — privacy shield (iOS: resign; Mac: background; запись экрана), минимальный размер окна на Mac.
 - `AppDelegate.buildMenu` — ⌘N, ⌘F, ⌘L, ⌘, (уведомления `.addAccountRequested` и др.).
 - `ChangePasswordView` — смена пароля (rewrap DEK).
-- Тесты: `open2faTests` (vault, миграция, бэкап, OTP, QR).
+- Тесты: `open2faTests` (XCTest) и `open2faUITests` (локально, схема `open2faUITests`). OTP и бэкап ещё и в пакете `Open2FACore`.
