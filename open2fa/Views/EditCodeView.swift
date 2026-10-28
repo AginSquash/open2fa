@@ -34,11 +34,13 @@ struct EditCodeView: View {
             Form {
                 Section(header: Text("Name of your account").font(.callout).padding(.top)) {
                     TextField("Name", text: $name)
+                        .accessibilityIdentifier("edit.name")
                         .focused($field, equals: .name).submitLabel(.next).onSubmit { field = .issuer }
                 }
                 
                 Section(header: Text("Issuer").font(.callout)) {
                     TextField("Issuer", text: $issuer)
+                        .accessibilityIdentifier("edit.issuer")
                         .focused($field, equals: .issuer).submitLabel(.done).onSubmit(save)
                 }
                 
@@ -59,6 +61,7 @@ struct EditCodeView: View {
                                         .frame(height: 20)
                                     }
                         )
+                        .accessibilityIdentifier("edit.showSecret")
                     }
                     .font(.system(size: 6))
                     .foregroundColor(.secondary)
@@ -77,6 +80,7 @@ struct EditCodeView: View {
                         Text("SHA512").tag(OTPHashAlgorithm.sha512)
                     }
                     TextField("Tags", text: $tags)
+                        .accessibilityIdentifier("edit.tags")
                     Toggle("Steam Guard", isOn: $steam)
                 }
 
@@ -106,6 +110,7 @@ struct EditCodeView: View {
                 Text("Delete")
                     .foregroundColor(.red)
             })
+            .accessibilityIdentifier("edit.delete")
             .alert(isPresented: $deleteThisService) {
                 Alert(title: Text("Are you sure want to delete \(name)?"), message: Text("This action is irreversible"),
                       primaryButton: .destructive(Text("Delete"), action: {
@@ -153,6 +158,7 @@ struct EditCodeView: View {
                 Spacer()
             }
         } )
+        .accessibilityIdentifier("edit.save")
         .keyboardShortcut(.defaultAction)
     }
     

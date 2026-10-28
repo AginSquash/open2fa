@@ -25,6 +25,7 @@ struct TimeoutSettingsView: View {
                         }
                     }
                     .contentShape(Rectangle())
+                    .accessibilityIdentifier("timeout.\(Int(time))")
                     .onTapGesture {
                         lockTimeout = time
                     }

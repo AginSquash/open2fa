@@ -45,6 +45,7 @@ struct AuthView: View {
                     text: $enteredPassword,
                     prompt: "Password",
                     showsBiometric: isEnableLocalKeyChain,
+                    fieldIdentifier: "auth.password",
                     onSubmit: tryUnlock,
                     onBiometric: auth
                 )
@@ -56,6 +57,7 @@ struct AuthView: View {
                     isActive: $isUnlocked,
                                label: {
                     Button("Unlock", action: tryUnlock)
+                    .accessibilityIdentifier("auth.unlock")
                     .keyboardShortcut(.defaultAction)
                     .disabled(isChecking || enteredPassword.isEmpty)
                 })
@@ -80,6 +82,7 @@ struct AuthView: View {
                     }, label: {
                         Text("Close")
                     })
+                    .accessibilityIdentifier("auth.close")
                     .keyboardShortcut(.cancelAction)
                 }
             })

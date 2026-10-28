@@ -26,6 +26,7 @@ struct ExportView: View {
                     Text("For your protection, we need to identify you. Please enter your password below.")
                 }
                 SecureField("Password", text: $viewModel.passwordEntered)
+                    .accessibilityIdentifier("export.password")
                     .focused($passwordFocused)
                     .submitLabel(.go)
                     .onSubmit {
@@ -53,6 +54,7 @@ struct ExportView: View {
             })
             .keyboardShortcut(.defaultAction)
             .disabled(viewModel.passwordEntered.isEmpty || viewModel.isExporting)
+            .accessibilityIdentifier("export.submit")
         }
 #if os(iOS) && !targetEnvironment(macCatalyst)
         .padding([.top], 1) //Fix for bug with form in center of screen, not on top

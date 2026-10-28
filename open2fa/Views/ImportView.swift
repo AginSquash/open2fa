@@ -42,11 +42,13 @@ struct ImportView: View {
                 }
                 Section {
                     SecureField("Password", text: $viewModel.enteredPassword)
+                        .accessibilityIdentifier("import.password")
                         .focused($passwordFocused)
                         .submitLabel(.go)
                         .onSubmit(startImport)
                     VStack {
                         Toggle("🔐 Enable FaceID / TouchID", isOn: $viewModel.isEnableLocalKeyChain.animation(.default))
+                            .accessibilityIdentifier("import.biometric")
                                 
                         if viewModel.isEnableLocalKeyChain == false {
                             Text("FaceID and TouchID will be not available")
@@ -60,6 +62,7 @@ struct ImportView: View {
                     })
                     .keyboardShortcut(.defaultAction)
                     .disabled(viewModel.enteredPassword.isEmpty)
+                    .accessibilityIdentifier("import.submit")
                 }
                 .navigationBarTitle("Import", displayMode: .inline)
                 .alert(item: $viewModel.alertObject) { result in

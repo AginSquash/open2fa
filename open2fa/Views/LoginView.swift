@@ -59,11 +59,13 @@ struct LoginView: View {
                                     .padding(.top, 5)
                                     .padding(.bottom, geo.size.height / 50 )
                                 SecureField("Please create password", text: $vm.enteredPassword)
+                                     .accessibilityIdentifier("login.password")
                                      .textFieldStyle(RoundedBorderTextFieldStyle())
                                      .focused($focus, equals: .password)
                                      .submitLabel(.next)
                                      .onSubmit { focus = .confirm }
                                 SecureField("Re-enter password", text: $vm.enteredPasswordSecond)
+                                     .accessibilityIdentifier("login.confirm")
                                      .textFieldStyle(RoundedBorderTextFieldStyle())
                                      .focused($focus, equals: .confirm)
                                      .submitLabel(.go)
@@ -72,13 +74,16 @@ struct LoginView: View {
                                     Text(LocalizedStringKey(reason))
                                         .font(.footnote)
                                         .foregroundColor(.secondary)
+                                        .accessibilityIdentifier("login.policyHint")
                                 }
                                 
                                 VStack {
                                     if !vm.availableBiometricAuth.isEmpty {
                                         Toggle("🔐 Enable \(vm.availableBiometricAuth)", isOn: $vm.isEnablelocalKeychain.animation(.default))
+                                            .accessibilityIdentifier("login.biometricToggle")
                                     }
                                     Toggle("☁️ Enable iCloud", isOn: $vm.isEnableCloudSync)
+                                        .accessibilityIdentifier("login.cloudToggle")
                                         .disabled(!vm.cloudSyncAvailable)
                                     
                                 }
@@ -112,6 +117,7 @@ struct LoginView: View {
                         })
                         .keyboardShortcut(.defaultAction)
                         .disabled(vm.isDisableLoginButton)
+                        .accessibilityIdentifier("login.submit")
                                                 
                         if vm.isLegacyVault {
                             Text("Enter your password once to upgrade encryption")
@@ -128,6 +134,7 @@ struct LoginView: View {
                                 Spacer(minLength: 5)
                                 Text("Already used Open2fa?")
                                 NavigationLink("Import") { ImportView(app: app, importedSuccessfully: vm.importHandler) }
+                                    .accessibilityIdentifier("login.import")
                                     .padding(.bottom, geo.size.height / 15)
                             }
                         } else {
@@ -210,6 +217,7 @@ struct SecureEntryView: View {
     @Binding var text: String
     var prompt: LocalizedStringKey
     var showsBiometric: Bool = false
+    var fieldIdentifier: String = "login.password"
     var onSubmit: () -> Void
     var onBiometric: () -> Void = {}
     @FocusState private var focused: Bool
@@ -217,6 +225,7 @@ struct SecureEntryView: View {
     var body: some View {
         VStack {
             SecureField(prompt, text: $text)
+                .accessibilityIdentifier(fieldIdentifier)
                 .textFieldStyle(.roundedBorder)
                 .focused($focused)
                 .submitLabel(.go)
@@ -233,6 +242,7 @@ struct SecureEntryView: View {
                             .frame(width: 30, height: 30)
                     }
                 }
+                .accessibilityIdentifier("login.biometricRetry")
             }
         }
         .autofocus($focused)

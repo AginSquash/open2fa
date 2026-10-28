@@ -79,16 +79,19 @@ struct AddCodeView: View {
             Form {
                 Section(header: Text("Name of your account").font(.callout).padding(.top)) {
                     TextField("Name", text: $name)
+                        .accessibilityIdentifier("add.name")
                         .focused($field, equals: .name).submitLabel(.next).onSubmit { field = .issuer }
                 }
                 
                 Section(header: Text("Issuer").font(.callout)) {
                     TextField("Issuer", text: $issuer)
+                        .accessibilityIdentifier("add.issuer")
                         .focused($field, equals: .issuer).submitLabel(.next).onSubmit { field = .code }
                 }
                 
                 Section(header: Text("Your secret code").font(.callout)) {
                     TextField("Code", text: $code)
+                        .accessibilityIdentifier("add.secret")
                         .foregroundColor(isCodeScanned ? .secondary : .primary)
                         .disableAutocorrection(true)
                         .disabled(isCodeScanned)
@@ -97,6 +100,7 @@ struct AddCodeView: View {
                 
                 Section {
                     Button("Paste from clipboard", systemImage: "doc.on.clipboard", action: pasteFromClipboard)
+                        .accessibilityIdentifier("add.paste")
                     Button("Choose QR image…", systemImage: "qrcode", action: { showImagePicker = true })
                 } footer: {
                     Text("Paste an otpauth:// link or an image with a QR code.")
@@ -107,27 +111,34 @@ struct AddCodeView: View {
                         Text("TOTP").tag(OTP_Type.TOTP)
                         Text("HOTP").tag(OTP_Type.HOTP)
                     }
+                    .accessibilityIdentifier("add.type")
                     Picker("Digits", selection: $otpDigits) {
                         Text("6").tag(6)
                         Text("7").tag(7)
                         Text("8").tag(8)
                     }
+                    .accessibilityIdentifier("add.digits")
                     Stepper(value: $otpPeriod, in: 1...300) {
                         Text("Period: \(otpPeriod) s")
                     }
+                    .accessibilityIdentifier("add.period")
                     Picker("Algorithm", selection: $otpAlgorithm) {
                         Text("SHA1").tag(OTPHashAlgorithm.sha1)
                         Text("SHA256").tag(OTPHashAlgorithm.sha256)
                         Text("SHA512").tag(OTPHashAlgorithm.sha512)
                     }
+                    .accessibilityIdentifier("add.algorithm")
                     if otpType == .HOTP {
                         TextField("Counter", text: $otpCounter)
+                            .accessibilityIdentifier("add.counter")
                     }
                     Toggle("Steam Guard", isOn: $steam)
+                        .accessibilityIdentifier("add.steam")
                 }
 
                 Section {
                     Button(action: save, label: { Text("Save") })
+                        .accessibilityIdentifier("add.save")
                         .keyboardShortcut(.defaultAction)
                 }
             }

@@ -48,6 +48,7 @@ struct CloudImportView: View {
                 })
                     .buttonStyle(.bordered)
                     .tint(.red)
+                    .accessibilityIdentifier("cloudImport.delete")
                     .padding(.trailing, 2)
                 Button(action: restoreCloud, label: {
                     Text("Restore")
@@ -55,6 +56,7 @@ struct CloudImportView: View {
                 })
                     .buttonStyle(.borderedProminent)
                     .padding(.leading, 2)
+                    .accessibilityIdentifier("cloudImport.restore")
             }
             .padding(.bottom, 4)
             .padding(.horizontal)
@@ -67,6 +69,7 @@ struct CloudImportView: View {
             })
             .buttonStyle(.bordered)
             .padding(.horizontal)
+            .accessibilityIdentifier("cloudImport.disable")
             
         }
         .interactiveDismissDisabled()

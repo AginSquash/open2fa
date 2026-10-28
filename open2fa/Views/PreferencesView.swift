@@ -30,16 +30,20 @@ private struct PreferencesForm: View {
             Form {
                 Section(header: Text("Settings")) {
                     NavigationLink(destination: ExportView(app: app), label: { Text("Export") })
+                        .accessibilityIdentifier("prefs.export")
                     NavigationLink(destination: ImportView(app: app, merge: true, importedSuccessfully: { _ in })) { Text("Import") }
+                        .accessibilityIdentifier("prefs.import")
                     Toggle(isOn: $settings.isEnableLocalKeychain) {
                         Text("Enable FaceID / TouchID")
                     }
                     .onChange(of: settings.isEnableLocalKeychain) { value in
                         settings.onChangeLocalKeychain(value)
                     }
+                    .accessibilityIdentifier("prefs.biometric")
                     NavigationLink(destination: ChangePasswordView()) {
                         Text("Change password")
                     }
+                    .accessibilityIdentifier("prefs.changePassword")
                     if settings.showKeychainText {
                         Text("Please, restart app and enter password to appear change")
                             .foregroundColor(.secondary)
@@ -52,20 +56,26 @@ private struct PreferencesForm: View {
                         settings.onChangeCloudSync(value)
                     }
                     .disabled(!settings.cloudSyncAvailable)
+                    .accessibilityIdentifier("prefs.sync")
                     if settings.isEnableCloudSync || settings.isCloudAlreadyUsed {
                         Button("Delete data from iCloud", role: .destructive) {
                             settings.showDeleteCloudConfirm = true
                         }
+                        .accessibilityIdentifier("prefs.deleteCloud")
                     }
                     
                     if settings.isEnableCloudSync {
                         Text(settings.syncStatusText)
+                            .accessibilityIdentifier("prefs.syncStatus")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
                     Toggle("Hide codes until tapped", isOn: Binding(get: { settings.hideCodesUntilTap }, set: { settings.setHideCodes($0) }))
+                        .accessibilityIdentifier("prefs.hideCodes")
                     Toggle("Show account names on the widget", isOn: Binding(get: { settings.widgetNamesEnabled }, set: { settings.setWidgetNames($0) }))
+                        .accessibilityIdentifier("prefs.widgetNames")
                     Toggle("Allow AutoFill", isOn: Binding(get: { settings.autofillEnabled }, set: { settings.setAutofill($0) }))
+                        .accessibilityIdentifier("prefs.autofill")
                     NavigationLink(destination: TimeoutSettingsView()) {
                         HStack {
                             Text("Session timeout")
@@ -73,12 +83,14 @@ private struct PreferencesForm: View {
                             Text(lockTimeout == 0.0 ? "Immediately" : (lockTimeout >= 60 ? "\(Int(lockTimeout / 60)) min." : "\(Int(lockTimeout)) sec."))
                         }
                     }
+                    .accessibilityIdentifier("prefs.timeout")
                     
                     NavigationLink(
                         destination: CreditsView(),
                         label: {
                             Text("Credits")
                         })
+                    .accessibilityIdentifier("prefs.credits")
                 }
                 Section(header: Text("Share & Edit"), footer:
                     Group {
@@ -204,10 +216,13 @@ struct ChangePasswordView: View {
         Form {
             Section {
                 SecureField("Current password", text: $current)
+                    .accessibilityIdentifier("changePassword.current")
                     .focused($field, equals: .current).submitLabel(.next).onSubmit { field = .new }
                 SecureField("New password", text: $newPassword)
+                    .accessibilityIdentifier("changePassword.new")
                     .focused($field, equals: .new).submitLabel(.next).onSubmit { field = .confirm }
                 SecureField("Confirm new password", text: $confirm)
+                    .accessibilityIdentifier("changePassword.confirm")
                     .focused($field, equals: .confirm).submitLabel(.go).onSubmit { if canSubmit { submit() } }
                 if !newPassword.isEmpty, let reason = PasswordPolicy.rejectionReason(newPassword) {
                     Text(LocalizedStringKey(reason))
@@ -229,6 +244,7 @@ struct ChangePasswordView: View {
                 })
                 .keyboardShortcut(.defaultAction)
                 .disabled(!canSubmit)
+                .accessibilityIdentifier("changePassword.submit")
             }
         }
         .autofocus($field, .current)

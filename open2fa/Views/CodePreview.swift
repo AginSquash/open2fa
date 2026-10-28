@@ -60,6 +60,7 @@ struct CodePreview: View {
         .onTapGesture { if canCopy { copy() } }
         .sensoryFeedback(.success, trigger: copyTick)
         .accessibilityElement(children: .ignore)
+        .accessibilityIdentifier("code.\(code.issuer).\(code.name)")
         .accessibilityLabel(accessibilityName)
         .accessibilityValue(spelledCode)
         .accessibilityAddTraits(canCopy ? .isButton : [])

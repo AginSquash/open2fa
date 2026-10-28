@@ -82,6 +82,7 @@ struct ContentView: View {
 
             if app.codes.codes.isEmpty {
                 Text("Add your accounts using the button above")
+                    .accessibilityIdentifier("list.empty")
                     .multilineTextAlignment(.center)
                     .font(.title)
                     .foregroundColor(.secondary)
@@ -98,8 +99,10 @@ struct ContentView: View {
                 HStack {
                     Text("Export a backup. iCloud sync is off.")
                         .font(.footnote)
+                        .accessibilityIdentifier("list.backupBanner")
                     Spacer()
                     Button("Dismiss") { app.settings?.dismissBackupReminder() }
+                        .accessibilityIdentifier("list.backupDismiss")
                         .font(.footnote)
                 }
                 .padding(10)
@@ -107,6 +110,7 @@ struct ContentView: View {
             }
             if app.codes.undecryptableCount > 0 {
                 Text(undecryptableBanner)
+                    .accessibilityIdentifier("list.undecryptableBanner")
                     .font(.footnote)
                     .foregroundColor(.white)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -124,9 +128,11 @@ struct ContentView: View {
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
             Button("Preferences") { path.append(.preferences) }
+                .accessibilityIdentifier("list.preferences")
         }
         ToolbarItem(placement: .topBarTrailing) {
             Button("Add") { path.append(.add) }
+                .accessibilityIdentifier("list.add")
         }
     }
 
@@ -164,15 +170,20 @@ struct ContentView: View {
     private func rowMenu(_ code: AccountCurrentCode) -> some View {
         if code.currentCode != nil {
             Button("Copy", systemImage: "doc.on.doc") { copy(code) }
+                .accessibilityIdentifier("menu.copy")
         }
         if code.type == .HOTP {
             Button("Next code", systemImage: "arrow.clockwise") { advance(code.id) }
+                .accessibilityIdentifier("menu.next")
         }
         Button(code.isFavorite ? "Unfavorite" : "Favorite", systemImage: code.isFavorite ? "star.slash" : "star") {
             favorite(code)
         }
+        .accessibilityIdentifier("menu.favorite")
         Button("Edit", systemImage: "square.and.pencil") { path.append(.edit(id: code.id)) }
+            .accessibilityIdentifier("menu.edit")
         Button("Delete", systemImage: "trash", role: .destructive) { pendingDelete = code }
+            .accessibilityIdentifier("menu.delete")
     }
 
     private func advance(_ id: String) {
@@ -226,6 +237,7 @@ struct CodeRow: View {
                     .foregroundStyle(.yellow)
             }
         }
+        .accessibilityIdentifier("row.\(code.issuer).\(code.name)")
     }
 }
 
