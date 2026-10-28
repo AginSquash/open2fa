@@ -1,0 +1,96 @@
+import XCTest
+@testable import open2fa
+
+@MainActor
+final class AccountEditorModelTests: AppTestCase {
+    func testAddValidation() async throws {
+        let app = try await TestVault.unlockedApp(env: env)
+        let editor = try XCTUnwrap(app.editor)
+        XCTAssertThrowsError(try editor.add(name: "   ", issuer: "", secret: Sample.secretBase32)) { if case AccountEditorError.emptyName = $0 {} else { XCTFail() } }
+        XCTAssertThrowsError(try editor.add(name: "a", issuer: "", secret: "!!!")) { if case AccountEditorError.incorrectSecret = $0 {} else { XCTFail() } }
+        XCTAssertThrowsError(try editor.add(name: "a", issuer: "", secret: Sample.secretBase32, digits: 9)) { if case AccountEditorError.incorrectSecret = $0 {} else { XCTFail() } }
+        try editor.add(name: "one", issuer: "GitHub", secret: Sample.secretBase32, period: 0)
+        await editor.pendingReload?.value
+        let header = try XCTUnwrap(env.storage.vaultHeader())
+        let reader = AccountRepository(storage: env.storage)
+        reader.bind(VaultSession(dek: Data(repeating: 0x11, count: 32), legacyKey: nil, header: header)) {}
+        await reader.refresh()
+        XCTAssertEqual(reader.lastAccounts.first { $0.name == "one" }?.period, 1)
+        try editor.add(name: "two", issuer: "", secret: Sample.secretBase32)
+        await editor.pendingReload?.value
+        XCTAssertEqual(app.codes.accountData.first { $0.name == "two" }?.sortOrder, 1)
+        let repo = AccountRepository(storage: env.storage)
+        repo.suspendCrypto()
+        let bare = AccountEditorModel(repository: repo, codes: app.codes)
+        XCTAssertThrowsError(try bare.add(name: "x", issuer: "", secret: Sample.secretBase32)) { if case AccountEditorError.cannotEncrypt = $0 {} else { XCTFail() } }
+    }
+
+    func testEditDeleteFavoriteMoveAndHOTP() async throws {
+        let app = try await TestVault.unlockedApp(env: env, accounts: [Sample.totp(name: "keep"), Sample.hotp()])
+        let editor = try XCTUnwrap(app.editor)
+        await editor.pendingReload?.value
+        var account = try XCTUnwrap(app.codes.accountData.first { $0.name == "keep" })
+        account.name = "   "
+        XCTAssertThrowsError(try editor.edit(account)) { if case AccountEditorError.emptyName = $0 {} else { XCTFail() } }
+        account.name = "renamed"
+        account.modified_date = .distantPast
+        try editor.edit(account)
+        await editor.pendingReload?.value
+        let reader = AccountRepository(storage: env.storage)
+        let header = try XCTUnwrap(env.storage.vaultHeader())
+        reader.bind(VaultSession(dek: Data(repeating: 0x11, count: 32), legacyKey: nil, header: header)) {}
+        await reader.refresh()
+        let updated = try XCTUnwrap(reader.account(id: account.id))
+        XCTAssertEqual(updated.name, "renamed")
+        XCTAssertGreaterThan(updated.modified_date, .distantPast)
+
+        let hotp = try XCTUnwrap(app.codes.codes.first { $0.type == .HOTP })
+        let oldCode = hotp.currentCode
+        try editor.advanceHOTP(id: hotp.id)
+        await editor.pendingReload?.value
+        XCTAssertNotEqual(app.codes.codes.first { $0.id == hotp.id }?.currentCode, oldCode)
+        try editor.advanceHOTP(id: account.id)
+
+        try editor.setFavorite(id: account.id, true)
+        await editor.pendingReload?.value
+        XCTAssertEqual(app.codes.codes.first?.id, account.id)
+
+        if let favorite = app.codes.accountData.first(where: \.isFavorite) {
+            try editor.setFavorite(id: favorite.id, false)
+            await editor.pendingReload?.value
+        }
+        let ids = app.codes.codes.reversed().map(\.id)
+        try editor.move(idsInOrder: ids)
+        await editor.pendingReload?.value
+        XCTAssertEqual(app.codes.codes.map(\.id), ids)
+
+        editor.delete(id: account.id)
+        await editor.pendingReload?.value
+        XCTAssertNil(app.codes.codes.first { $0.id == account.id })
+    }
+
+    func testImportPreviewAndGAuth() async throws {
+        let existing = Sample.totp(name: "alice")
+        let app = try await TestVault.unlockedApp(env: env, accounts: [existing])
+        let editor = try XCTUnwrap(app.editor)
+        let duplicate = AccountData(name: existing.name, issuer: existing.issuer, secret: existing.secret)
+        let preview = editor.previewImport([duplicate, Sample.totp(name: "new")])
+        XCTAssertEqual(preview.skipped, 1)
+        try editor.commitImport(ImportPreview(added: [], skipped: 0))
+
+        XCTAssertEqual(editor.importFromGAuth(gauthString: "garbage").failed, 1)
+        let secret = Data([0x48, 0x65, 0x6c, 0x6c, 0x6f, 0x21, 0xde, 0xad, 0xbe, 0xef])
+        let md5 = MigrationPayloadFixture.url(accounts: [MigrationPayloadFixture.otp(secret: secret, name: "m", issuer: "i", algorithm: 4, digits: 1, type: 2)])
+        XCTAssertEqual(editor.importFromGAuth(gauthString: md5).failed, 1)
+        let unspecified = MigrationPayloadFixture.url(accounts: [MigrationPayloadFixture.otp(secret: secret, name: "u", issuer: "i", algorithm: 1, digits: 1, type: 0)])
+        XCTAssertEqual(editor.importFromGAuth(gauthString: unspecified).failed, 1)
+        let digits = MigrationPayloadFixture.url(accounts: [
+            MigrationPayloadFixture.otp(secret: secret, name: "six", issuer: "i", algorithm: 1, digits: 1, type: 2),
+            MigrationPayloadFixture.otp(secret: Data(repeating: 0x12, count: 10), name: "eight", issuer: "i", algorithm: 1, digits: 2, type: 2)
+        ])
+        _ = editor.importFromGAuth(gauthString: digits)
+        await editor.pendingReload?.value
+        XCTAssertEqual(app.codes.accountData.first { $0.name == "six" }?.digits, 6)
+        XCTAssertEqual(app.codes.accountData.first { $0.name == "eight" }?.digits, 8)
+    }
+}
