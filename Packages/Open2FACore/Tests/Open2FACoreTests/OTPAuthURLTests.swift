@@ -20,10 +20,94 @@ final class OTPAuthURLTests: XCTestCase {
         XCTAssertEqual(parsed, hotp)
     }
 
+    func testLabelWithoutIssuer() throws {
+        let url = try OTPAuthURL(string: "otpauth://totp/alice?secret=JBSWY3DPEHPK3PXP")
+        XCTAssertEqual(url.issuer, "")
+        XCTAssertEqual(url.name, "alice")
+    }
+
+    func testQueryIssuerOverridesLabel() throws {
+        let url = try OTPAuthURL(string: "otpauth://totp/GitHub:alice?secret=JBSWY3DPEHPK3PXP&issuer=Other")
+        XCTAssertEqual(url.issuer, "Other")
+        XCTAssertEqual(url.name, "alice")
+    }
+
+    func testEmptyAccountUsesIssuerAsName() throws {
+        let url = try OTPAuthURL(string: "otpauth://totp/GitHub:?secret=JBSWY3DPEHPK3PXP")
+        XCTAssertEqual(url.name, "GitHub")
+    }
+
+    func testSchemeAndTypeAreCaseInsensitive() throws {
+        let url = try OTPAuthURL(string: "OTPAUTH://TOTP/alice?secret=JBSWY3DPEHPK3PXP")
+        XCTAssertEqual(url.type, .TOTP)
+        XCTAssertEqual(url.name, "alice")
+    }
+
+    func testPercentDecoding() throws {
+        let url = try OTPAuthURL(string: "otpauth://totp/Example%20Co:alice%40example.com?secret=JBSWY3DPEHPK3PXP")
+        XCTAssertEqual(url.issuer, "Example Co")
+        XCTAssertEqual(url.name, "alice@example.com")
+    }
+
+    func testParameterBounds() throws {
+        XCTAssertNotNil(try? OTPAuthURL(string: "otpauth://totp/a?secret=AB&digits=6"))
+        XCTAssertNotNil(try? OTPAuthURL(string: "otpauth://totp/a?secret=AB&digits=7"))
+        XCTAssertNotNil(try? OTPAuthURL(string: "otpauth://totp/a?secret=AB&digits=8"))
+        assertInvalid("otpauth://totp/a?secret=AB&digits=5", "digits")
+        assertInvalid("otpauth://totp/a?secret=AB&digits=9", "digits")
+        assertInvalid("otpauth://totp/a?secret=AB&digits=abc", "digits")
+        XCTAssertNotNil(try? OTPAuthURL(string: "otpauth://totp/a?secret=AB&period=1"))
+        XCTAssertNotNil(try? OTPAuthURL(string: "otpauth://totp/a?secret=AB&period=300"))
+        assertInvalid("otpauth://totp/a?secret=AB&period=0", "period")
+        assertInvalid("otpauth://totp/a?secret=AB&period=301", "period")
+        XCTAssertEqual(try OTPAuthURL(string: "otpauth://totp/a?secret=AB&algorithm=sha256").algorithm, .sha256)
+        XCTAssertEqual(try OTPAuthURL(string: "otpauth://totp/a?secret=AB&algorithm=SHA512").algorithm, .sha512)
+    }
+
+    func testHOTPCounterRules() {
+        assertInvalid("otpauth://hotp/a?secret=AB&counter=abc", "counter")
+        let totp = try? OTPAuthURL(string: "otpauth://totp/a?secret=AB&counter=abc")
+        XCTAssertEqual(totp?.counter, 0)
+        XCTAssertEqual(totp?.type, .TOTP)
+    }
+
+    func testSteamIssuer() throws {
+        let url = try OTPAuthURL(string: "otpauth://totp/Steam:alice?secret=AB&issuer=Steam")
+        XCTAssertTrue(url.steam)
+    }
+
+    func testMissingAndUnknown() {
+        XCTAssertThrowsError(try OTPAuthURL(string: "otpauth://unknown/a?secret=AB")) { XCTAssertEqual($0 as? OTPAuthURL.ParseError, .notOTPAuth) }
+        XCTAssertThrowsError(try OTPAuthURL(string: "otpauth://totp/a?secret=")) { XCTAssertEqual($0 as? OTPAuthURL.ParseError, .missingSecret) }
+        XCTAssertThrowsError(try OTPAuthURL(string: "otpauth://totp/a?secret=%20%20")) { XCTAssertEqual($0 as? OTPAuthURL.ParseError, .missingSecret) }
+    }
+
+    func testURIOmitsDefaultsAndRoundTrips() throws {
+        let url = try OTPAuthURL(string: "otpauth://totp/Ex:alice?secret=JBSWY3DPEHPK3PXP&digits=8&period=45&algorithm=SHA256&issuer=Ex")
+        XCTAssertFalse(url.uri.contains("counter"))
+        let plain = OTPAuthURL(name: "alice", issuer: "", secret: "ABCD")
+        XCTAssertFalse(plain.uri.contains("digits="))
+        XCTAssertFalse(plain.uri.contains("period="))
+        XCTAssertFalse(plain.uri.contains("algorithm="))
+        XCTAssertEqual(try OTPAuthURL(string: url.uri), url)
+    }
+
+    func testErrorDescriptions() {
+        for error in [OTPAuthURL.ParseError.notOTPAuth, .missingSecret, .invalidParameter("digits")] {
+            XCTAssertNotNil(error.errorDescription)
+        }
+    }
+
     func testRejects() {
         XCTAssertThrowsError(try OTPAuthURL(string: "https://example.com")) { XCTAssertEqual($0 as? OTPAuthURL.ParseError, .notOTPAuth) }
         XCTAssertThrowsError(try OTPAuthURL(string: "otpauth://totp/x")) { XCTAssertEqual($0 as? OTPAuthURL.ParseError, .missingSecret) }
         XCTAssertThrowsError(try OTPAuthURL(string: "otpauth://totp/x?secret=AB&digits=9"))
         XCTAssertThrowsError(try OTPAuthURL(string: "otpauth://totp/x?secret=AB&algorithm=MD5"))
+    }
+
+    private func assertInvalid(_ string: String, _ name: String, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertThrowsError(try OTPAuthURL(string: string), file: file, line: line) {
+            XCTAssertEqual($0 as? OTPAuthURL.ParseError, .invalidParameter(name), file: file, line: line)
+        }
     }
 }
