@@ -85,6 +85,57 @@ final class SyncCoordinator {
     }
 }
 
+enum SyncMerge {
+    /// fetchedRecordZoneChanges: which rows to write locally.
+    static func incoming(remote: [AccountRecord], deletedIDs: [String],
+                         local: (String) -> AccountRecord?, now: Date) -> [AccountRecord] {
+        var incoming: [AccountRecord] = []
+        for remote in remote {
+            if let local = local(remote.id), local.modifiedAt > remote.modifiedAt { continue }
+            incoming.append(remote)
+        }
+        for id in deletedIDs {
+            if var row = local(id) {
+                row.isDeleted = true
+                row.accountData = Data()
+                row.iv = Data()
+                row.needsSync = false
+                row.modifiedAt = max(row.modifiedAt, now)
+                incoming.append(row)
+            }
+        }
+        return incoming
+    }
+
+    /// sentRecordZoneChanges, successful saves: system fields plus needsSync = false.
+    static func saved(_ saved: [(id: String, systemFields: Data)], local: (String) -> AccountRecord?) -> [AccountRecord] {
+        var updates: [AccountRecord] = []
+        for item in saved {
+            guard var row = local(item.id) else { continue }
+            row.systemFields = item.systemFields
+            row.needsSync = false
+            updates.append(row)
+        }
+        return updates
+    }
+
+    enum Conflict: Equatable {
+        case keepLocal(AccountRecord)
+        case takeRemote(AccountRecord)
+    }
+
+    /// serverRecordChanged.
+    static func resolve(local: AccountRecord?, remote: AccountRecord) -> Conflict {
+        guard var local else { return .takeRemote(remote) }
+        if local.modifiedAt > remote.modifiedAt {
+            local.systemFields = remote.systemFields
+            local.needsSync = true
+            return .keepLocal(local)
+        }
+        return .takeRemote(remote)
+    }
+}
+
 /// CloudKit calls the delegate off the main actor. Store access hops back.
 private final class AccountSyncEngine: NSObject, CKSyncEngineDelegate, @unchecked Sendable {
     private nonisolated(unsafe) let storage: VaultStore
@@ -176,37 +227,21 @@ private final class AccountSyncEngine: NSObject, CKSyncEngineDelegate, @unchecke
         let modifications = changes.modifications.map(\.record)
         let deletions = changes.deletions.map(\.recordID)
         await MainActor.run {
-            var incoming: [AccountRecord] = []
-            for record in modifications where record.recordType == AccountCloudRecord.recordType {
-                let remote = AccountCloudRecord.decode(record)
-                if let local = storage.account(id: remote.id), local.modifiedAt > remote.modifiedAt {
-                    continue
-                }
-                incoming.append(remote)
-            }
-            for id in deletions where id.zoneID == AccountCloudRecord.zoneID {
-                if var local = storage.account(id: id.recordName) {
-                    local.isDeleted = true
-                    local.accountData = Data()
-                    local.iv = Data()
-                    local.needsSync = false
-                    local.modifiedAt = max(local.modifiedAt, Date())
-                    incoming.append(local)
-                }
-            }
+            let remote = modifications
+                .filter { $0.recordType == AccountCloudRecord.recordType }
+                .map(AccountCloudRecord.decode)
+            let deletedIDs = deletions
+                .filter { $0.zoneID == AccountCloudRecord.zoneID }
+                .map(\.recordName)
+            let incoming = SyncMerge.incoming(remote: remote, deletedIDs: deletedIDs, local: { storage.account(id: $0) }, now: Date())
             try? storage.upsert(incoming)
         }
     }
 
     private func apply(_ sent: CKSyncEngine.Event.SentRecordZoneChanges) async {
         await MainActor.run {
-            var updates: [AccountRecord] = []
-            for record in sent.savedRecords {
-                guard var local = storage.account(id: record.recordID.recordName) else { continue }
-                local.systemFields = AccountCloudRecord.encodeSystemFields(record)
-                local.needsSync = false
-                updates.append(local)
-            }
+            let saved = sent.savedRecords.map { (id: $0.recordID.recordName, systemFields: AccountCloudRecord.encodeSystemFields($0)) }
+            var updates = SyncMerge.saved(saved, local: { storage.account(id: $0) })
             for failure in sent.failedRecordSaves {
                 resolve(failure, into: &updates)
             }
@@ -221,17 +256,13 @@ private final class AccountSyncEngine: NSObject, CKSyncEngineDelegate, @unchecke
         let error = failure.error
         guard error.code == .serverRecordChanged, let server = error.serverRecord else { return }
         let remote = AccountCloudRecord.decode(server)
-        guard var local = MainActor.assumeIsolated({ storage.account(id: remote.id) }) else {
-            updates.append(remote)
-            return
-        }
-        if local.modifiedAt > remote.modifiedAt {
-            local.systemFields = remote.systemFields
-            local.needsSync = true
-            updates.append(local)
+        let local = MainActor.assumeIsolated { storage.account(id: remote.id) }
+        switch SyncMerge.resolve(local: local, remote: remote) {
+        case .keepLocal(let kept):
+            updates.append(kept)
             engine?.state.add(pendingRecordZoneChanges: [.saveRecord(failure.record.recordID)])
-        } else {
-            updates.append(remote)
+        case .takeRemote(let taken):
+            updates.append(taken)
         }
     }
 
