@@ -22,7 +22,13 @@ jobs:
           restore-keys: spm-
 
       - name: Test Open2FACore
-        run: swift test --package-path Packages/Open2FACore
+        run: |
+          set -euo pipefail
+          swift test --package-path Packages/Open2FACore --enable-code-coverage
+          BIN="$(swift build --package-path Packages/Open2FACore --show-bin-path)"
+          xcrun llvm-cov report "$BIN/Open2FACorePackageTests.xctest/Contents/MacOS/Open2FACorePackageTests" \
+            -instr-profile "$BIN/codecov/default.profdata" \
+            -ignore-filename-regex='(Tests|\.build)/'
 
       - name: Build and test
         run: |
@@ -34,7 +40,17 @@ jobs:
           echo "Simulator: $DEVICE"
           xcodebuild -project open2fa.xcodeproj -scheme open2fa \
             -destination "platform=iOS Simulator,name=$DEVICE" \
+            -enableCodeCoverage YES \
+            -resultBundlePath TestResults.xcresult \
             OTHER_CFLAGS=-Wno-invalid-specialization \
             OTHER_CPLUSPLUSFLAGS=-Wno-invalid-specialization \
             CODE_SIGNING_ALLOWED=NO \
             build test
+          xcrun xccov view --report --only-targets TestResults.xcresult
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: TestResults.xcresult
+          path: TestResults.xcresult
