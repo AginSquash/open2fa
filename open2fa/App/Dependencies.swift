@@ -7,35 +7,45 @@ final class Dependencies {
     let keychain: KeychainService
     let sync: SyncCoordinator
     let clock: any AppClock
+    let cloud: any CloudGateway
 
-    init(vault: VaultService, storage: VaultStore, keychain: KeychainService, sync: SyncCoordinator, clock: any AppClock) {
+    init(vault: VaultService, storage: VaultStore, keychain: KeychainService, sync: SyncCoordinator, clock: any AppClock, cloud: any CloudGateway) {
         self.vault = vault
         self.storage = storage
         self.keychain = keychain
         self.sync = sync
         self.clock = clock
+        self.cloud = cloud
     }
 
-    static func make(inMemory: Bool, clock: any AppClock = SystemClock(), syncingEnabled: Bool = true, defaults: UserDefaults = .standard) -> Dependencies {
+    static func make(inMemory: Bool, clock: any AppClock = SystemClock(), syncingEnabled: Bool = true, defaults: UserDefaults = .standard, cloud: any CloudGateway = LiveCloudGateway()) -> Dependencies {
         UserDefaultsService.defaults = defaults
         let keychain = KeychainService(inMemory: inMemory)
         let storage = VaultStore(inMemory: inMemory)
-        let vault = VaultService(keychain: keychain, storage: storage, cloudEnabled: {
+        let vault = VaultService(keychain: keychain, storage: storage, cloud: cloud, cloudEnabled: {
             inMemory ? false : UserDefaultsService.get(key: .cloudSync)
         })
-        let sync = SyncCoordinator(storage: storage, syncingEnabled: syncingEnabled && !inMemory)
-        return Dependencies(vault: vault, storage: storage, keychain: keychain, sync: sync, clock: clock)
+        let sync = SyncCoordinator(storage: storage, cloud: cloud, syncingEnabled: syncingEnabled && !inMemory)
+        return Dependencies(vault: vault, storage: storage, keychain: keychain, sync: sync, clock: clock, cloud: cloud)
     }
 
     /// The process-wide graph. The only place a long-lived instance is created.
     static let live = Dependencies.make(inMemory: false)
 
     static func preview() -> Dependencies {
+        #if DEBUG
+        make(inMemory: true, syncingEnabled: false, cloud: InMemoryCloudGateway())
+        #else
         make(inMemory: true, syncingEnabled: false)
+        #endif
     }
 
     static func test(clock: any AppClock = SystemClock()) -> Dependencies {
+        #if DEBUG
+        make(inMemory: true, clock: clock, syncingEnabled: false, cloud: InMemoryCloudGateway())
+        #else
         make(inMemory: true, clock: clock, syncingEnabled: false)
+        #endif
     }
 
     func bootstrap() {

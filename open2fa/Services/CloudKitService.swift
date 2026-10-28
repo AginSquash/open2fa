@@ -28,8 +28,8 @@ class CloudKitService {
     }
     
     static func deleteAllAccounts() async throws {
-        let zone = CKRecordZone(zoneName: CloudKitService.accountObjectZoneName)
-        let records = try await CloudKitService.fecth(recordType: objectRecordName, zoneID: zone.zoneID)
+        let zone = CKRecordZone(zoneName: accountObjectZoneName)
+        let records = try await fecth(recordType: objectRecordName, zoneID: zone.zoneID)
         let ids = records.map { $0.recordID }
         _ = try await CKContainer.default().privateCloudDatabase.modifyRecords(saving: [], deleting: ids)
     }
@@ -110,3 +110,114 @@ class CloudKitService {
         _ = try await CKContainer.default().privateCloudDatabase.modifyRecords(saving: [], deleting: ids)
     }
 }
+
+protocol CloudGateway: AnyObject, Sendable {
+    func checkAccountStatus() async throws -> CKAccountStatus
+    func fetchVaultHeader() async throws -> VaultHeader?
+    func claimVaultHeader(_ header: VaultHeader) async throws -> VaultHeader
+    func pushVaultHeader(_ header: VaultHeader) async throws
+    func fetchPublicEncryptData() async throws -> [PublicEncryptData]
+    func deleteAllAccounts() async throws
+    func deleteAllVaultMetadata() async throws
+}
+
+final class LiveCloudGateway: CloudGateway, @unchecked Sendable {
+    func checkAccountStatus() async throws -> CKAccountStatus {
+        try await CloudKitService.checkAccountStatus()
+    }
+
+    func fetchVaultHeader() async throws -> VaultHeader? {
+        try await CloudKitService.fetchVaultHeader()
+    }
+
+    func claimVaultHeader(_ header: VaultHeader) async throws -> VaultHeader {
+        try await CloudKitService.claimVaultHeader(header)
+    }
+
+    func pushVaultHeader(_ header: VaultHeader) async throws {
+        try await CloudKitService.pushVaultHeader(header)
+    }
+
+    func fetchPublicEncryptData() async throws -> [PublicEncryptData] {
+        try await CloudKitService.fetchPublicEncryptData()
+    }
+
+    func deleteAllAccounts() async throws {
+        try await CloudKitService.deleteAllAccounts()
+    }
+
+    func deleteAllVaultMetadata() async throws {
+        try await CloudKitService.deleteAllVaultMetadata()
+    }
+}
+
+#if DEBUG
+final class InMemoryCloudGateway: CloudGateway, @unchecked Sendable {
+    private let lock = NSLock()
+    var header: VaultHeader?
+    var publicData: [PublicEncryptData] = []
+    var accountStatus: CKAccountStatus = .available
+    /// When set, every method throws it before touching state.
+    var error: Error?
+    private(set) var claimCount = 0
+    private(set) var pushCount = 0
+    private(set) var deleteAccountsCount = 0
+    private(set) var deleteMetadataCount = 0
+
+    func checkAccountStatus() async throws -> CKAccountStatus {
+        try throwIfNeeded()
+        return lock.withLock { accountStatus }
+    }
+
+    func fetchVaultHeader() async throws -> VaultHeader? {
+        try throwIfNeeded()
+        return lock.withLock { header }
+    }
+
+    func claimVaultHeader(_ header: VaultHeader) async throws -> VaultHeader {
+        try throwIfNeeded()
+        return try lock.withLock {
+            claimCount += 1
+            if let existing = self.header { return existing }
+            self.header = header
+            return header
+        }
+    }
+
+    func pushVaultHeader(_ header: VaultHeader) async throws {
+        try throwIfNeeded()
+        try lock.withLock {
+            pushCount += 1
+            if let current = self.header, current.revision >= header.revision {
+                throw VaultUnlockError.headerConflict
+            }
+            self.header = header
+        }
+    }
+
+    func fetchPublicEncryptData() async throws -> [PublicEncryptData] {
+        try throwIfNeeded()
+        return lock.withLock { publicData }
+    }
+
+    func deleteAllAccounts() async throws {
+        try throwIfNeeded()
+        lock.withLock { deleteAccountsCount += 1 }
+    }
+
+    func deleteAllVaultMetadata() async throws {
+        try throwIfNeeded()
+        lock.withLock {
+            deleteMetadataCount += 1
+            header = nil
+            publicData = []
+        }
+    }
+
+    private func throwIfNeeded() throws {
+        try lock.withLock {
+            if let error { throw error }
+        }
+    }
+}
+#endif

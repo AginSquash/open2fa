@@ -28,11 +28,13 @@ final class VaultService {
 
     let keychain: KeychainService
     let storage: VaultStore
+    private let cloud: any CloudGateway
     private let cloudEnabled: () -> Bool
 
-    init(keychain: KeychainService, storage: VaultStore, cloudEnabled: @escaping () -> Bool) {
+    init(keychain: KeychainService, storage: VaultStore, cloud: any CloudGateway, cloudEnabled: @escaping () -> Bool) {
         self.keychain = keychain
         self.storage = storage
+        self.cloud = cloud
         self.cloudEnabled = cloudEnabled
     }
 
@@ -106,7 +108,7 @@ final class VaultService {
         dek = header.unwrapDEK(kek: kek)
 
         if dek == nil, cloudEnabled(),
-           let remote = try? await CloudKitService.fetchVaultHeader(), remote != header, remote.revision > header.revision {
+           let remote = try? await cloud.fetchVaultHeader(), remote != header, remote.revision > header.revision {
             let remoteKEK = try await CryptoService.deriveKey(password: password, salt: remote.salt, iterations: remote.iterations)
             if let remoteDEK = remote.unwrapDEK(kek: remoteKEK), header.dekMatches(remoteDEK) {
                 try storage.saveVaultHeader(remote)
@@ -149,7 +151,7 @@ final class VaultService {
         if cloudEnabled() {
             let winner: VaultHeader
             do {
-                winner = try await CloudKitService.claimVaultHeader(header)
+                winner = try await cloud.claimVaultHeader(header)
             } catch {
                 throw VaultUnlockError.cloudUnavailable
             }
@@ -207,7 +209,7 @@ final class VaultService {
 
         if cloudEnabled() {
             do {
-                try await CloudKitService.pushVaultHeader(header)
+                try await cloud.pushVaultHeader(header)
             } catch let error as VaultUnlockError {
                 throw error
             } catch {
@@ -222,7 +224,7 @@ final class VaultService {
 
     func refreshHeaderFromCloud(session: VaultSession) async -> VaultHeader? {
         guard cloudEnabled(),
-              let remote = try? await CloudKitService.fetchVaultHeader(),
+              let remote = try? await cloud.fetchVaultHeader(),
               remote.revision > session.header.revision,
               remote.dekMatches(session.dek) else { return nil }
         guard (try? storage.saveVaultHeader(remote)) != nil else { return nil }

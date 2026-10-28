@@ -25,15 +25,17 @@ final class SettingsModel {
     private let vault: VaultService
     private let keychain: KeychainService
     private let sync: SyncCoordinator
+    private let cloud: any CloudGateway
     private let repository: AccountRepository
     private let onSession: (VaultSession) -> Void
 
     init(session: VaultSession, vault: VaultService, keychain: KeychainService, sync: SyncCoordinator,
-         repository: AccountRepository, onSession: @escaping (VaultSession) -> Void) {
+         cloud: any CloudGateway, repository: AccountRepository, onSession: @escaping (VaultSession) -> Void) {
         self.session = session
         self.vault = vault
         self.keychain = keychain
         self.sync = sync
+        self.cloud = cloud
         self.repository = repository
         self.onSession = onSession
         isEnableLocalKeychain = UserDefaultsService.get(key: .storageLocalKeychainEnable)
@@ -109,7 +111,7 @@ final class SettingsModel {
                         onSession(session)
                     }
                 } else if session.header.revision > remote.revision {
-                    try await CloudKitService.pushVaultHeader(session.header)
+                    try await cloud.pushVaultHeader(session.header)
                 }
                 sync.start(pull: true)
                 isCloudAlreadyUsed = true
@@ -197,7 +199,7 @@ final class SettingsModel {
 
     private func prepareCloudChoice() async {
         do {
-            let header = try await CloudKitService.fetchVaultHeader()
+            let header = try await cloud.fetchVaultHeader()
             pendingRemoteHeader = header
             cloudMergeAllowed = header.map { headerMatches($0) } ?? false
             showCloudChoiceAlert = true
@@ -212,7 +214,7 @@ final class SettingsModel {
         sync.start(pull: false)
         Task {
             do {
-                _ = try await CloudKitService.claimVaultHeader(session.header)
+                _ = try await cloud.claimVaultHeader(session.header)
                 isCloudAlreadyUsed = true
             } catch {
                 cloudErrorMessage = (error as? LocalizedError)?.errorDescription
@@ -226,8 +228,8 @@ final class SettingsModel {
     }
 
     private func loadCloudPresence() async {
-        let header = try? await CloudKitService.fetchVaultHeader()
-        let legacy = try? await CloudKitService.fetchPublicEncryptData()
+        let header = try? await cloud.fetchVaultHeader()
+        let legacy = try? await cloud.fetchPublicEncryptData()
         isCloudAlreadyUsed = header != nil || legacy?.isEmpty == false
     }
 

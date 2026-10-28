@@ -85,7 +85,7 @@ final class AppModel {
         let editor = AccountEditorModel(repository: repository, codes: codes)
         self.editor = editor
         settings = SettingsModel(session: session, vault: dependencies.vault, keychain: dependencies.keychain,
-                                 sync: dependencies.sync, repository: repository) { [weak self] updated in
+                                 sync: dependencies.sync, cloud: dependencies.cloud, repository: repository) { [weak self] updated in
             self?.session = updated
             self?.repository?.resume(updated)
         }

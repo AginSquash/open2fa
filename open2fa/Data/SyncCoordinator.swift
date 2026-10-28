@@ -10,11 +10,13 @@ final class SyncCoordinator {
     private(set) var accountStatus: CKAccountStatus?
 
     private let storage: VaultStore
+    private let cloud: any CloudGateway
     private var engine: AccountSyncEngine?
     private let syncingEnabled: Bool
 
-    init(storage: VaultStore, syncingEnabled: Bool = true) {
+    init(storage: VaultStore, cloud: any CloudGateway = LiveCloudGateway(), syncingEnabled: Bool = true) {
         self.storage = storage
+        self.cloud = cloud
         self.syncingEnabled = syncingEnabled
     }
 
@@ -54,8 +56,8 @@ final class SyncCoordinator {
 
     func deleteRemoteData() async throws {
         stop()
-        try await CloudKitService.deleteAllAccounts()
-        try await CloudKitService.deleteAllVaultMetadata()
+        try await cloud.deleteAllAccounts()
+        try await cloud.deleteAllVaultMetadata()
     }
 
     func handleRemoteNotification(_ userInfo: [AnyHashable: Any]) -> Bool {
@@ -69,7 +71,7 @@ final class SyncCoordinator {
     }
 
     func refreshAccountStatus() async {
-        accountStatus = try? await CloudKitService.checkAccountStatus()
+        accountStatus = try? await cloud.checkAccountStatus()
     }
 
     fileprivate func noteSyncSuccess() {

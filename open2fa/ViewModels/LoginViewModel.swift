@@ -91,7 +91,7 @@ class LoginViewModel: ObservableObject {
                 self.enteredPasswordSecond = ""
                 if firstRun && enableCloud {
                     if case .v2(let header) = app.dependencies.vault.state() {
-                        _ = try? await CloudKitService.claimVaultHeader(header)
+                        _ = try? await app.dependencies.cloud.claimVaultHeader(header)
                     }
                     app.dependencies.sync.start(pull: false)
                 }
@@ -109,8 +109,8 @@ class LoginViewModel: ObservableObject {
     
     func deleteCloudData() {
         Task {
-            try? await CloudKitService.deleteAllAccounts()
-            try? await CloudKitService.deleteAllVaultMetadata()
+            try? await app.dependencies.cloud.deleteAllAccounts()
+            try? await app.dependencies.cloud.deleteAllVaultMetadata()
         }
     }
     
@@ -163,8 +163,8 @@ class LoginViewModel: ObservableObject {
     }
     
     private func getSavedFromCloud() async {
-        let header = try? await CloudKitService.fetchVaultHeader()
-        let legacy = try? await CloudKitService.fetchPublicEncryptData()
+        let header = try? await app.dependencies.cloud.fetchVaultHeader()
+        let legacy = try? await app.dependencies.cloud.fetchPublicEncryptData()
         guard header != nil || legacy?.isEmpty == false else { return }
         await MainActor.run {
             cloudHeader = header
@@ -174,7 +174,7 @@ class LoginViewModel: ObservableObject {
     }
 
     private func loadCloudSyncAvailable() async {
-        let result = try? await CloudKitService.checkAccountStatus()
+        let result = try? await app.dependencies.cloud.checkAccountStatus()
         guard let result = result else { return }
         await MainActor.run {
             cloudSyncAvailable = (result == .available)
