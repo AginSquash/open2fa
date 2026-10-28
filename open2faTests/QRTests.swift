@@ -13,4 +13,9 @@ final class QRTests: XCTestCase {
         let blank = renderer.image { $0.fill(CGRect(x: 0, y: 0, width: 100, height: 100)) }
         XCTAssertTrue(QRImageDecoder.decode(blank).isEmpty)
     }
+
+    func testGarbageBytesAndEmptyPayload() {
+        XCTAssertEqual(QRImageDecoder.decode(data: Data([0, 1, 2, 3])), [])
+        _ = QRImageEncoder.image(for: "")
+    }
 }

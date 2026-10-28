@@ -3,43 +3,104 @@ import XCTest
 
 @MainActor
 final class LockControllerTests: XCTestCase {
-    func testPhoneResignWipesAndTimeoutLocks() async {
+    func testPhoneReturnsBeforeTimeout() async {
         let clock = ManualClock(Date(timeIntervalSince1970: 1_000))
         let probe = Probe()
         let lock = make(clock: clock, platform: .iPhone, probe: probe)
         lock.scenePhaseChanged(.inactive)
-        XCTAssertEqual(probe.wipes, 1)
+        clock.advance(10)
+        lock.scenePhaseChanged(.active)
+        await waitUntil { probe.restores == 1 }
         XCTAssertEqual(probe.locks, 0)
+        XCTAssertEqual(probe.wipes, 1)
+    }
+
+    func testPhoneTimeoutWithBiometrics() async {
+        let clock = ManualClock(Date(timeIntervalSince1970: 1_000))
+        let probe = Probe()
+        var answer = true
+        let lock = LockController(clock: clock, timeout: { 60 }, platform: .iPhone, biometricsEnabled: { true },
+                                  reauthenticate: { probe.reauth += 1; return answer },
+                                  onWipe: { probe.wipes += 1 }, onRestore: { probe.restores += 1 }, onLock: { probe.locks += 1 })
+        lock.scenePhaseChanged(.inactive)
         clock.advance(61)
         lock.scenePhaseChanged(.active)
-        await Task.yield()
-        try? await Task.sleep(nanoseconds: 50_000_000)
-        XCTAssertEqual(probe.locks, 1)
-    }
-
-    func testMacFocusDoesNotWipe() {
-        let clock = ManualClock()
-        let probe = Probe()
-        let lock = make(clock: clock, platform: .mac, probe: probe)
-        lock.scenePhaseChanged(.inactive)
-        XCTAssertEqual(probe.wipes, 0)
-        lock.tick()
+        await waitUntil { probe.restores == 1 }
         XCTAssertEqual(probe.locks, 0)
+        XCTAssertEqual(probe.reauth, 1)
+
+        answer = false
+        lock.scenePhaseChanged(.inactive)
         clock.advance(61)
-        lock.tick()
-        XCTAssertEqual(probe.locks, 1)
+        lock.scenePhaseChanged(.active)
+        await waitUntil { probe.locks == 1 }
+        XCTAssertEqual(probe.reauth, 2)
     }
 
-    func testMacBackgroundWipes() {
+    func testPhoneTimeoutWithoutBiometricsDoesNotAsk() async {
+        let clock = ManualClock(Date(timeIntervalSince1970: 1_000))
         let probe = Probe()
-        let lock = make(clock: ManualClock(), platform: .mac, probe: probe)
+        let lock = make(clock: clock, platform: .iPhone, probe: probe)
+        lock.scenePhaseChanged(.inactive)
+        clock.advance(61)
+        lock.scenePhaseChanged(.active)
+        await waitUntil { probe.locks == 1 }
+        XCTAssertEqual(probe.reauth, 0)
+        XCTAssertEqual(probe.restores, 0)
+    }
+
+    func testPhoneBackgroundWipes() {
+        let probe = Probe()
+        let lock = make(clock: ManualClock(), platform: .iPhone, probe: probe)
         lock.scenePhaseChanged(.background)
         XCTAssertEqual(probe.wipes, 1)
     }
 
+    func testMacFocusDoesNotLock() async {
+        let clock = ManualClock(Date(timeIntervalSince1970: 1_000))
+        let probe = Probe()
+        let lock = make(clock: clock, platform: .mac, probe: probe)
+        clock.advance(3600)
+        lock.tick()
+        XCTAssertEqual(probe.locks, 0)
+        XCTAssertEqual(probe.wipes, 0)
+        lock.scenePhaseChanged(.inactive)
+        clock.advance(10)
+        lock.scenePhaseChanged(.active)
+        await waitUntil { probe.restores == 1 }
+        XCTAssertEqual(probe.wipes, 0)
+        XCTAssertEqual(probe.locks, 0)
+    }
+
+    func testZeroTimeoutLocks() async {
+        let clock = ManualClock(Date(timeIntervalSince1970: 1_000))
+        let probe = Probe()
+        let lock = LockController(clock: clock, timeout: { 0 }, platform: .iPhone, biometricsEnabled: { false },
+                                  reauthenticate: { false }, onWipe: { probe.wipes += 1 },
+                                  onRestore: { probe.restores += 1 }, onLock: { probe.locks += 1 })
+        lock.scenePhaseChanged(.inactive)
+        clock.advance(1)
+        lock.scenePhaseChanged(.active)
+        await waitUntil { probe.locks == 1 }
+    }
+
+    func testRepeatedInactiveRestartsTheTimeout() async {
+        let clock = ManualClock(Date(timeIntervalSince1970: 1_000))
+        let probe = Probe()
+        let lock = make(clock: clock, platform: .iPhone, probe: probe)
+        lock.scenePhaseChanged(.inactive)
+        clock.advance(50)
+        lock.scenePhaseChanged(.inactive)
+        clock.advance(20)
+        lock.scenePhaseChanged(.active)
+        await waitUntil { probe.restores == 1 }
+        XCTAssertEqual(probe.locks, 0)
+    }
+
     private func make(clock: ManualClock, platform: LockPlatform, probe: Probe) -> LockController {
         LockController(clock: clock, timeout: { 60 }, platform: platform, biometricsEnabled: { false },
-                       reauthenticate: { false }, onWipe: { probe.wipes += 1 }, onRestore: { probe.restores += 1 },
+                       reauthenticate: { probe.reauth += 1; return false },
+                       onWipe: { probe.wipes += 1 }, onRestore: { probe.restores += 1 },
                        onLock: { probe.locks += 1 })
     }
 }
@@ -48,4 +109,5 @@ private final class Probe {
     var wipes = 0
     var locks = 0
     var restores = 0
+    var reauth = 0
 }

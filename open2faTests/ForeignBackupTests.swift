@@ -26,4 +26,80 @@ final class ForeignBackupTests: XCTestCase {
         XCTAssertEqual(accounts.first?.digits, 8)
         XCTAssertEqual(accounts.first?.algorithm, .sha256)
     }
+
+    func testTwoFASAndRaivo() throws {
+        let two = """
+        {"services":[{"name":"skip"},{"secret":"JBSWY3DPEHPK3PXP","otp":{"account":"me","issuer":"GitHub","digits":8,"period":45,"algorithm":"SHA256","tokenType":"HOTP","counter":3}}]}
+        """
+        let accounts = try ForeignBackup.accounts(from: Data(two.utf8))
+        XCTAssertEqual(accounts.count, 1)
+        XCTAssertEqual(accounts[0].type, .HOTP)
+        XCTAssertEqual(accounts[0].counter, 3)
+        XCTAssertEqual(accounts[0].digits, 8)
+        XCTAssertEqual(accounts[0].algorithm, .sha256)
+
+        let raivo = """
+        [{"kind":"hotp","account":"me","issuer":"Bank","secret":"JBSWY3DPEHPK3PXP","digits":"8","timer":"45","counter":"2"}]
+        """
+        let hotp = try ForeignBackup.accounts(from: Data(raivo.utf8))
+        XCTAssertEqual(hotp[0].type, .HOTP)
+        XCTAssertEqual(hotp[0].digits, 8)
+        XCTAssertEqual(hotp[0].period, 45)
+        XCTAssertEqual(hotp[0].counter, 2)
+    }
+
+    func testBitwardenAndGeneric() throws {
+        let json = """
+        {"items":[{"name":"bare","login":{"totp":"JBSWY3DPEHPK3PXP"}},{"name":"link","login":{"totp":"otpauth://totp/GitHub:me?secret=JBSWY3DPEHPK3PXP&issuer=GitHub"}},{"name":"skip","login":{}}]}
+        """
+        let accounts = try ForeignBackup.accounts(from: Data(json.utf8))
+        XCTAssertEqual(accounts.count, 2)
+        XCTAssertEqual(accounts[0].name, "bare")
+        XCTAssertEqual(accounts[1].issuer, "GitHub")
+        XCTAssertThrowsError(try ForeignBackup.accounts(from: Data(#"{"items":[{"login":{}}]}"#.utf8))) {
+            XCTAssertEqual($0 as? TransferError, .nothingToImport)
+        }
+
+        let codes = #"{"codes":[{"otpauth":"otpauth://totp/A:me?secret=JBSWY3DPEHPK3PXP"},{"otpauth":"nope"}]}"#
+        XCTAssertEqual(try ForeignBackup.accounts(from: Data(codes.utf8)).count, 1)
+        let uris = #"[{"uri":"otpauth://totp/B:me?secret=JBSWY3DPEHPK3PXP"}]"#
+        XCTAssertEqual(try ForeignBackup.accounts(from: Data(uris.utf8)).first?.name, "me")
+    }
+
+    func testAegisEncryptedAndHOTP() {
+        let locked = #"{"header":{"slots":[{}]},"db":{"entries":[]}}"#
+        XCTAssertThrowsError(try ForeignBackup.accounts(from: Data(locked.utf8))) { XCTAssertEqual($0 as? TransferError, .wrongFormat) }
+        let hotp = #"{"db":{"entries":[{"type":"hotp","name":"me","issuer":"Bank","info":{"secret":"JBSWY3DPEHPK3PXP","counter":4}}]}}"#
+        let accounts = try? ForeignBackup.accounts(from: Data(hotp.utf8))
+        XCTAssertEqual(accounts?.first?.type, .HOTP)
+        XCTAssertEqual(accounts?.first?.counter, 4)
+    }
+
+    func testAndOTPCounterAndNames() throws {
+        let json = #"[{"secret":"JBSWY3DPEHPK3PXP","issuer":"Steam","label":"","type":"HOTP","algorithm":"SHA256","counter":6}]"#
+        let account = try XCTUnwrap(try ForeignBackup.accounts(from: Data(json.utf8)).first)
+        XCTAssertEqual(account.type, .HOTP)
+        XCTAssertEqual(account.counter, 6)
+        XCTAssertTrue(account.steam)
+        XCTAssertEqual(account.name, "Steam")
+        XCTAssertEqual(account.algorithm, .sha256)
+    }
+
+    func testRejectsBadSecretsAndUnknownShapes() {
+        XCTAssertThrowsError(try ForeignBackup.accounts(from: Data(#"[{"secret":"!!!","issuer":"A","label":"n"}]"#.utf8))) {
+            XCTAssertEqual($0 as? TransferError, .wrongFormat)
+        }
+        XCTAssertThrowsError(try ForeignBackup.accounts(from: Data(#"{"nope":1}"#.utf8))) { XCTAssertEqual($0 as? TransferError, .wrongFormat) }
+        XCTAssertThrowsError(try ForeignBackup.accounts(from: Data(#"[{"random":1}]"#.utf8))) { XCTAssertEqual($0 as? TransferError, .wrongFormat) }
+        XCTAssertThrowsError(try ForeignBackup.accounts(from: Data("just text".utf8))) { XCTAssertEqual($0 as? TransferError, .wrongFormat) }
+    }
+
+    func testOTPAuthListSkipsJunk() throws {
+        let text = "\r\n\nnot a code\r\notpauth://totp/GitHub:me?secret=JBSWY3DPEHPK3PXP&issuer=GitHub\n"
+        let accounts = try ForeignBackup.accounts(from: Data(text.utf8))
+        XCTAssertEqual(accounts.count, 1)
+        XCTAssertThrowsError(try ForeignBackup.accounts(from: Data("otpauth://totp/x?secret=AB&digits=9".utf8))) {
+            XCTAssertTrue($0 is OTPAuthURL.ParseError)
+        }
+    }
 }
