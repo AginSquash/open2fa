@@ -14,6 +14,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         // The store migrates Realm on first open. Sync starts only when iCloud is on.
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return true }
 #if DEBUG
+        guard !ProcessInfo.processInfo.arguments.contains("-uiTesting") else { return true }
+#endif
+#if DEBUG
         guard ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] != "1" else { return true }
 #endif
         Dependencies.live.bootstrap()

@@ -39,6 +39,23 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
                 window.rootViewController = UIViewController()
             } else {
+#if DEBUG
+                if UITestLaunch.isActive {
+                    let launch = UITestLaunch.current()
+                    UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier ?? "com.vladvrublevsky.open2fa")
+                    launch.applyStandardDefaults()
+                    UIView.setAnimationsEnabled(false)
+                    window.rootViewController = UIViewController()
+                    self.window = window
+                    window.makeKeyAndVisible()
+                    let (dependencies, cloud, _) = UITestLaunch.dependencies(for: launch)
+                    Task { @MainActor in
+                        await UITestLaunch.seed(dependencies, cloud: cloud, launch: launch)
+                        window.rootViewController = UIHostingController(rootView: RootView(app: AppModel(dependencies: dependencies)))
+                    }
+                    return
+                }
+#endif
                 window.rootViewController = UIHostingController(rootView: RootView(app: AppModel(dependencies: .live)))
             }
             self.window = window

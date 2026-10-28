@@ -219,6 +219,9 @@ struct AddCodeView: View {
     }
 
     func startup() {
+#if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-uiTesting") { return }
+#endif
         #if os(iOS) && !targetEnvironment(macCatalyst)
         let status = AVCaptureDevice.authorizationStatus(for: .video)
         if status == .denied || status == .restricted {
