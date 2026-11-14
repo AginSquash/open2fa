@@ -42,8 +42,6 @@ jobs:
             -destination "platform=iOS Simulator,name=$DEVICE" \
             -enableCodeCoverage YES \
             -resultBundlePath TestResults.xcresult \
-            OTHER_CFLAGS=-Wno-invalid-specialization \
-            OTHER_CPLUSPLUSFLAGS=-Wno-invalid-specialization \
             CODE_SIGNING_ALLOWED=NO \
             build test
           xcrun xccov view --report --only-targets TestResults.xcresult

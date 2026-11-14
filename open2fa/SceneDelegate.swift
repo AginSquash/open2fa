@@ -85,6 +85,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func sceneDidBecomeActive(_ scene: UIScene) {
         isSceneActive = true
+        NotificationCenter.default.post(name: .scenePhaseDidChange, object: ScenePhase.active)
         if window?.windowScene?.screen.isCaptured == true { return }
         hidePrivacyShield()
     }
@@ -99,6 +100,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     func sceneWillResignActive(_ scene: UIScene) {
+        NotificationCenter.default.post(name: .scenePhaseDidChange, object: ScenePhase.inactive)
         #if !targetEnvironment(macCatalyst)
         // On the Mac, focus moving to another app must not blank the window (the user is copying a code).
         // The shield goes up when the window is hidden or minimised instead.
@@ -113,6 +115,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func sceneDidEnterBackground(_ scene: UIScene) {
         isSceneActive = false
+        NotificationCenter.default.post(name: .scenePhaseDidChange, object: ScenePhase.background)
         showPrivacyShield()
     }
 

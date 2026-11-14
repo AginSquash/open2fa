@@ -11,17 +11,19 @@ final class ScenariosUITests: XCTestCase {
         let submit = app.buttons[A11y.loginSubmit]
         XCTAssertTrue(submit.waitForExistence(timeout: 10))
         XCTAssertFalse(submit.isEnabled)
-        typeSecure("short", into: app.secureTextFields[A11y.loginPassword])
-        XCTAssertTrue(app.staticTexts[A11y.loginPolicy].waitForExistence(timeout: 2))
-        typeSecure("correct horse battery", into: app.secureTextFields[A11y.loginConfirm])
-        XCTAssertFalse(submit.isEnabled)
+        let password = app.secureTextFields[A11y.loginPassword]
         let confirm = app.secureTextFields[A11y.loginConfirm]
-        confirm.tap()
-        confirm.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 24))
+        typeSecure("short", into: password)
+        XCTAssertTrue(app.staticTexts[A11y.loginPolicy].waitForExistence(timeout: 2))
+        deleteText(in: password, count: 5)
+        typeSecure("correct horse battery", into: password)
+        typeSecure("correct horse stall", into: confirm)
+        XCTAssertFalse(submit.isEnabled)
+        deleteText(in: confirm, count: "correct horse stall".count)
         typeSecure("correct horse battery", into: confirm)
         XCTAssertTrue(submit.isEnabled)
         submit.tap()
-        XCTAssertTrue(app.staticTexts[A11y.listEmpty].waitForExistence(timeout: 15))
+        XCTAssertTrue(id(A11y.listEmpty, in: app).waitForExistence(timeout: 15))
     }
 
     func testU2PasswordLogin() {
@@ -48,12 +50,14 @@ final class ScenariosUITests: XCTestCase {
 
     func testU4AddAccount() {
         let app = unlocked()
-        app.buttons[A11y.listAdd].tap()
+        id(A11y.listAdd, in: app).tap()
         typeSecure("alice", into: app.textFields[A11y.addName])
         typeSecure("GitHub", into: app.textFields[A11y.addIssuer])
         typeSecure("JBSWY3DPEHPK3PXP", into: app.textFields[A11y.addSecret])
-        app.buttons[A11y.addSave].tap()
-        XCTAssertTrue(app.otherElements[A11y.row("GitHub", "alice")].waitForExistence(timeout: 5))
+        let save = id(A11y.addSave, in: app)
+        scrollTo(save, in: app)
+        save.tap()
+        XCTAssertTrue(id(A11y.row("GitHub", "alice"), in: app).waitForExistence(timeout: 5))
     }
 
     func testU16Banners() {
@@ -79,7 +83,7 @@ final class ScenariosUITests: XCTestCase {
         XCTAssertTrue(password.waitForExistence(timeout: 10))
         typeSecure("correct horse battery", into: password)
         app.buttons[A11y.loginSubmit].tap()
-        XCTAssertTrue(app.buttons[A11y.listAdd].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons[A11y.listAdd].firstMatch.waitForExistence(timeout: 20))
     }
 
     private func sample(_ issuer: String, _ name: String) -> SeedAccount {

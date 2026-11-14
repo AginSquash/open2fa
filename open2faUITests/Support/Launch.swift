@@ -37,10 +37,73 @@ func launchApp(seedPassword: String? = nil, accounts: [SeedAccount] = [], biomet
 }
 
 extension XCTestCase {
+    /// Toolbar items expose the same identifier on the container and the button. The button is the control.
+    @MainActor
+    func id(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
+        let buttons = app.buttons.matching(identifier: identifier)
+        if buttons.count > 0 { return buttons.firstMatch }
+        let switches = app.switches.matching(identifier: identifier)
+        if switches.count > 0 { return switches.firstMatch }
+        return app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+    }
+
+    /// The row and the knob are both switches. The knob is the narrow control on the right.
+    @MainActor
+    func tapSwitch(_ identifier: String, in app: XCUIApplication) {
+        let row = app.switches[identifier].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+    }
+
+    /// A field under the keyboard reports itself as hittable, but the tap never moves focus.
     @MainActor
     func typeSecure(_ text: String, into element: XCUIElement) {
-        element.tap()
+        let app = XCUIApplication()
+        XCTAssertTrue(element.waitForExistence(timeout: 10))
+        bringAboveKeyboard(element, in: app)
+        let point = element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        for _ in 0..<3 {
+            point.tap()
+            if hasKeyboardFocus(element) { break }
+        }
+        XCTAssertTrue(hasKeyboardFocus(element), "\(element.identifier) did not take keyboard focus")
         element.typeText(text)
+    }
+
+    @MainActor
+    func deleteText(in element: XCUIElement, count: Int) {
+        bringAboveKeyboard(element, in: XCUIApplication())
+        element.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        let deletes = String(repeating: XCUIKeyboardKey.delete.rawValue, count: count)
+        element.typeText(deletes)
+    }
+
+    /// Form controls below the keyboard are absent from the tree until scrolled into view.
+    @MainActor
+    func scrollTo(_ element: XCUIElement, in app: XCUIApplication) {
+        bringAboveKeyboard(element, in: app)
+    }
+
+    @MainActor
+    private func bringAboveKeyboard(_ element: XCUIElement, in app: XCUIApplication) {
+        let ceiling: CGFloat = 500
+        for _ in 0..<8 {
+            guard element.exists else { swipeForm(in: app, up: true); continue }
+            if element.frame.minY > 90 && element.frame.maxY < ceiling { return }
+            swipeForm(in: app, up: element.frame.maxY >= ceiling || element.frame.minY <= 0)
+        }
+    }
+
+    @MainActor
+    private func swipeForm(in app: XCUIApplication, up: Bool) {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.4 : 0.25))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.2 : 0.45))
+        start.press(forDuration: 0.05, thenDragTo: end)
+    }
+
+    @MainActor
+    private func hasKeyboardFocus(_ element: XCUIElement) -> Bool {
+        element.debugDescription.contains("Keyboard Focused")
     }
 
     @MainActor

@@ -139,7 +139,7 @@ class LoginViewModel: ObservableObject {
     
     
     func tryBiometricAuth() {
-        guard !isFirstRun, !isUnlocking, !isLegacyVault else { return }
+        guard !isFirstRun, !isUnlocking, !isLegacyVault, !availableBiometricAuth.isEmpty else { return }
         
         Task { @MainActor in
             do {

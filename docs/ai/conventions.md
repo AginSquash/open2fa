@@ -22,8 +22,9 @@
 - Фейки собираются в `Dependencies.make` (`InMemoryCloudGateway`, `StubBiometrics`, свой `UserDefaults`, временная `extensionFolder`). Хелпер — `makeTestDependencies` / `AppTestCase`.
 - Ждать состояние через `waitUntil`. `Task.sleep` в тестах только внутри `waitUntil`.
 - Тесты не пишут в `UserDefaults.standard`, реальный Keychain, CloudKit, App Group и `Documents/default.realm`.
-- UI-тесты — схема `open2faUITests`, только локально. Запуск с `-uiTesting` (in-memory граф). В симуляторе выключить I/O → Keyboard → Connect Hardware Keyboard.
+- UI-тесты — схема `open2faUITests`, только локально. Запуск с `-uiTesting` (in-memory граф). В симуляторе выключить I/O → Keyboard → Connect Hardware Keyboard. Тумблер жать по правой кромке (координата ~0.92): внешняя ячейка Switch не переключает внутренний. `typeSecure` скроллит поле выше клавиатуры и тапает, пока в дереве нет `Keyboard Focused`.
+- `UITestLaunch.applyStandardDefaults` пишет `-uiDefaults` до сида. Перед `vault.unlock` сид сбрасывает `alreadyInited`, иначе создание vault падает `needsRecovery`. Чужой iCloud-заголовок ставится заменой `dekCheck`, без второго unlock.
 - Пакет: `swift test --package-path Packages/Open2FACore`. Приложение: `xcodebuild -project open2fa.xcodeproj -scheme open2fa -destination 'platform=iOS Simulator,name=iPhone 17' -collect-test-diagnostics never test` (на этой машине iPhone 16 нет; CI берёт iPhone 16 или первый доступный). Покрытие печатается, порога нет.
-- Сборка: Realm ещё линкуется для одноразового чтения `default.realm`, поэтому флаг `-Wno-invalid-specialization` остаётся. После того как пользователи обновятся, пакет можно убрать. IceCream удалён. Минимальная iOS — 17.0.
+- Сборка: RealmSwift 20.0.4+ (сейчас 20.0.6) ещё линкуется для одноразового чтения `default.realm`. Версии 10.x не собираются на Xcode 26.4+: s2 специализирует `std::is_pod`. После того как пользователи обновятся, пакет можно убрать. IceCream удалён. Минимальная iOS — 17.0. Тестовый таргет линкует RealmSwift сам: в 20.x библиотека статическая.
 - KeychainAccess 4.2.2 лежит локально в `Packages/KeychainAccess` (без unsafe linker flag: Xcode 26 не принимает его у remote-пакета). Тестовый таргет — Swift 6. OTP на CryptoKit, SwiftOTP удалён.
 - `screenshots/` (~15 МБ) остаются в git: перевод в LFS переписывает историю.

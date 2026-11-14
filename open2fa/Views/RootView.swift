@@ -18,6 +18,11 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             app.noteScenePhase(phase)
         }
+        .onReceive(NotificationCenter.default.publisher(for: .scenePhaseDidChange)) { note in
+            if let phase = note.object as? ScenePhase {
+                app.noteScenePhase(phase)
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .lockVaultRequested)) { _ in
             app.lock()
         }
@@ -31,5 +36,6 @@ struct RootView: View {
 
 extension Notification.Name {
     static let lockVaultRequested = Notification.Name("open2fa.lockVaultRequested")
+    static let scenePhaseDidChange = Notification.Name("open2fa.scenePhaseDidChange")
     static let openBackupRequested = Notification.Name("open2fa.openBackupRequested")
 }

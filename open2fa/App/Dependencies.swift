@@ -177,6 +177,9 @@ struct UITestLaunch {
         }
         guard let password = launch.seedPassword else { return }
         let saveKey = launch.biometrics != .none
+        // `-uiDefaults alreadyInited=true` is applied before seeding. Unlock refuses to
+        // create a vault while that flag is set, so clear it for the create call.
+        UserDefaultsService.set(false, forKey: .alreadyInited)
         guard let session = try? await dependencies.vault.unlock(password: password, saveKey: saveKey, enforcePolicy: false) else { return }
         if saveKey { UserDefaultsService.set(true, forKey: .storageLocalKeychainEnable) }
         let repository = AccountRepository(storage: dependencies.storage)
@@ -196,9 +199,14 @@ struct UITestLaunch {
         }
         UserDefaultsService.set(true, forKey: .alreadyInited)
         switch launch.cloud {
-        case .sameVault: cloud.header = session.header
-        case .foreignVault: await seedCloudHeader(into: cloud, password: password, foreign: true)
-        default: break
+        case .sameVault:
+            cloud.header = session.header
+        case .foreignVault:
+            var foreign = session.header
+            foreign.dekCheck = (try? VaultHeader.makeCheck(dek: Data(repeating: 0x99, count: 32))) ?? foreign.dekCheck
+            cloud.header = foreign
+        default:
+            break
         }
     }
 

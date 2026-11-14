@@ -6,16 +6,23 @@ final class MoreUITests: XCTestCase {
 
     func testU5HOTP() {
         let app = unlocked()
-        app.buttons[A11y.listAdd].tap()
+        id(A11y.listAdd, in: app).tap()
         typeSecure("hot", into: app.textFields[A11y.addName])
-        app.pickers[A11y.addType].pickerWheels.firstMatch.adjust(toPickerWheelValue: "HOTP")
-        XCTAssertTrue(app.textFields[A11y.addCounter].waitForExistence(timeout: 3))
         typeSecure("JBSWY3DPEHPK3PXP", into: app.textFields[A11y.addSecret])
-        app.buttons[A11y.addSave].tap()
-        let row = app.otherElements[A11y.row("", "hot")]
+        let type = id(A11y.addType, in: app)
+        scrollTo(type, in: app)
+        type.tap()
+        let hotp = app.buttons["HOTP"]
+        XCTAssertTrue(hotp.waitForExistence(timeout: 3))
+        hotp.tap()
+        XCTAssertTrue(app.textFields[A11y.addCounter].waitForExistence(timeout: 3))
+        let save = id(A11y.addSave, in: app)
+        scrollTo(save, in: app)
+        save.tap()
+        let row = id(A11y.row("", "hot"), in: app)
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         row.press(forDuration: 1)
-        app.buttons[A11y.menuNext].tap()
+        id(A11y.menuNext, in: app).tap()
     }
 
     func testU6Search() {
@@ -55,25 +62,37 @@ final class MoreUITests: XCTestCase {
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.tap()
         name.typeText("2")
-        typeSecure("work, mail", into: app.textFields[A11y.editTags])
-        app.buttons[A11y.editSave].tap()
-        XCTAssertTrue(app.staticTexts["alice2"].waitForExistence(timeout: 5))
+        let tags = app.textFields[A11y.editTags]
+        scrollTo(tags, in: app)
+        typeSecure("work, mail", into: tags)
+        let save = id(A11y.editSave, in: app)
+        scrollTo(save, in: app)
+        save.tap()
+        let renamed = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "alice2")).firstMatch
+        XCTAssertTrue(renamed.waitForExistence(timeout: 5))
     }
 
     func testU9CopyAndU10Hide() {
         let app = unlocked(accounts: [SeedAccount(name: "alice", issuer: "GitHub", secret: "JBSWY3DPEHPK3PXP")])
-        app.otherElements[A11y.codeID("GitHub", "alice")].tap()
-        XCTAssertTrue(app.staticTexts["Copied!"].waitForExistence(timeout: 2))
-        app.buttons["Preferences"].tap()
-        app.switches[A11y.prefsHide].tap()
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(app.staticTexts["••••••"].waitForExistence(timeout: 3))
+        let code = app.buttons[A11y.row("GitHub", "alice")]
+        XCTAssertTrue(code.waitForExistence(timeout: 5))
+        code.tap()
+        let copied = app.staticTexts["Copied!"]
+        XCTAssertTrue(copied.waitForExistence(timeout: 2))
+        XCTAssertTrue(copied.isHittable)
+        id(A11y.listPreferences, in: app).tap()
+        tapSwitch(A11y.prefsHide, in: app)
+        app.buttons["BackButton"].tap()
+        let hidden = app.buttons[A11y.row("GitHub", "alice")]
+        XCTAssertTrue(hidden.waitForExistence(timeout: 5))
+        XCTAssertEqual(hidden.value as? String, "Hidden")
     }
 
     func testU11LockTimeout() {
         let quick = launchApp(seedPassword: "correct horse battery", lockTimeout: 0)
         unlock(quick)
         XCUIDevice.shared.press(.home)
+        wait(1)
         quick.activate()
         XCTAssertTrue(quick.secureTextFields[A11y.loginPassword].waitForExistence(timeout: 10))
         quick.terminate()
@@ -81,13 +100,13 @@ final class MoreUITests: XCTestCase {
         unlock(slow)
         XCUIDevice.shared.press(.home)
         slow.activate()
-        XCTAssertTrue(slow.buttons[A11y.listAdd].waitForExistence(timeout: 10))
+        XCTAssertTrue(id(A11y.listAdd, in: slow).waitForExistence(timeout: 10))
     }
 
     func testU12ChangePassword() {
         let app = unlocked()
-        app.buttons["Preferences"].tap()
-        app.buttons[A11y.prefsChange].tap()
+        id(A11y.listPreferences, in: app).tap()
+        id(A11y.prefsChange, in: app).tap()
         typeSecure("wrong password!!", into: app.secureTextFields[A11y.changeCurrent])
         typeSecure("correct horse battery", into: app.secureTextFields[A11y.changeNew])
         typeSecure("correct horse battery", into: app.secureTextFields[A11y.changeConfirm])
@@ -98,8 +117,8 @@ final class MoreUITests: XCTestCase {
 
     func testU13Export() {
         let app = unlocked(accounts: [SeedAccount(name: "alice", issuer: "GitHub", secret: "JBSWY3DPEHPK3PXP")])
-        app.buttons["Preferences"].tap()
-        app.buttons[A11y.prefsExport].tap()
+        id(A11y.listPreferences, in: app).tap()
+        id(A11y.prefsExport, in: app).tap()
         typeSecure("wrong password!!", into: app.secureTextFields[A11y.exportPassword])
         app.buttons[A11y.exportSubmit].tap()
         XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 10))
@@ -113,22 +132,24 @@ final class MoreUITests: XCTestCase {
         XCTAssertTrue(password.waitForExistence(timeout: 5))
         typeSecure("correct horse battery", into: password)
         app.buttons[A11y.loginSubmit].tap()
-        XCTAssertTrue(app.buttons[A11y.listAdd].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons[A11y.listAdd].firstMatch.waitForExistence(timeout: 20))
     }
 
     func testU15CloudSettings() {
         let foreign = unlocked(cloud: .foreignVault)
-        foreign.buttons["Preferences"].tap()
-        foreign.switches[A11y.prefsSync].tap()
+        id(A11y.listPreferences, in: foreign).tap()
+        XCTAssertTrue(foreign.buttons["Delete data from iCloud"].waitForExistence(timeout: 10))
+        tapSwitch(A11y.prefsSync, in: foreign)
         let alert = foreign.alerts["iCloud already has a vault"]
-        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        XCTAssertTrue(alert.waitForExistence(timeout: 10))
         XCTAssertFalse(alert.buttons["Merge with iCloud"].exists)
         alert.buttons["Cancel"].tap()
         foreign.terminate()
         let same = unlocked(cloud: .sameVault)
-        same.buttons["Preferences"].tap()
-        same.switches[A11y.prefsSync].tap()
-        XCTAssertTrue(same.alerts.buttons["Merge with iCloud"].waitForExistence(timeout: 5))
+        id(A11y.listPreferences, in: same).tap()
+        XCTAssertTrue(same.buttons["Delete data from iCloud"].waitForExistence(timeout: 10))
+        tapSwitch(A11y.prefsSync, in: same)
+        XCTAssertTrue(same.alerts.buttons["Merge with iCloud"].waitForExistence(timeout: 10))
     }
 
     private func unlocked(accounts: [SeedAccount] = [], cloud: CloudMode = .off) -> XCUIApplication {
@@ -142,6 +163,11 @@ final class MoreUITests: XCTestCase {
         XCTAssertTrue(password.waitForExistence(timeout: 10))
         typeSecure("correct horse battery", into: password)
         app.buttons[A11y.loginSubmit].tap()
-        XCTAssertTrue(app.buttons[A11y.listAdd].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons[A11y.listAdd].firstMatch.waitForExistence(timeout: 20))
+    }
+
+    private func wait(_ seconds: TimeInterval) {
+        let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(value: false), object: nil)
+        _ = XCTWaiter.wait(for: [expectation], timeout: seconds)
     }
 }

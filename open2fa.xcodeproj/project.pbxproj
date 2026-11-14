@@ -63,6 +63,7 @@
 		CDD6703224EC13C40097D45D /* TimeLeftView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDD6703124EC13C40097D45D /* TimeLeftView.swift */; };
 		CDDBFE6624A61A2000EE41AF /* KeychainService.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDDBFE6524A61A2000EE41AF /* KeychainService.swift */; };
 		CDDDB67D2BD5C30600FEB3F8 /* RealmSwift in Frameworks */ = {isa = PBXBuildFile; productRef = CDDDB67C2BD5C30600FEB3F8 /* RealmSwift */; };
+		A2FA0R012C0F200100A01F90 /* RealmSwift in Frameworks */ = {isa = PBXBuildFile; productRef = CDDDB67C2BD5C30600FEB3F8 /* RealmSwift */; };
 		CDDDB6812BD5EBB900FEB3F8 /* CryptoService.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDDDB6802BD5EBB900FEB3F8 /* CryptoService.swift */; };
 		CDDFC0FB2BEA73DF0091DFEE /* Debug.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDDFC0FA2BEA73DF0091DFEE /* Debug.swift */; };
 		CDE763072BD998BE00234D18 /* CryptoSwift in Frameworks */ = {isa = PBXBuildFile; productRef = CDE763062BD998BE00234D18 /* CryptoSwift */; };
@@ -182,6 +183,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				FE5F49983CE00474861E9A51 /* Foundation.framework in Frameworks */,
+				A2FA0R012C0F200100A01F90 /* RealmSwift in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -402,6 +404,9 @@
 			);
 			fileSystemSynchronizedGroups = (
 				F52204C53092A3F100D1C796 /* open2faTests */,
+			);
+			packageProductDependencies = (
+				CDDDB67C2BD5C30600FEB3F8 /* RealmSwift */,
 			);
 			name = open2faTests;
 			productName = open2faTests;
@@ -995,7 +1000,7 @@
 			repositoryURL = "https://github.com/realm/realm-swift";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 10.49.2;
+				minimumVersion = 20.0.4;
 			};
 		};
 		CDE763052BD998BE00234D18 /* XCRemoteSwiftPackageReference "CryptoSwift" */ = {

@@ -4,58 +4,58 @@ overview: "Покрыть логику приложения unit-тестами 
 todos:
   - id: m0-xcode-manual
     content: "Ручные шаги в Xcode (делает человек): open2faTests → Convert to Folder; таргет open2faUITests; схема open2faUITests"
-    status: pending
+    status: completed
   - id: p1-defaults
-    content: "1.1 UserDefaults через одну точку UserDefaultsService.defaults"
-    status: pending
+    content: 1.1 UserDefaults через одну точку UserDefaultsService.defaults
+    status: completed
   - id: p1-cloud
-    content: "1.2 Протокол CloudGateway + LiveCloudGateway + InMemoryCloudGateway (DEBUG)"
-    status: pending
+    content: 1.2 Протокол CloudGateway + LiveCloudGateway + InMemoryCloudGateway (DEBUG)
+    status: completed
   - id: p1-bio
-    content: "1.3 Протокол BiometricAuthenticating + Live + Stub (DEBUG)"
-    status: pending
+    content: 1.3 Протокол BiometricAuthenticating + Live + Stub (DEBUG)
+    status: completed
   - id: p1-files
     content: "1.4 Пути: ExtensionBridge.folder, VaultStore(url:), RealmMigrator(fileURL:)"
-    status: pending
+    status: completed
   - id: p1-sync
-    content: "1.5 Вынести чистую логику слияния из AccountSyncEngine в SyncMerge"
-    status: pending
+    content: 1.5 Вынести чистую логику слияния из AccountSyncEngine в SyncMerge
+    status: completed
   - id: p1-misc
     content: "1.6 Мелкие швы: ImportViewModel.importData internal, AccountReader с dependencies, KeychainService.failWrites"
-    status: pending
+    status: completed
   - id: p2-support
     content: "2.0 open2faTests/Support: TestEnvironment, waitUntil, фабрики аккаунтов, быстрая сессия без PBKDF2"
-    status: pending
+    status: completed
   - id: p2-core
     content: "2.1 Open2FACore: Base32, OTP, AccountData, OTPAuthURL, Backup, FileCrypto"
-    status: pending
+    status: completed
   - id: p2-models
     content: "2.2 App: Crypto, PasswordPolicy, VaultHeader, модели, ошибки, AccountCloudRecord, Keychain, ExtensionBridge, ForeignBackup, Lock"
-    status: pending
+    status: completed
   - id: p2-data
-    content: "2.3 VaultStore, AccountRepository, RealmMigrator, SyncMerge, SyncCoordinator"
-    status: pending
+    content: 2.3 VaultStore, AccountRepository, RealmMigrator, SyncMerge, SyncCoordinator
+    status: completed
   - id: p2-vault
-    content: "2.4 VaultService с InMemoryCloudGateway и StubBiometrics"
-    status: pending
+    content: 2.4 VaultService с InMemoryCloudGateway и StubBiometrics
+    status: completed
   - id: p2-vm
     content: "2.5 ViewModels: CodesList, AccountEditor, Settings, Login, Import, Export, AppModel, CopyCodeIntent"
-    status: pending
+    status: completed
   - id: p3-uitest-mode
     content: "3.1 Режим запуска -uiTesting: in-memory граф, фейки, сидинг vault, отключение камеры/анимаций"
-    status: pending
+    status: completed
   - id: p3-a11y
-    content: "3.2 accessibilityIdentifier во вью по таблице"
-    status: pending
+    content: 3.2 accessibilityIdentifier во вью по таблице
+    status: completed
   - id: p3-uitests
     content: "3.3 UI-тесты: page objects + сценарии U1–U16"
-    status: pending
+    status: completed
   - id: p4-ci
     content: "4. CI: -enableCodeCoverage, вывод отчёта xccov и swift test --enable-code-coverage"
-    status: pending
+    status: completed
   - id: p5-docs
     content: "5. docs/ai: раздел про тесты, убрать устаревшие упоминания"
-    status: pending
+    status: completed
 isProject: false
 ---
 
