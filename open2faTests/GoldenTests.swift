@@ -64,8 +64,8 @@ final class GoldenTests: AppTestCase {
         let keychain = env.keychain
         let vault = env.vault
         try keychain.reset()
-        UserDefaultsService.set(false, forKey: .alreadyInited)
-        UserDefaultsService.set(false, forKey: .cloudSync)
+        env.preferences.set(false, forKey: .alreadyInited)
+        env.preferences.set(false, forKey: .cloudSync)
 
         try keychain.setSalt(salt: fixture.salt)
         try keychain.setIV_KVC(iv: [UInt8](Data(base64Encoded: fixture.kvcIV) ?? Data()))

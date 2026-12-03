@@ -18,20 +18,12 @@ struct GAuthImportResult: Equatable {
     }
 }
 
-struct ImportPreview: Identifiable {
-    let id = UUID()
-    let plan: ImportPlan
-    let baseline: [AccountRecord]
-    var added: [AccountData] { plan.added }
-    var skipped: Int { plan.skipped }
-
-}
-
 @MainActor
 @Observable
 final class AccountEditorModel {
     private let repository: AccountRepository
     private let codes: CodesListModel
+
 
     init(repository: AccountRepository, codes: CodesListModel) {
         self.repository = repository
@@ -84,12 +76,14 @@ final class AccountEditorModel {
 
     func move(idsInOrder: [String]) throws {
         let now = Date()
+        let byID = Dictionary(uniqueKeysWithValues: codes.accountData.map { ($0.id, $0) })
         let changes = idsInOrder.enumerated().compactMap { index, id -> AccountData? in
-            guard var account = codes.accountData(id: id), account.sortOrder != index else { return nil }
+            guard var account = byID[id], account.sortOrder != index else { return nil }
             account.sortOrder = index
             account.modified_date = now
             return account
         }
+        guard !changes.isEmpty else { return }
         try repository.importAll(changes)
         publish()
     }
@@ -148,23 +142,11 @@ final class AccountEditorModel {
     }
 
     func commitImport(_ preview: ImportPreview, confirmedUpdates: Set<String> = []) throws {
-        let updates = preview.plan.updates.filter { confirmedUpdates.contains($0.id) }
-        try repository.importAll(preview.added + updates, expectedImportRows: preview.baseline)
-        if !preview.added.isEmpty || !updates.isEmpty { publish() }
+        try repository.commitImport(preview, confirmedUpdates: confirmedUpdates)
     }
-
-    private(set) var pendingReload: Task<Void, Never>?
 
     private func publish() {
         guard repository.activeSession != nil else { return }
-        codes.apply(repository.lastAccounts, failed: repository.undecryptableCount)
-        pendingReload = Task { await reload() }
-    }
-
-    private func reload() async {
-        let generation = repository.generation
-        do { try await repository.refresh() } catch { return }
-        guard repository.generation == generation, repository.activeSession != nil else { return }
         codes.apply(repository.lastAccounts, failed: repository.undecryptableCount)
     }
 

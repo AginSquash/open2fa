@@ -11,14 +11,13 @@ final class AccountEditorModelTests: AppTestCase {
         XCTAssertThrowsError(try editor.add(name: "a", issuer: "", secret: Sample.secretBase32, digits: 9)) { XCTAssertEqual($0 as? OTPAuthURL.ParseError, .invalidParameter("digits")) }
         XCTAssertThrowsError(try editor.add(name: "one", issuer: "GitHub", secret: Sample.secretBase32, period: 0))
         try editor.add(name: "one", issuer: "GitHub", secret: Sample.secretBase32, period: 30)
-        await editor.pendingReload?.value
         let header = try XCTUnwrap(env.storage.vaultHeader())
         let reader = AccountRepository(storage: env.storage)
         reader.bind(VaultSession(dek: Data(repeating: 0x11, count: 32), legacyKey: nil, header: header)) {}
         try await reader.refresh()
         XCTAssertEqual(reader.lastAccounts.first { $0.name == "one" }?.period, 30)
         try editor.add(name: "two", issuer: "", secret: Sample.secretBase32)
-        await editor.pendingReload?.value
+
         XCTAssertEqual(app.codes.accountData.first { $0.name == "two" }?.sortOrder, 1)
         let repo = AccountRepository(storage: env.storage)
         repo.suspendCrypto()
@@ -29,14 +28,14 @@ final class AccountEditorModelTests: AppTestCase {
     func testEditDeleteFavoriteMoveAndHOTP() async throws {
         let app = try await TestVault.unlockedApp(env: env, accounts: [Sample.totp(name: "keep"), Sample.hotp()])
         let editor = try XCTUnwrap(app.editor)
-        await editor.pendingReload?.value
+
         var account = try XCTUnwrap(app.codes.accountData.first { $0.name == "keep" })
         account.name = "   "
         XCTAssertThrowsError(try editor.edit(account)) { if case AccountEditorError.emptyName = $0 {} else { XCTFail() } }
         account.name = "renamed"
         account.modified_date = .distantPast
         try editor.edit(account)
-        await editor.pendingReload?.value
+
         let reader = AccountRepository(storage: env.storage)
         let header = try XCTUnwrap(env.storage.vaultHeader())
         reader.bind(VaultSession(dek: Data(repeating: 0x11, count: 32), legacyKey: nil, header: header)) {}
@@ -48,25 +47,24 @@ final class AccountEditorModelTests: AppTestCase {
         let hotp = try XCTUnwrap(app.codes.codes.first { $0.type == .HOTP })
         let oldCode = hotp.currentCode
         try editor.advanceHOTP(id: hotp.id)
-        await editor.pendingReload?.value
+
         XCTAssertNotEqual(app.codes.codes.first { $0.id == hotp.id }?.currentCode, oldCode)
         try editor.advanceHOTP(id: account.id)
 
         try editor.setFavorite(id: account.id, true)
-        await editor.pendingReload?.value
+
         XCTAssertEqual(app.codes.codes.first?.id, account.id)
 
         if let favorite = app.codes.accountData.first(where: \.isFavorite) {
             try editor.setFavorite(id: favorite.id, false)
-            await editor.pendingReload?.value
+
         }
         let ids = app.codes.codes.reversed().map(\.id)
         try editor.move(idsInOrder: ids)
-        await editor.pendingReload?.value
+
         XCTAssertEqual(app.codes.codes.map(\.id), ids)
 
         try editor.delete(id: account.id)
-        await editor.pendingReload?.value
         XCTAssertNil(app.codes.codes.first { $0.id == account.id })
     }
 
@@ -115,7 +113,7 @@ final class AccountEditorModelTests: AppTestCase {
             MigrationPayloadFixture.otp(secret: Data(repeating: 0x12, count: 10), name: "eight", issuer: "i", algorithm: 1, digits: 2, type: 2)
         ])
         _ = editor.importFromGAuth(gauthString: digits)
-        await editor.pendingReload?.value
+
         XCTAssertEqual(app.codes.accountData.first { $0.name == "six" }?.digits, 6)
         XCTAssertEqual(app.codes.accountData.first { $0.name == "eight" }?.digits, 8)
     }

@@ -8,7 +8,7 @@ final class LoginViewModelTests: AppTestCase {
         try env.keychain.setSalt(salt: "leftover")
         let fresh = LoginViewModel(app: AppModel(dependencies: env.dependencies))
         XCTAssertTrue(fresh.isFirstRun)
-        XCTAssertNil(try env.keychain.getSalt())
+        XCTAssertEqual(try env.keychain.getSalt(), "leftover")
 
         try env.keychain.setSalt(salt: "keep")
         try? env.storage.upsert([AccountRecord(id: "c", iv: Data([1]), accountData: Data([2]), cipherVersion: 2, isDeleted: false)])
@@ -26,7 +26,7 @@ final class LoginViewModelTests: AppTestCase {
         _ = try? TestVault.fastSession(storage: env.storage)
         let v2 = LoginViewModel(app: AppModel(dependencies: env.dependencies))
         XCTAssertFalse(v2.isFirstRun)
-        XCTAssertTrue(UserDefaultsService.get(key: .alreadyInited))
+        XCTAssertFalse(env.preferences.get(key: .alreadyInited), "screen construction must not write vault state")
     }
 
     func testBiometryLabelAndButton() {
@@ -57,9 +57,9 @@ final class LoginViewModelTests: AppTestCase {
         login.isEnableCloudSync = true
         login.loginButtonAction()
         await waitUntil { app.phase == .unlocked && !login.isUnlocking }
-        XCTAssertTrue(UserDefaultsService.get(key: .storageLocalKeychainEnable))
-        XCTAssertTrue(UserDefaultsService.get(key: .cloudSync))
-        XCTAssertTrue(UserDefaultsService.get(key: .alreadyInited))
+        XCTAssertTrue(env.preferences.get(key: .storageLocalKeychainEnable))
+        XCTAssertTrue(env.preferences.get(key: .cloudSync))
+        XCTAssertTrue(env.preferences.get(key: .alreadyInited))
         XCTAssertEqual(env.cloud.claimCount, 1)
         XCTAssertEqual(login.enteredPassword, "")
 
@@ -73,23 +73,24 @@ final class LoginViewModelTests: AppTestCase {
     }
 
     func testRecoveryAndCloudRestore() async throws {
-        UserDefaultsService.set(true, forKey: .alreadyInited)
+        env.preferences.set(true, forKey: .alreadyInited)
         let login = LoginViewModel(app: AppModel(dependencies: env.dependencies))
         login.enteredPassword = TestVault.password
         login.loginButtonAction()
         await waitUntil { login.errorDiscription != nil }
         XCTAssertEqual(login.errorDiscription?.error, .needsRecovery)
 
-        UserDefaultsService.set(false, forKey: .alreadyInited)
-        let local = try await TestVault.realSession(vault: env.vault)
+        env.preferences.set(false, forKey: .alreadyInited)
+        let remoteDevice = makeTestDependencies()
+        defer { remoteDevice.tearDown() }
+        let local = try await TestVault.realSession(vault: remoteDevice.vault)
         env.cloud.header = local.header.withoutAuthenticator
-        try env.storage.deleteVaultHeader()
         let app = AppModel(dependencies: env.dependencies)
         let cloud = LoginViewModel(app: app)
         await waitUntil { cloud.showCloudLoadedAlert }
         cloud.restoreCloudData()
         XCTAssertFalse(cloud.isFirstRun)
-        XCTAssertFalse(UserDefaultsService.get(key: .cloudSync))
+        XCTAssertFalse(env.preferences.get(key: .cloudSync))
         XCTAssertNil(try env.storage.vaultHeader())
         cloud.enteredPassword = "wrong password"
         cloud.loginButtonAction()
@@ -103,7 +104,7 @@ final class LoginViewModelTests: AppTestCase {
         await waitUntil { !cloud.isUnlocking }
         XCTAssertNil(cloud.errorDiscription)
         XCTAssertEqual(app.phase, .unlocked)
-        XCTAssertTrue(UserDefaultsService.get(key: .cloudSync))
+        XCTAssertTrue(env.preferences.get(key: .cloudSync))
         XCTAssertEqual(try env.storage.vaultHeader(), env.cloud.header)
         XCTAssertTrue(env.cloud.header?.isAuthentic(dek: local.dek) == true)
         XCTAssertNotNil(try env.storage.cloudBinding())
@@ -150,7 +151,7 @@ final class LoginViewModelTests: AppTestCase {
         login.loginButtonAction()
         await waitUntil { !login.isUnlocking }
         XCTAssertEqual(app.phase, .unlocked)
-        XCTAssertFalse(UserDefaultsService.get(key: .cloudSync))
+        XCTAssertFalse(env.preferences.get(key: .cloudSync))
         XCTAssertNil(try env.storage.cloudBinding())
         XCTAssertNotNil(app.cloudConnectionMessage)
         app.lock()
@@ -172,7 +173,7 @@ final class LoginViewModelTests: AppTestCase {
         XCTAssertTrue(login.needsRecovery)
         XCTAssertFalse(login.isFirstRun)
         XCTAssertFalse(login.isLoadedFromCloud)
-        XCTAssertFalse(UserDefaultsService.get(key: .cloudSync))
+        XCTAssertFalse(env.preferences.get(key: .cloudSync))
         XCTAssertNil(try env.storage.vaultHeader())
         XCTAssertEqual(try env.storage.account(id: existing.id), existing)
         XCTAssertEqual(env.biometrics.calls, 0)
@@ -181,7 +182,7 @@ final class LoginViewModelTests: AppTestCase {
 
     func testBiometricLoginAndImport() async throws {
         _ = try await env.vault.unlock(password: TestVault.password, saveKey: true, enforcePolicy: true)
-        UserDefaultsService.set(true, forKey: .alreadyInited)
+        env.preferences.set(true, forKey: .alreadyInited)
         let app = AppModel(dependencies: env.dependencies)
         let login = LoginViewModel(app: app)
         login.tryBiometricAuth()

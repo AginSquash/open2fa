@@ -55,7 +55,7 @@ final class AccountRepositoryTests: AppTestCase {
         let sent: Int64
         let edited: Int64
         do {
-            let store = VaultStore(inMemory: false, url: path, legacyRealmURL: realm, defaults: env.defaults)
+            let store = VaultStore(inMemory: false, url: path, legacyRealmURL: realm, defaults: env.defaults).start()
             let session = try TestVault.fastSession(storage: store)
             let repository = AccountRepository(storage: store)
             repository.resume(session)
@@ -80,7 +80,7 @@ final class AccountRepositoryTests: AppTestCase {
             try repository.delete(id: id)
         }
 
-        let store = VaultStore(inMemory: false, url: path, legacyRealmURL: realm, defaults: env.defaults)
+        let store = VaultStore(inMemory: false, url: path, legacyRealmURL: realm, defaults: env.defaults).start()
         let tombstone = try XCTUnwrap(store.pendingAccounts().first)
         XCTAssertTrue(tombstone.isDeleted)
         XCTAssertTrue(tombstone.accountData.isEmpty)
@@ -90,7 +90,7 @@ final class AccountRepositoryTests: AppTestCase {
         XCTAssertEqual(try store.account(id: id)?.systemFields, Data([2]))
         XCTAssertFalse(try store.acknowledge(id: id, sentRevision: tombstone.localRevision, systemFields: Data([3])))
         XCTAssertFalse(try store.acknowledge(id: id, sentRevision: edited, systemFields: Data([2])))
-        let restart = VaultStore(inMemory: false, url: path, legacyRealmURL: realm, defaults: env.defaults)
+        let restart = VaultStore(inMemory: false, url: path, legacyRealmURL: realm, defaults: env.defaults).start()
         XCTAssertTrue(try restart.pendingAccounts().isEmpty)
         XCTAssertEqual(try restart.account(id: id)?.systemFields, Data([3]))
         XCTAssertEqual(try restart.account(id: id)?.isDeleted, true)
@@ -161,6 +161,42 @@ final class AccountRepositoryTests: AppTestCase {
         XCTAssertEqual(upgraded.cipherVersion, KDFParams.current.cipherVersion)
         XCTAssertGreaterThan(upgraded.localRevision, record.localRevision)
         XCTAssertEqual(repo.lastAccounts.first?.name, "old")
+    }
+
+    func testOnlyChangedIDsAreDecryptedOnceAndAcknowledgementsDoNotPublish() async throws {
+        let session = try TestVault.fastSession(storage: env.storage)
+        let writer = AccountRepository(storage: env.storage)
+        let reader = AccountRepository(storage: env.storage)
+        defer { writer.close(); reader.close() }
+        var published = 0
+        reader.bind(session) { published += 1 }
+        writer.bind(session) {}
+        let accounts = (0..<32).map { Sample.totp(name: "row-\($0)") }
+        try writer.importAll(accounts)
+        await waitUntil { published == 1 }
+        XCTAssertEqual(reader.lastAccounts.count, accounts.count)
+        var writerDecrypts = 0
+        var readerDecrypts = 0
+        writer.didDecrypt = { writerDecrypts += $0 }
+        reader.didDecrypt = { readerDecrypts += $0 }
+
+        var edited = accounts[0]
+        edited.name = "renamed"
+        try writer.update(edited)
+        await waitUntil { published == 2 }
+        XCTAssertEqual(reader.lastAccounts.first { $0.id == edited.id }?.name, "renamed")
+        XCTAssertEqual(readerDecrypts, 1)
+        XCTAssertEqual(writerDecrypts, 0)
+        let before = env.storage.accountGeneration
+        let sent = try XCTUnwrap(env.storage.account(id: edited.id))
+        _ = try env.storage.acknowledge(id: edited.id, sentRevision: sent.localRevision, systemFields: Data([1]))
+        XCTAssertEqual(env.storage.accountGeneration, before)
+
+        try writer.delete(id: edited.id)
+        await waitUntil { published == 3 }
+        XCTAssertEqual(reader.lastAccounts.count, accounts.count - 1)
+        XCTAssertEqual(readerDecrypts, 1)
+        XCTAssertEqual(writerDecrypts, 0)
     }
 
     func testObserverAndSnapshotsAreReleasedOnClose() async throws {

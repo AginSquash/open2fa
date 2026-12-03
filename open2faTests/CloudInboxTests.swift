@@ -9,7 +9,7 @@ final class CloudInboxTests: AppTestCase {
         let realm = env.folder.appendingPathComponent("missing.realm")
         let failedStore = VaultStore(inMemory: false, url: url, legacyRealmURL: realm, defaults: env.defaults) { checkpoint in
             if checkpoint == .receiveCloudBatch { throw CocoaError(.fileWriteOutOfSpace) }
-        }
+        }.start()
         let (session, scope) = try bind(failedStore)
         let account = Sample.totp()
         let record = AccountCloudRecord.makeRecord(try row(account, session: session))
@@ -17,14 +17,14 @@ final class CloudInboxTests: AppTestCase {
         XCTAssertThrowsError(try failedInbox.receive(modifications: [record], deletions: [], scope: scope))
         XCTAssertNil(try failedStore.account(id: account.id))
 
-        let locked = VaultStore(inMemory: false, url: url, legacyRealmURL: realm, defaults: env.defaults)
+        let locked = VaultStore(inMemory: false, url: url, legacyRealmURL: realm, defaults: env.defaults).start()
         let inbox = CloudInbox(storage: locked)
         try inbox.drain(scope: scope, session: session)
         XCTAssertNil(try locked.account(id: account.id), "failed write unexpectedly advanced the durable input")
         try inbox.receive(modifications: [record], deletions: [], scope: scope)
         XCTAssertNil(try locked.account(id: account.id))
 
-        let restarted = VaultStore(inMemory: false, url: url, legacyRealmURL: realm, defaults: env.defaults)
+        let restarted = VaultStore(inMemory: false, url: url, legacyRealmURL: realm, defaults: env.defaults).start()
         let replay = CloudInbox(storage: restarted)
         XCTAssertEqual(try replay.awaitingDecryption(scope: scope), [account.id])
         try replay.drain(scope: scope, session: session)
@@ -40,7 +40,7 @@ final class CloudInboxTests: AppTestCase {
     func testMalformedPacketAndHardDeletePreservePendingEditAndQuarantine() throws {
         let url = env.folder.appendingPathComponent("quarantine.store")
         let realm = env.folder.appendingPathComponent("absent.realm")
-        let store = VaultStore(inMemory: false, url: url, legacyRealmURL: realm, defaults: env.defaults)
+        let store = VaultStore(inMemory: false, url: url, legacyRealmURL: realm, defaults: env.defaults).start()
         let (session, scope) = try bind(store)
         let account = Sample.totp()
         let local = try row(account, session: session)
@@ -55,7 +55,7 @@ final class CloudInboxTests: AppTestCase {
         XCTAssertTrue(surviving.needsSync)
         XCTAssertEqual(try inbox.heldPackets(scope: scope).count, 2)
 
-        let reopened = VaultStore(inMemory: false, url: url, legacyRealmURL: realm, defaults: env.defaults)
+        let reopened = VaultStore(inMemory: false, url: url, legacyRealmURL: realm, defaults: env.defaults).start()
         let replay = CloudInbox(storage: reopened)
         var acknowledged = surviving
         acknowledged.needsSync = false

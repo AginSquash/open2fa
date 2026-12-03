@@ -50,6 +50,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                     let (dependencies, cloud, _) = UITestLaunch.dependencies(for: launch)
                     Task { @MainActor in
                         await UITestLaunch.seed(dependencies, cloud: cloud, launch: launch)
+                        guard self.window === window else { return }
                         self.showApp(AppModel(dependencies: dependencies), in: window)
                         self.open(connectionOptions.urlContexts)
                         self.updatePrivacyShield()
@@ -86,7 +87,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         open(URLContexts)
     }
 
-    private func showApp(_ app: AppModel, in window: UIWindow) {
+    func showApp(_ app: AppModel, in window: UIWindow) {
         appModel = app
         window.rootViewController = UIHostingController(rootView: RootView(app: app))
     }
@@ -111,9 +112,22 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     func sceneDidDisconnect(_ scene: UIScene) {
-        NotificationCenter.default.removeObserver(self, name: UIScreen.capturedDidChangeNotification, object: nil)
+        disconnectWindow()
+    }
+
+    /// The app model owns this window's session. Dropping the view alone can leave a
+    /// retained editor, a pending authentication, or the sync callback with access to it.
+    func disconnectWindow() {
         phase = .background
         updatePrivacyShield()
+        appModel?.lock()
+        appModel = nil
+        NotificationCenter.default.removeObserver(self, name: UIScreen.capturedDidChangeNotification, object: nil)
+        window?.isHidden = true
+        window?.rootViewController = nil
+        privacyShield?.removeFromSuperview()
+        privacyShield = nil
+        window = nil
     }
 
     func sceneDidBecomeActive(_ scene: UIScene) { apply(.active) }

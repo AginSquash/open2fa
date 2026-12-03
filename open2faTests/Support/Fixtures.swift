@@ -49,7 +49,7 @@ enum TestVault {
         app.installPreviewSession(try fastSession(storage: env.storage))
         if let editor = app.editor, !accounts.isEmpty {
             try editor.commitImport(editor.previewImport(accounts))
-            await editor.pendingReload?.value
+
         }
         return app
     }

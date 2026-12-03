@@ -34,6 +34,7 @@
 		B2FA10112C0F100100A01F11 /* CloudInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2FA10112C0F100100A01F11 /* CloudInbox.swift */; };
 		B2FA10302C0F100100A01F10 /* CloudReplacement.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2FA10302C0F100100A01F10 /* CloudReplacement.swift */; };
 		BF2D028A6C9BBB974FA99F63 /* VaultService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AF3176CCF51AB1E3892A952 /* VaultService.swift */; };
+		A58F011E7CE8BA5F01CA2092 /* VaultTransfer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A572517DC8D079811A94C07 /* VaultTransfer.swift */; };
 		CD0EF0242BDD554800F4FEB1 /* UserDefaultsService.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD0EF0232BDD554800F4FEB1 /* UserDefaultsService.swift */; };
 		CD0EF0262BDD74CC00F4FEB1 /* CloudKitService.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD0EF0252BDD74CC00F4FEB1 /* CloudKitService.swift */; };
 		CD104A312499897F005A8E47 /* PreferencesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD104A302499897F005A8E47 /* PreferencesView.swift */; };
@@ -96,6 +97,7 @@
 
 /* Begin PBXFileReference section */
 		1AF3176CCF51AB1E3892A952 /* VaultService.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VaultService.swift; sourceTree = "<group>"; };
+		3A572517DC8D079811A94C07 /* VaultTransfer.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VaultTransfer.swift; sourceTree = "<group>"; };
 		23F7F43C91EF97C1D4A8948A /* RootView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		2CC9A1FBA2E6F54A4A4B3797 /* View+Autofocus.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "View+Autofocus.swift"; sourceTree = "<group>"; };
 		466CCC514F8FDA2CF0F485A8 /* VaultHeader.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VaultHeader.swift; sourceTree = "<group>"; };
@@ -364,6 +366,7 @@
 				CD0EF0252BDD74CC00F4FEB1 /* CloudKitService.swift */,
 				CDEADD9A2BE637D600917B88 /* BiometricAuthService.swift */,
 				1AF3176CCF51AB1E3892A952 /* VaultService.swift */,
+				3A572517DC8D079811A94C07 /* VaultTransfer.swift */,
 				A11A00092C0F100100A01F09 /* VaultStore.swift */,
 				A2FA10102C0F100100A01F10 /* CloudConnection.swift */,
 				A2FA10302C0F100100A01F10 /* CloudReplacement.swift */,
@@ -593,6 +596,7 @@
 				CDA74CCC2BE30058007C8D62 /* ExportViewModel.swift in Sources */,
 				CDA74CC62BE1E05F007C8D62 /* ImportViewModel.swift in Sources */,
 				BF2D028A6C9BBB974FA99F63 /* VaultService.swift in Sources */,
+				A58F011E7CE8BA5F01CA2092 /* VaultTransfer.swift in Sources */,
 				B11B00012C0F100100A01F01 /* AppModel.swift in Sources */,
 				B11B00022C0F100100A01F02 /* LockController.swift in Sources */,
 				B11B00032C0F100100A01F03 /* Dependencies.swift in Sources */,

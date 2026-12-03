@@ -20,7 +20,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         guard ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] != "1" else { return true }
 #endif
         Dependencies.live.bootstrap()
-        if UserDefaultsService.get(key: .cloudSync) {
+        if Dependencies.live.preferences.get(key: .cloudSync) {
             application.registerForRemoteNotifications()
         }
         return true

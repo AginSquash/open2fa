@@ -27,30 +27,32 @@ public struct KDFParams: Codable, Equatable, Sendable {
     }
 }
 
-enum FileCryptoError: Error {
+public enum VaultCryptoError: Error {
     case derivationFailed
     case randomFailed
     case encryptFailed
 }
 
-enum FileCrypto {
-    static func randomBytes(_ count: Int) throws -> Data {
+// Separate callers supply their established account, key-wrapping and backup AAD.
+public enum VaultCryptography {
+    public static func randomBytes(_ count: Int) throws -> Data {
+        guard count > 0 else { throw VaultCryptoError.randomFailed }
         var data = Data(count: count)
         let status = data.withUnsafeMutableBytes { buffer -> OSStatus in
             guard let address = buffer.baseAddress else { return errSecAllocate }
             return SecRandomCopyBytes(kSecRandomDefault, count, address)
         }
-        guard status == errSecSuccess else { throw FileCryptoError.randomFailed }
+        guard status == errSecSuccess else { throw VaultCryptoError.randomFailed }
         return data
     }
 
-    static func saltData(stored: String, isBase64: Bool) -> Data? {
+    public static func saltData(stored: String, isBase64: Bool) -> Data? {
         if isBase64 { return Data(base64Encoded: stored) }
         guard !stored.isEmpty else { return nil }
         return Data(stored.utf8)
     }
 
-    static func deriveKey(password: String, salt: Data, iterations: Int) async throws -> Data {
+    public static func deriveKey(password: String, salt: Data, iterations: Int) async throws -> Data {
         let passwordBytes = Array(password.utf8)
         let saltBytes = [UInt8](salt)
         return try await Task.detached(priority: .userInitiated) {
@@ -58,7 +60,7 @@ enum FileCrypto {
         }.value
     }
 
-    static func seal(plaintext: Data, key: Data, aad: Data?) throws -> (iv: Data, ciphertext: Data) {
+    public static func seal(plaintext: Data, key: Data, aad: Data?) throws -> (iv: Data, ciphertext: Data) {
         let nonce = CryptoKit.AES.GCM.Nonce()
         let sealed: CryptoKit.AES.GCM.SealedBox
         if let aad {
@@ -69,11 +71,15 @@ enum FileCrypto {
         return (Data(nonce), sealed.ciphertext + sealed.tag)
     }
 
-    static func open(iv: Data, payload: Data, key: Data, cipherVersion: Int, aad: Data?) -> Data? {
-        if cipherVersion >= KDFParams.current.cipherVersion {
+    public static func open(iv: Data, payload: Data, key: Data, cipherVersion: Int, aad: Data?) -> Data? {
+        switch cipherVersion {
+        case KDFParams.current.cipherVersion:
             return openCryptoKit(iv: iv, payload: payload, key: key, aad: aad)
+        case KDFParams.legacy.cipherVersion:
+            return openLegacyGCM(iv: iv, payload: payload, key: key)
+        default:
+            return nil
         }
-        return openLegacyGCM(iv: iv, payload: payload, key: key)
     }
 
     private static func openCryptoKit(iv: Data, payload: Data, key: Data, aad: Data?) -> Data? {
@@ -104,7 +110,7 @@ enum FileCrypto {
     }
 
     private static func deriveKeyBlocking(password: [UInt8], salt: [UInt8], iterations: Int) throws -> Data {
-        guard !password.isEmpty, !salt.isEmpty, iterations > 0 else { throw FileCryptoError.derivationFailed }
+        guard !password.isEmpty, !salt.isEmpty, iterations > 0, let rounds = UInt32(exactly: iterations) else { throw VaultCryptoError.derivationFailed }
         var derived = Data(count: 32)
         let status: CCStatus = derived.withUnsafeMutableBytes { derivedBuf in
             password.withUnsafeBytes { passBuf in
@@ -116,14 +122,17 @@ enum FileCrypto {
                         saltBuf.bindMemory(to: UInt8.self).baseAddress,
                         salt.count,
                         CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256),
-                        UInt32(iterations),
+                        rounds,
                         derivedBuf.bindMemory(to: UInt8.self).baseAddress,
                         32
                     )
                 }
             }
         }
-        guard status == CCStatus(kCCSuccess) else { throw FileCryptoError.derivationFailed }
+        guard status == CCStatus(kCCSuccess) else { throw VaultCryptoError.derivationFailed }
         return derived
     }
 }
+
+// Internal name used by the backup reader.
+typealias FileCrypto = VaultCryptography

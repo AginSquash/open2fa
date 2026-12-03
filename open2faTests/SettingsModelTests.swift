@@ -35,8 +35,8 @@ final class SettingsModelTests: AppTestCase {
     }
 
     func testInitReadsFlagsAndCloud() async throws {
-        UserDefaultsService.set(true, forKey: .storageLocalKeychainEnable)
-        UserDefaultsService.set(true, for: .hideCodesUntilTap)
+        env.preferences.set(true, forKey: .storageLocalKeychainEnable)
+        env.preferences.set(true, for: .hideCodesUntilTap)
         env.cloud.accountStatus = .noAccount
         env.cloud.header = try TestVault.fastSession(storage: VaultStore(inMemory: true)).header
         let settings = try await makeSettings()
@@ -70,7 +70,7 @@ final class SettingsModelTests: AppTestCase {
         settings.onChangeLocalKeychain(false)
         XCTAssertTrue(settings.isEnableLocalKeychain)
         XCTAssertNotNil(settings.keychainError)
-        XCTAssertTrue(UserDefaultsService.get(key: .storageLocalKeychainEnable))
+        XCTAssertTrue(env.preferences.get(key: .storageLocalKeychainEnable))
         XCTAssertNotNil(try env.keychain.getKey(context: LAContext()))
     }
 
@@ -80,7 +80,7 @@ final class SettingsModelTests: AppTestCase {
         settings.onChangeCloudSync(true)
         await waitUntil { !settings.cloudBusy }
         XCTAssertEqual(env.cloud.claimCount, 1)
-        XCTAssertTrue(UserDefaultsService.get(key: .cloudSync))
+        XCTAssertTrue(env.preferences.get(key: .cloudSync))
         XCTAssertEqual(try env.storage.cloudBinding()?.accountID, env.cloud.accountID)
         settings.stopCloudSync()
 
@@ -105,7 +105,7 @@ final class SettingsModelTests: AppTestCase {
         settings.mergeWithCloud()
         await waitUntil { !settings.cloudBusy }
         XCTAssertEqual(try env.storage.vaultHeader(), newer)
-        XCTAssertTrue(UserDefaultsService.get(key: .cloudSync))
+        XCTAssertTrue(env.preferences.get(key: .cloudSync))
 
         settings.stopCloudSync()
         settings.showCloudChoiceAlert = false
@@ -125,7 +125,7 @@ final class SettingsModelTests: AppTestCase {
         await waitUntil { settings.showCloudChoiceAlert }
         settings.mergeWithCloud()
         await waitUntil { settings.showCloudPassword }
-        XCTAssertFalse(UserDefaultsService.get(key: .cloudSync))
+        XCTAssertFalse(env.preferences.get(key: .cloudSync))
         XCTAssertNil(try env.storage.cloudBinding())
         XCTAssertNil(env.cloud.header?.authenticator)
         settings.cloudPassword = "wrong password"
@@ -137,7 +137,7 @@ final class SettingsModelTests: AppTestCase {
         settings.cloudPassword = TestVault.password
         settings.mergeWithCloud()
         await waitUntil { !settings.cloudBusy }
-        XCTAssertTrue(UserDefaultsService.get(key: .cloudSync))
+        XCTAssertTrue(env.preferences.get(key: .cloudSync))
         XCTAssertTrue(env.cloud.header?.isAuthentic(dek: local.dek) == true)
         XCTAssertTrue(settings.cloudPassword.isEmpty)
     }
@@ -158,44 +158,44 @@ final class SettingsModelTests: AppTestCase {
         settings.deleteRemoteData()
         await waitUntil { !settings.cloudBusy }
         XCTAssertEqual(env.cloud.deleteMetadataCount, 2)
-        XCTAssertFalse(UserDefaultsService.get(key: .cloudSync))
+        XCTAssertFalse(env.preferences.get(key: .cloudSync))
         XCTAssertNil(try env.storage.cloudBinding())
     }
 
     func testSyncStatusAndReminder() async throws {
-        UserDefaultsService.set(Date(timeIntervalSince1970: 10), for: .lastCloudSync)
+        env.preferences.set(Date(timeIntervalSince1970: 10), for: .lastCloudSync)
         var settings = try await makeSettings()
         XCTAssertTrue(settings.syncStatusText.contains("10") || !settings.syncStatusText.isEmpty)
         env.cloud.accountStatus = .noAccount
         settings = try await makeSettings()
         XCTAssertFalse(settings.syncStatusText.isEmpty)
 
-        UserDefaultsService.set(true, forKey: .cloudSync)
+        env.preferences.set(true, forKey: .cloudSync)
         settings = try await makeSettings()
         XCTAssertFalse(settings.backupReminder)
-        UserDefaultsService.set(false, forKey: .cloudSync)
-        UserDefaultsService.set(Date().addingTimeInterval(3600), for: .backupReminderDismissedUntil)
+        env.preferences.set(false, forKey: .cloudSync)
+        env.preferences.set(Date().addingTimeInterval(3600), for: .backupReminderDismissedUntil)
         settings = try await makeSettings()
         XCTAssertFalse(settings.backupReminder)
-        UserDefaultsService.set(nil, for: .backupReminderDismissedUntil)
-        UserDefaultsService.set(true, forKey: .alreadyInited)
+        env.preferences.set(nil, for: .backupReminderDismissedUntil)
+        env.preferences.set(true, forKey: .alreadyInited)
         settings = try await makeSettings()
         XCTAssertTrue(settings.backupReminder)
-        UserDefaultsService.set(Date().addingTimeInterval(-15 * 24 * 60 * 60), for: .lastBackup)
+        env.preferences.set(Date().addingTimeInterval(-15 * 24 * 60 * 60), for: .lastBackup)
         settings = try await makeSettings()
         XCTAssertTrue(settings.backupReminder)
-        UserDefaultsService.set(Date().addingTimeInterval(-13 * 24 * 60 * 60), for: .lastBackup)
+        env.preferences.set(Date().addingTimeInterval(-13 * 24 * 60 * 60), for: .lastBackup)
         settings = try await makeSettings()
         XCTAssertFalse(settings.backupReminder)
         settings.dismissBackupReminder()
-        let until = try XCTUnwrap(UserDefaultsService.date(.backupReminderDismissedUntil))
+        let until = try XCTUnwrap(env.preferences.date(.backupReminderDismissedUntil))
         XCTAssertEqual(until.timeIntervalSinceNow, 14 * 24 * 60 * 60, accuracy: 5)
     }
 
     func testFilesAndExport() async throws {
         let settings = try await makeSettings()
         settings.setHideCodes(true)
-        XCTAssertTrue(UserDefaultsService.bool(.hideCodesUntilTap))
+        XCTAssertTrue(env.preferences.bool(.hideCodesUntilTap))
         do {
             _ = try await settings.exportBackup(password: "nope")
             XCTFail()
@@ -207,13 +207,14 @@ final class SettingsModelTests: AppTestCase {
         let app = AppModel(dependencies: exportDeps.dependencies)
         app.installPreviewSession(real)
         try app.editor?.add(name: "one", issuer: "", secret: Sample.secretBase32)
-        await app.editor?.pendingReload?.value
+
         let exported = try await XCTUnwrap(app.settings).exportBackup(password: TestVault.password)
         let opened = try await BackupReader.accounts(from: JSONEncoder().encode(exported.file), password: TestVault.password)
         XCTAssertEqual(opened.count, exported.count)
-        XCTAssertNil(UserDefaultsService.date(.lastBackup))
+        XCTAssertNil(exportDeps.preferences.date(.lastBackup))
         app.settings?.backupFileSaved()
-        XCTAssertNotNil(UserDefaultsService.date(.lastBackup))
+        XCTAssertNotNil(exportDeps.preferences.date(.lastBackup))
+        XCTAssertNil(env.preferences.date(.lastBackup))
         XCTAssertFalse(app.settings?.backupReminder ?? true)
 
         let broken = AccountRecord(id: "bad", iv: Data(repeating: 1, count: 12), accountData: Data(repeating: 2, count: 40), cipherVersion: 2, isDeleted: false)
@@ -395,12 +396,12 @@ final class CloudReplacementTests: AppTestCase {
         let header = try await env.cloud.fetchVaultHeader()
         XCTAssertNil(header)
         XCTAssertNil(try reopened.vaultHeader())
-        XCTAssertFalse(UserDefaultsService.get(key: .cloudSync))
+        XCTAssertFalse(env.preferences.get(key: .cloudSync))
     }
 
     private func reopen() -> VaultStore {
         VaultStore(inMemory: false, url: env.folder.appendingPathComponent("replacement.store"),
-                   legacyRealmURL: env.folder.appendingPathComponent("absent.realm"), defaults: env.defaults)
+                   legacyRealmURL: env.folder.appendingPathComponent("absent.realm"), defaults: env.defaults).start()
     }
 
     private func encrypted(_ account: AccountData, session: VaultSession) throws -> AccountRecord {

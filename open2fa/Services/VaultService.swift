@@ -30,6 +30,8 @@ final class VaultService {
 
     let keychain: KeychainService
     let storage: VaultStore
+    var preferences: UserDefaultsService { storage.preferences }
+    private var startupKeychainError: KeychainOperationError?
     private let cloud: any CloudGateway
     private let biometrics: any BiometricAuthenticating
     private let cloudEnabled: () -> Bool
@@ -45,19 +47,39 @@ final class VaultService {
         self.cloudEnabled = cloudEnabled
     }
 
-    func state() -> VaultState {
-        guard !storage.migrationFailed else { return .needsRecovery }
+    enum StartupAction { case startSync, resumeReplacement }
+
+    func prepareStartup() -> StartupAction? {
+        startupKeychainError = nil
+        let inspection = inspectStartup()
+        switch inspection.state {
+        case .uninitialized:
+            // A reinstall may leave biometric or incomplete legacy items in Keychain.
+            do { try keychain.reset() }
+            catch { startupKeychainError = error as? KeychainOperationError ?? .remove(error); return nil }
+        case .v2: preferences.set(true, forKey: .alreadyInited)
+        case .v1: break
+        case .needsRecovery, .keychainUnavailable: return nil
+        }
+        return inspection.action
+    }
+
+    func state() -> VaultState { inspectStartup().state }
+
+    private func inspectStartup() -> (state: VaultState, action: StartupAction?) {
+        if let startupKeychainError { return (.keychainUnavailable(startupKeychainError), nil) }
         do {
-            let header = try storage.vaultHeader()
-            let accounts = try storage.accounts()
-            if let header { return .v2(header) }
-            if try keychain.hasV1Vault { return .v1 }
-            if !accounts.isEmpty || UserDefaultsService.get(key: .alreadyInited) { return .needsRecovery }
-            return .uninitialized
+            let header = try storage.startupHeader()
+            let action: StartupAction = try storage.cloudReplacement() == nil ? .startSync : .resumeReplacement
+            let occupied = try storage.containsAccounts()
+            if let header { return (.v2(header), action) }
+            if try keychain.hasV1Vault { return (.v1, action) }
+            if occupied || preferences.get(key: .alreadyInited) { return (.needsRecovery, nil) }
+            return (.uninitialized, action)
         } catch let error as KeychainOperationError {
-            return .keychainUnavailable(error)
+            return (.keychainUnavailable(error), nil)
         } catch {
-            return .needsRecovery
+            return (.needsRecovery, nil)
         }
     }
 
@@ -150,6 +172,7 @@ final class VaultService {
         } else {
             try storage.saveVaultHeader(header)
         }
+        preferences.set(true, forKey: .alreadyInited)
         if saveKey { try keychain.setKey(dek) }
         return VaultSession(dek: dek, legacyKey: nil, header: header)
     }
@@ -191,7 +214,7 @@ final class VaultService {
         } else if opened != local {
             try storage.saveVaultHeader(opened, replacing: local)
         }
-        if saveKey && !UserDefaultsService.get(key: .biometricKeyStored) {
+        if saveKey && !preferences.get(key: .biometricKeyStored) {
             try keychain.setKey(dek)
         }
         return VaultSession(dek: dek, legacyKey: opened.unwrapLegacyKey(dek: dek), header: opened)
@@ -456,7 +479,7 @@ final class VaultService {
     private func maintainCloudHeader(for session: VaultSession) {
         let header = session.header
         guard cloudEnabled(), let tag = header.authenticator, header.isAuthentic(dek: session.dek),
-              UserDefaultsService.cleanedCloudHeader != tag, legacyCleanupTask == nil else { return }
+              preferences.cleanedCloudHeader != tag, legacyCleanupTask == nil else { return }
         let binding: CloudBinding?
         do { binding = try storage.cloudBinding() } catch { return }
         let legacyKey = header.unwrapLegacyKey(dek: session.dek)
@@ -475,7 +498,7 @@ final class VaultService {
                     guard await mayReadCloud(account: account, binding: binding) else { return }
                     try await cloud.deleteLegacyVaultRecords(for: header, legacyKey: legacyKey)
                 }
-                if await mayReadCloud(account: account, binding: binding) { UserDefaultsService.cleanedCloudHeader = tag }
+                if await mayReadCloud(account: account, binding: binding) { preferences.cleanedCloudHeader = tag }
             } catch {
                 _debugPrint("iCloud header maintenance deferred until the next unlock")
             }

@@ -44,7 +44,7 @@ final class SyncCoordinator {
     }
 
     func startIfEnabled() {
-        guard syncingEnabled, UserDefaultsService.get(key: .cloudSync) else { return }
+        guard syncingEnabled, storage.preferences.get(key: .cloudSync) else { return }
         Task { await startVerified(pull: true) }
     }
 
@@ -94,7 +94,7 @@ final class SyncCoordinator {
     func accountDidChange() {
         stop()
         connection.invalidate()
-        UserDefaultsService.set(false, forKey: .cloudSync)
+        storage.preferences.set(false, forKey: .cloudSync)
         accountStatus = nil
     }
 
@@ -137,7 +137,7 @@ final class SyncCoordinator {
         guard let dict = userInfo as? [String: NSObject],
               let notification = CKNotification(fromRemoteNotificationDictionary: dict),
               notification.subscriptionID == nil || notification.subscriptionID == AccountSyncEngine.legacySubscriptionID,
-              UserDefaultsService.get(key: .cloudSync) else { return .noData }
+              storage.preferences.get(key: .cloudSync) else { return .noData }
         if engine == nil { await startVerified(pull: false) }
         guard let engine else { return lastError == nil ? .noData : .failed }
         return await engine.fetch()
@@ -150,7 +150,7 @@ final class SyncCoordinator {
     fileprivate func noteSyncSuccess() {
         lastSync = Date()
         lastError = nil
-        UserDefaultsService.set(lastSync, for: .lastCloudSync)
+        storage.preferences.set(lastSync, for: .lastCloudSync)
     }
 
     func connectionFailed(_ error: Error) {

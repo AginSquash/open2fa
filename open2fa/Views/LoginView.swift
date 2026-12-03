@@ -29,11 +29,13 @@ struct LoginView: View {
     var body: some View {
         NavigationStack {
             if vm.needsRecovery {
-                ContentUnavailableView(
-                    "Vault needs recovery",
-                    systemImage: "lock.trianglebadge.exclamationmark",
-                    description: Text("Open2FA could not read this vault. Reopen the app to retry. You can also restore a backup on another device.")
-                )
+                ContentUnavailableView {
+                    Label("Vault needs recovery", systemImage: "lock.trianglebadge.exclamationmark")
+                } description: {
+                    Text("Open2FA could not read this vault. Reopen the app to retry. You can also restore a backup on another device.")
+                } actions: {
+                    Button("Retry", action: vm.retryStartup)
+                }
                 .accessibilityIdentifier("login.recovery")
             } else {
                 loginForm

@@ -8,9 +8,9 @@ final class AppModelTests: XCTestCase {
         defer { env.tearDown() }
         let empty = AppModel(dependencies: env.dependencies)
         XCTAssertEqual(empty.phase, .onboarding)
-        UserDefaultsService.set(true, forKey: .alreadyInited)
+        env.preferences.set(true, forKey: .alreadyInited)
         XCTAssertEqual(AppModel(dependencies: env.dependencies).phase, .locked)
-        UserDefaultsService.set(false, forKey: .alreadyInited)
+        env.preferences.set(false, forKey: .alreadyInited)
         _ = try TestVault.fastSession(storage: env.storage)
         XCTAssertEqual(AppModel(dependencies: env.dependencies).phase, .locked)
 
@@ -18,7 +18,7 @@ final class AppModelTests: XCTestCase {
         let session = try TestVault.fastSession(storage: env.storage)
         app.installPreviewSession(session)
         try app.editor?.add(name: "one", issuer: "GitHub", secret: Sample.secretBase32)
-        await app.editor?.pendingReload?.value
+
         XCTAssertEqual(app.phase, .unlocked)
         XCTAssertFalse(app.codes.codes.isEmpty)
         XCTAssertTrue(app.codes.isActive)
@@ -33,7 +33,7 @@ final class AppModelTests: XCTestCase {
         let clock = ManualClock(Date(timeIntervalSince1970: 1_000))
         let env = makeTestDependencies(clock: clock)
         defer { env.tearDown() }
-        UserDefaultsService.set(60, for: .lockTimeout)
+        env.preferences.set(60, for: .lockTimeout)
         _ = try await env.vault.unlock(password: TestVault.password, saveKey: true, enforcePolicy: true)
         let app = AppModel(dependencies: env.dependencies)
         try await app.unlockWithBiometrics()
@@ -46,11 +46,11 @@ final class AppModelTests: XCTestCase {
 
         app.noteScenePhase(.background)
         clock.advance(61)
-        UserDefaultsService.set(false, forKey: .storageLocalKeychainEnable)
+        env.preferences.set(false, forKey: .storageLocalKeychainEnable)
         app.noteScenePhase(.active)
         await waitUntil { app.phase == .locked }
 
-        UserDefaultsService.set(true, forKey: .storageLocalKeychainEnable)
+        env.preferences.set(true, forKey: .storageLocalKeychainEnable)
         try await app.unlockWithBiometrics()
         app.noteScenePhase(.background)
         clock.advance(61)
@@ -66,7 +66,7 @@ final class AppModelTests: XCTestCase {
         let clock = ManualClock(Date(timeIntervalSince1970: 59))
         let env = makeTestDependencies(clock: clock, cloudEnabled: true)
         defer { env.tearDown() }
-        UserDefaultsService.set(true, for: .widgetNames)
+        env.preferences.set(true, for: .widgetNames)
         let app = try await TestVault.unlockedApp(env: env, accounts: [Sample.totp(name: "one")])
         let widget = env.folder.appendingPathComponent("widget.json")
         XCTAssertFalse(FileManager.default.fileExists(atPath: widget.path))

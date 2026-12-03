@@ -98,6 +98,8 @@ enum VaultStoreError: Error {
 
 @MainActor
 final class VaultStore {
+    nonisolated static let changedIDsKey = "changedAccountIDs"
+    nonisolated static let originKey = "accountChangeOrigin"
     nonisolated static let pendingIDsKey = "pendingAccountIDs"
 
     enum Checkpoint: Equatable {
@@ -114,15 +116,25 @@ final class VaultStore {
     var migrationFailed: Bool { startupError != nil }
     private let diskURL: URL?
     private let legacyURL: URL
-    private let defaults: UserDefaults
+    let preferences: UserDefaultsService
+    private var defaults: UserDefaults { preferences.defaults }
     private let checkpoint: (Checkpoint) throws -> Void
 
     init(inMemory: Bool, url: URL? = nil, legacyRealmURL: URL? = nil,
-         defaults: UserDefaults = UserDefaultsService.defaults, checkpoint: @escaping (Checkpoint) throws -> Void = { _ in }) {
+         defaults: UserDefaults? = nil, checkpoint: @escaping (Checkpoint) throws -> Void = { _ in }) {
         diskURL = inMemory ? nil : (url ?? Self.storeURL())
         legacyURL = legacyRealmURL ?? RealmMigrator.legacyFileURL
-        self.defaults = defaults
+        self.preferences = UserDefaultsService(defaults ?? (inMemory ? UserDefaultsService.isolatedSuite() : .standard))
         self.checkpoint = checkpoint
+        if inMemory { start() }
+    }
+
+    /// Opening a disk database and copying Realm are explicit startup operations. A transient
+    /// failure leaves reads closed and can be retried on this same store.
+    @discardableResult
+    func start() -> Self {
+        guard container == nil else { return self }
+        startupError = nil
         do {
             if let diskURL {
                 try FileManager.default.createDirectory(at: diskURL.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -133,8 +145,10 @@ final class VaultStore {
                 try RealmMigrator.migrateIfNeeded(into: self, fileURL: legacyURL, defaults: defaults)
             }
         } catch {
+            container = nil
             startupError = error
         }
+        return self
     }
 
     private static func open(at url: URL?) throws -> ModelContainer {
@@ -212,21 +226,57 @@ final class VaultStore {
         return try fetchAccount(id, in: context()).map { try Self.checkedRecord($0.record) }
     }
 
-    func hasLiveCiphertext() throws -> Bool {
-        try accounts().contains(where: \.isLive)
+    /// Check integrity and presence without materializing the ciphertext of every account.
+    func containsAccounts(liveOnly: Bool = false) throws -> Bool {
+        let context = try context()
+        try checkpoint(.readAccounts)
+        let current = KDFParams.current.cipherVersion
+        let empty = Data()
+        var invalid = FetchDescriptor<StoredAccount>(predicate: #Predicate {
+            ($0.cipherVersion != 1 && $0.cipherVersion != current) || (!$0.tombstone && $0.accountData == empty)
+        })
+        invalid.fetchLimit = 1
+        if let row = try context.fetch(invalid).first { _ = try Self.checkedRecord(row.record) }
+
+        var rows = FetchDescriptor<StoredAccount>()
+        if liveOnly { rows.predicate = #Predicate { !$0.tombstone } }
+        rows.fetchLimit = 1
+        return try !context.fetchIdentifiers(rows).isEmpty
+    }
+
+    func hasLiveCiphertext() throws -> Bool { try containsAccounts(liveOnly: true) }
+
+    private func storedAccounts(_ ids: Set<String>, in context: ModelContext) throws -> [String: StoredAccount] {
+        let keys = Array(ids)
+        var rows: [String: StoredAccount] = [:]
+        for offset in stride(from: 0, to: keys.count, by: 500) {
+            let group = Array(keys[offset..<min(offset + 500, keys.count)])
+            let query = FetchDescriptor<StoredAccount>(predicate: #Predicate { group.contains($0.id) })
+            for row in try context.fetch(query) { rows[row.id] = row }
+        }
+        return rows
+    }
+
+    func accounts(ids: Set<String>) throws -> [AccountRecord] {
+        try checkpoint(.readAccounts)
+        return try storedAccounts(ids, in: context()).values.map { try Self.checkedRecord($0.record) }
     }
 
     func upsert(_ records: [AccountRecord]) throws {
         let context = try context()
         guard !records.isEmpty else { return }
+        let ids = Set(records.map(\.id))
+        var rows = try storedAccounts(ids, in: context)
         for record in records {
-            if let existing = try fetchAccount(record.id, in: context) {
+            if let existing = rows[record.id] {
                 existing.fill(record)
             } else {
-                context.insert(StoredAccount(record))
+                let row = StoredAccount(record)
+                rows[row.id] = row
+                context.insert(row)
             }
         }
-        try saveChanges(in: context)
+        try saveChanges(in: context, changedIDs: Array(ids))
     }
 
     func pendingAccounts() throws -> [AccountRecord] {
@@ -237,7 +287,7 @@ final class VaultStore {
 
     /// The ciphertext, tombstone and durable send obligation change in a single save.
     func saveLocalChanges(_ changes: [AccountRecord], expectedImportRows: [AccountRecord]? = nil,
-                          creating header: VaultHeader? = nil) throws {
+                          creating header: VaultHeader? = nil, origin: UUID? = nil) throws {
         let context = try context()
         if let expectedImportRows {
             let actual = try records(in: context).sorted { $0.id < $1.id }
@@ -251,10 +301,12 @@ final class VaultStore {
             try writeHeader(header, in: context)
         }
         guard !changes.isEmpty || header != nil else { return }
+        let ids = Array(Set(changes.map(\.id)))
+        var rows = try storedAccounts(Set(ids), in: context)
         for change in changes {
             var record = try Self.checkedRecord(change)
             let stored: StoredAccount
-            if let existing = try fetchAccount(record.id, in: context) {
+            if let existing = rows[record.id] {
                 record.systemFields = existing.systemFields
                 existing.fill(record)
                 stored = existing
@@ -263,11 +315,12 @@ final class VaultStore {
                 record.localRevision = 0
                 stored = StoredAccount(record)
                 context.insert(stored)
+                rows[stored.id] = stored
             }
             try stored.markForUpload()
         }
         if expectedImportRows != nil { try checkpoint(.commitImport) }
-        try saveChanges(in: context, pendingIDs: changes.map(\.id))
+        try saveChanges(in: context, pendingIDs: ids, changedIDs: ids, origin: origin)
     }
 
     func enqueueAll(clearSystemFields: Bool) throws -> [String] {
@@ -319,10 +372,19 @@ final class VaultStore {
         return header
     }
 
-    private func header(in context: ModelContext) throws -> VaultHeader? {
+    private func header(in context: ModelContext, checkingJournals: Bool = false) throws -> VaultHeader? {
         try checkpoint(.readHeader)
         guard let stored = try fetchHeader(in: context) else { return nil }
+        if checkingJournals {
+            let decoder = JSONDecoder()
+            if let bytes = stored.cloudBinding { _ = try decoder.decode(CloudBinding.self, from: bytes) }
+            if let bytes = stored.pendingPasswordChange { _ = try decoder.decode(PendingPasswordChange.self, from: bytes) }
+        }
         return try Self.decodeHeader(stored.payload)
+    }
+
+    func startupHeader() throws -> VaultHeader? {
+        try header(in: context(), checkingJournals: true)
     }
 
     func vaultHeader() throws -> VaultHeader? {
@@ -448,15 +510,15 @@ final class VaultStore {
         }
         try writeHeader(header, in: context)
         try checkpoint(.commitCipherMigration)
-        try saveChanges(in: context, pendingIDs: ids)
+        try saveChanges(in: context, pendingIDs: ids, changedIDs: ids)
     }
 
-    func applyUpdates(_ updates: [AccountBlobUpdate], replacing originals: [String: AccountRecord]) throws {
+    func applyUpdates(_ updates: [AccountBlobUpdate], replacing originals: [String: AccountRecord], origin: UUID? = nil) throws {
         let context = try context()
         guard !updates.isEmpty else { return }
         let ids = try updateBlobs(updates, in: context, replacing: originals)
         guard !ids.isEmpty else { return }
-        try saveChanges(in: context, pendingIDs: ids)
+        try saveChanges(in: context, pendingIDs: ids, changedIDs: ids, origin: origin)
     }
 
     private func updateBlobs(_ updates: [AccountBlobUpdate], in context: ModelContext,
@@ -475,10 +537,13 @@ final class VaultStore {
         return ids
     }
 
-    func saveChanges(in context: ModelContext, pendingIDs: [String] = []) throws {
+    func saveChanges(in context: ModelContext, pendingIDs: [String] = [], changedIDs: [String]? = nil, origin: UUID? = nil) throws {
         try context.save()
         accountGeneration &+= 1
-        NotificationCenter.default.post(name: .vaultStoreDidChange, object: self)
+        var info: [String: Any] = [:]
+        info[Self.changedIDsKey] = changedIDs
+        info[Self.originKey] = origin
+        NotificationCenter.default.post(name: .vaultStoreDidChange, object: self, userInfo: info)
         notifyPending(pendingIDs)
     }
 

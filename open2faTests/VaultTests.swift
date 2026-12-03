@@ -13,8 +13,8 @@ final class VaultTests: AppTestCase {
     override func setUp() async throws {
         try await super.setUp()
         try keychain.reset()
-        UserDefaultsService.set(false, forKey: .alreadyInited)
-        UserDefaultsService.set(false, forKey: .cloudSync)
+        env.preferences.set(false, forKey: .alreadyInited)
+        env.preferences.set(false, forKey: .cloudSync)
     }
 
     override func tearDown() async throws {
@@ -59,7 +59,7 @@ final class VaultTests: AppTestCase {
     }
 
     func testMissingHeaderOnInitedVaultNeedsRecovery() async {
-        UserDefaultsService.set(true, forKey: .alreadyInited)
+        env.preferences.set(true, forKey: .alreadyInited)
         do {
             _ = try await vault.unlock(password: password, saveKey: false, enforcePolicy: false)
             XCTFail("must not silently create a new vault")

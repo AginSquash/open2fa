@@ -17,8 +17,8 @@ class BiometricAuthService {
         case keychainNotSet
     }
     
-    static func authenticatedContext() async throws -> LAContext {
-        guard UserDefaultsService.get(key: .storageLocalKeychainEnable) else { throw BAError.keychainNotSet }
+    static func authenticatedContext(preferences: UserDefaultsService) async throws -> LAContext {
+        guard preferences.get(key: .storageLocalKeychainEnable) else { throw BAError.keychainNotSet }
         let context = LAContext()
         // No reuse window: unlocking the device a moment ago must not unlock the vault.
         context.touchIDAuthenticationAllowableReuseDuration = 0
@@ -35,10 +35,7 @@ class BiometricAuthService {
         return context
     }
 
-    static func tryBiometricAuth() async throws -> Bool {
-        _ = try await authenticatedContext()
-        return true
-    }
+
 }
 
 @MainActor
@@ -49,6 +46,9 @@ protocol BiometricAuthenticating: AnyObject {
 
 @MainActor
 final class LiveBiometrics: BiometricAuthenticating {
+    private let preferences: UserDefaultsService
+    init(preferences: UserDefaultsService) { self.preferences = preferences }
+
     var biometryType: LABiometryType {
         let context = LAContext()
         _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
@@ -56,7 +56,7 @@ final class LiveBiometrics: BiometricAuthenticating {
     }
 
     func authenticatedContext() async throws -> LAContext {
-        try await BiometricAuthService.authenticatedContext()
+        try await BiometricAuthService.authenticatedContext(preferences: preferences)
     }
 }
 

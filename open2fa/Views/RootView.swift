@@ -16,6 +16,7 @@ struct RootView: View {
             }
         }
         .environment(app)
+        .defaultAppStorage(app.dependencies.preferences.defaults)
         .alert("iCloud", isPresented: Binding(
             get: { app.cloudConnectionMessage != nil },
             set: { if !$0 { app.cloudConnectionMessage = nil } }

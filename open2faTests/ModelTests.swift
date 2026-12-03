@@ -86,11 +86,15 @@ final class ModelTests: AppTestCase {
     }
 
     func testAppSettingsDefaultTimeout() {
-        _ = AppSettings()
-        XCTAssertEqual(UserDefaultsService.double(.lockTimeout), 60)
-        UserDefaultsService.set(15, for: .lockTimeout)
-        _ = AppSettings()
-        XCTAssertEqual(UserDefaultsService.double(.lockTimeout), 15)
+        AppSettings.registerDefaults(in: env.preferences)
+        #if targetEnvironment(macCatalyst)
+        XCTAssertEqual(env.preferences.double(.lockTimeout), 300)
+        #else
+        XCTAssertEqual(env.preferences.double(.lockTimeout), 60)
+        #endif
+        env.preferences.set(15, for: .lockTimeout)
+        AppSettings.registerDefaults(in: env.preferences)
+        XCTAssertEqual(env.preferences.double(.lockTimeout), 15)
     }
 
     func testDocumentAndPublicDataRoundTrip() throws {

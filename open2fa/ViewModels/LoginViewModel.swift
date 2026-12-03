@@ -28,9 +28,7 @@ class LoginViewModel: ObservableObject {
     @Published var publicEncryptData: PublicEncryptData? = nil
     private var candidate: CloudVaultPreview?
     @Published var isLoadedFromCloud: Bool = false
-    @Published var isFirstRun: Bool
-    
-    var appSettings = AppSettings()
+    @Published var isFirstRun = false
     
     var isDisableLoginButton: Bool {
         if needsRecovery || enteredPassword.isEmpty || isUnlocking { return true }
@@ -46,40 +44,40 @@ class LoginViewModel: ObservableObject {
     
     init(app: AppModel) {
         self.app = app
+        let biometricType = LAContext.BiometricType(biometryType: app.dependencies.biometrics.biometryType)
+        availableBiometricAuth = biometricType.rawValue
+        availableBiometricAuthImg = biometricType.rawValue.lowercased()
+
+        readStartupState()
+    }
+
+    func retryStartup() {
+        app.retryStartup()
+        readStartupState()
+    }
+
+    private func readStartupState() {
+        needsRecovery = false
+        isFirstRun = false
+        isLegacyVault = false
+        errorDiscription = nil
         switch app.dependencies.vault.state() {
         case .needsRecovery:
-            self.isFirstRun = false
             self.needsRecovery = true
         case .keychainUnavailable(let error):
-            self.isFirstRun = false
+            needsRecovery = true
             self.errorDiscription = .init(error: .vault, message: error.localizedDescription)
         case .uninitialized:
             self.isFirstRun = true
         case .v1:
-            self.isFirstRun = false
             self.isLegacyVault = true
-        case .v2:
-            self.isFirstRun = false
-            UserDefaultsService.set(true, forKey: .alreadyInited)
+        case .v2: break
         }
         
-        let biometricType = LAContext.BiometricType(biometryType: app.dependencies.biometrics.biometryType)
-        availableBiometricAuth = biometricType.rawValue
-        availableBiometricAuthImg = biometricType.rawValue.lowercased()
-        
         if isFirstRun {
-            // Leftovers from a previous install survive in the Keychain; Realm is gone with the app.
-            do {
-                try app.dependencies.keychain.reset()
-            } catch {
-                needsRecovery = true
-                isFirstRun = false
-                errorDiscription = .init(error: .vault, message: error.localizedDescription)
-                return
-            }
             Task { await getSavedFromCloud() }
         } else {
-            self.isEnablelocalKeychain = UserDefaultsService.get(key: .storageLocalKeychainEnable)
+            self.isEnablelocalKeychain = app.dependencies.preferences.get(key: .storageLocalKeychainEnable)
         }
     }
     
@@ -99,9 +97,9 @@ class LoginViewModel: ObservableObject {
                     try await app.unlock(password: password, saveKey: saveKey, enforcePolicy: firstRun)
                 }
                 if firstRun || isLoadedFromCloud {
-                    UserDefaultsService.set(saveKey, forKey: .storageLocalKeychainEnable)
+                    app.dependencies.preferences.set(saveKey, forKey: .storageLocalKeychainEnable)
                 }
-                UserDefaultsService.set(true, forKey: .alreadyInited)
+                app.dependencies.preferences.set(true, forKey: .alreadyInited)
                 self.isLegacyVault = false
                 self.enteredPassword = ""
                 self.enteredPasswordSecond = ""
@@ -167,7 +165,7 @@ class LoginViewModel: ObservableObject {
             try await preview.checkCurrent(in: app.dependencies.cloud)
             let session = try await app.dependencies.connection.restore(expected: header, password: password, account: preview.account)
             if saveKey { try app.dependencies.keychain.setKey(session.dek) }
-            UserDefaultsService.set(true, forKey: .cloudSync)
+            app.dependencies.preferences.set(true, forKey: .cloudSync)
             try await app.finishUnlock(session)
             await app.dependencies.sync.startVerified(pull: true)
             return
@@ -249,7 +247,7 @@ class LoginViewModel: ObservableObject {
     func importHandler(_ result: Bool) {
         if result {
             isFirstRun = false
-            isEnablelocalKeychain = UserDefaultsService.get(key: .storageLocalKeychainEnable)
+            isEnablelocalKeychain = app.dependencies.preferences.get(key: .storageLocalKeychainEnable)
             tryBiometricAuth()
         }
     }

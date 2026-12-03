@@ -39,29 +39,6 @@ final class StoredCloudPacket {
     }
 }
 
-/// Keep pending local edits and avoid trusting the unencrypted clock to break ties. The selected
-/// HOTP payload always carries the largest counter observed for the same secret and account.
-enum CloudAccountMerge {
-    struct Result {
-        var account: AccountData
-        var needsReview: Bool
-    }
-
-    static func resolve(local: AccountData, remote: AccountData, pending: Bool,
-                        localModified: Date, remoteModified: Date) -> Result {
-        if local == remote { return Result(account: local, needsReview: false) }
-        let localNewer = local.modified_date > remote.modified_date
-        let reversedClocks = localNewer && localModified < remoteModified
-            || local.modified_date < remote.modified_date && localModified > remoteModified
-        let ambiguous = pending || local.modified_date == remote.modified_date || reversedClocks
-        var result = ambiguous || localNewer ? local : remote
-        if local.type == .HOTP, remote.type == .HOTP, local.secret == remote.secret {
-            result.counter = max(local.counter, remote.counter)
-        }
-        return Result(account: result, needsReview: ambiguous)
-    }
-}
-
 @MainActor
 final class CloudInbox {
     private let storage: VaultStore
@@ -144,7 +121,7 @@ final class CloudInbox {
     }
 
     private struct Changes {
-        var accountsChanged = false
+        var changedIDs = Set<String>()
         var pendingIDs = Set<String>()
     }
 
@@ -175,8 +152,8 @@ final class CloudInbox {
                 packet.reviewReason = reason.rawValue
             }
         }
-        if changes.accountsChanged {
-            try storage.saveChanges(in: context, pendingIDs: Array(changes.pendingIDs))
+        if !changes.changedIDs.isEmpty {
+            try storage.saveChanges(in: context, pendingIDs: Array(changes.pendingIDs), changedIDs: Array(changes.changedIDs))
         } else {
             try context.save()
             storage.notifyPending(Array(changes.pendingIDs))
@@ -242,7 +219,7 @@ final class CloudInbox {
             existing.modifiedAt = max(existing.modifiedAt, remote.modifiedAt)
             try existing.markForUpload()
             changes.pendingIDs.insert(existing.id)
-            changes.accountsChanged = true
+            changes.changedIDs.insert(existing.id)
         } else if result.account != decoded, !existing.needsSync, !result.needsReview {
             // The decrypted local modification is newer than the server's.
             try existing.markForUpload()
@@ -254,6 +231,6 @@ final class CloudInbox {
     private func store(_ row: AccountRecord, replacing existing: StoredAccount?, in context: ModelContext, changes: inout Changes) {
         if let existing { existing.fill(row) }
         else { context.insert(StoredAccount(row)) }
-        changes.accountsChanged = true
+        changes.changedIDs.insert(row.id)
     }
 }

@@ -1,9 +1,13 @@
 included:
   - open2fa
+  - Packages/Open2FACore/Sources
 excluded:
   - open2faTests
   - DerivedData
   - .build
+
+opt_in_rules:
+  - force_unwrapping
 
 force_cast:
   severity: error

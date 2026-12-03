@@ -38,10 +38,10 @@ final class SettingsModel {
         self.cloud = cloud
         self.repository = repository
         self.extensionFolder = extensionFolder
-        isEnableLocalKeychain = UserDefaultsService.get(key: .storageLocalKeychainEnable)
-        isEnableCloudSync = UserDefaultsService.get(key: .cloudSync) && (try? vault.storage.cloudBinding()) != nil
-        hideCodesUntilTap = UserDefaultsService.bool(.hideCodesUntilTap)
-        backupReminder = Self.shouldRemindBackup()
+        isEnableLocalKeychain = vault.preferences.get(key: .storageLocalKeychainEnable)
+        isEnableCloudSync = vault.preferences.get(key: .cloudSync) && (try? vault.storage.cloudBinding()) != nil
+        hideCodesUntilTap = vault.preferences.bool(.hideCodesUntilTap)
+        backupReminder = Self.shouldRemindBackup(vault)
         startupTask = Task {
             await sync.refreshAccountStatus()
             cloudSyncAvailable = sync.accountStatus == .available || sync.accountStatus == nil
@@ -55,7 +55,7 @@ final class SettingsModel {
 
     var syncStatusText: String {
         if let error = sync.lastError { return error }
-        if let date = sync.lastSync ?? UserDefaultsService.date(.lastCloudSync) {
+        if let date = sync.lastSync ?? vault.preferences.date(.lastCloudSync) {
             return String(format: String(localized: "Last synced %@"), date.formatted(date: .abbreviated, time: .shortened))
         }
         if let status = sync.accountStatus, status != .available {
@@ -69,7 +69,7 @@ final class SettingsModel {
         guard !isRollbackKeychain else { isRollbackKeychain = false; return }
         do {
             if value { try keychain.setKey(session.dek) } else { try keychain.removeKey() }
-            UserDefaultsService.set(value, forKey: .storageLocalKeychainEnable)
+            vault.preferences.set(value, forKey: .storageLocalKeychainEnable)
             keychainError = nil
         } catch {
             isRollbackKeychain = true
@@ -119,7 +119,7 @@ final class SettingsModel {
     func stopCloudSync() {
         guard repository.activeSession != nil else { return }
         sync.stop()
-        UserDefaultsService.set(false, forKey: .cloudSync)
+        vault.preferences.set(false, forKey: .cloudSync)
         isEnableCloudSync = false
         sync.connection.invalidate()
     }
@@ -147,7 +147,7 @@ final class SettingsModel {
         let updated = try await sync.connection.connect(session: current, password: password, account: preview?.account)
         guard repository.generation == operation, repository.activeSession != nil else { throw AccountEditorError.locked }
         adopt(updated)
-        UserDefaultsService.set(true, forKey: .cloudSync)
+        vault.preferences.set(true, forKey: .cloudSync)
         await sync.startVerified(pull: true)
     }
 
@@ -202,7 +202,7 @@ final class SettingsModel {
                     guard let preview else { throw VaultUnlockError.headerConflict }
                     try await sync.replacement.begin(preview: preview, session: replacing ? try self.repository.currentSession() : nil)
                 }
-                isEnableCloudSync = UserDefaultsService.get(key: .cloudSync)
+                isEnableCloudSync = vault.preferences.get(key: .cloudSync)
                 isCloudAlreadyUsed = isEnableCloudSync
                 preview = try await CloudVaultPreview.read(from: cloud)
             } catch {
@@ -211,43 +211,22 @@ final class SettingsModel {
         }
     }
 
-    private func passwordAuthorization(_ password: String) async throws -> UUID {
-        let session = try repository.currentSession()
-        let operation = repository.generation
-        guard await vault.verifyPassword(password, session: session) else { throw TransferError.wrongPassword }
-        try repository.check(operation)
-        return operation
-    }
+    private var authorization: VaultAuthorization { VaultAuthorization(vault: vault, repository: repository) }
 
-    func checkExportAuthorization(_ generation: UUID) throws {
-        try repository.check(generation)
-    }
+    func checkExportAuthorization(_ generation: UUID) throws { try repository.check(generation) }
 
-    struct SecretAuthorization {
-        fileprivate let generation: UUID
-        fileprivate let id: String
-    }
+    typealias SecretAuthorization = VaultAuthorization.Secret
 
     func authorizeSecret(id: String, password: String) async throws -> SecretAuthorization {
-        let generation = try await passwordAuthorization(password)
-        return SecretAuthorization(generation: generation, id: id)
+        try await authorization.authorizeSecret(id: id, password: password)
     }
 
     func authorizeSecret(id: String, biometrics: any BiometricAuthenticating) async throws -> SecretAuthorization {
-        let current = try repository.currentSession()
-        let generation = repository.generation
-        guard UserDefaultsService.get(key: .storageLocalKeychainEnable) else { throw VaultUnlockError.keyNotSaved }
-        let context = try await biometrics.authenticatedContext()
-        try repository.check(generation)
-        let authenticated = try vault.session(using: context)
-        guard authenticated.header == current.header, authenticated.dek == current.dek else { throw AccountEditorError.locked }
-        return SecretAuthorization(generation: generation, id: id)
+        try await authorization.authorizeSecret(id: id, biometrics: biometrics)
     }
 
-    func revealSecret(id: String, authorization: SecretAuthorization) throws -> AccountData {
-        try repository.check(authorization.generation)
-        guard id == authorization.id, let account = try repository.account(id: id) else { throw AccountEditorError.notFound }
-        return account
+    func revealSecret(id: String, authorization token: SecretAuthorization) throws -> AccountData {
+        try authorization.revealSecret(id: id, authorization: token)
     }
 
     func changePassword(current: String, newPassword: String) async throws {
@@ -261,38 +240,34 @@ final class SettingsModel {
     }
 
     func exportBackup(password: String) async throws -> (file: AccountsFileStruct, count: Int, generation: UUID) {
-        let operation = try await passwordAuthorization(password)
-        let accounts = try await repository.liveAccounts()
-        try repository.check(operation)
-        let file = try await VaultService.sealBackup(accounts: accounts, password: password)
-        try repository.check(operation)
-        return (file, accounts.count, operation)
+        try await authorization.exportBackup(password: password)
     }
 
     func backupFileSaved() {
-        UserDefaultsService.set(Date(), for: .lastBackup)
+        authorization.backupFileSaved()
         backupReminder = false
     }
 
     func setHideCodes(_ value: Bool) {
         hideCodesUntilTap = value
-        UserDefaultsService.set(value, for: .hideCodesUntilTap)
+        vault.preferences.set(value, for: .hideCodesUntilTap)
     }
 
     func dismissBackupReminder() {
         let until = Date().addingTimeInterval(14 * 24 * 60 * 60)
-        UserDefaultsService.set(until, for: .backupReminderDismissedUntil)
+        vault.preferences.set(until, for: .backupReminderDismissedUntil)
         backupReminder = false
     }
 
-    private static func shouldRemindBackup() -> Bool {
-        guard !UserDefaultsService.get(key: .cloudSync) else { return false }
-        if let until = UserDefaultsService.date(.backupReminderDismissedUntil),
+    private static func shouldRemindBackup(_ vault: VaultService) -> Bool {
+        let preferences = vault.preferences
+        guard !preferences.get(key: .cloudSync) else { return false }
+        if let until = preferences.date(.backupReminderDismissedUntil),
            until > Date() {
             return false
         }
-        guard let last = UserDefaultsService.date(.lastBackup) else {
-            return UserDefaultsService.get(key: .alreadyInited)
+        guard let last = preferences.date(.lastBackup) else {
+            return (try? vault.storage.vaultHeader()) != nil
         }
         return Date().timeIntervalSince(last) > 14 * 24 * 60 * 60
     }

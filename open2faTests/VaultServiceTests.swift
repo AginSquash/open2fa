@@ -17,7 +17,7 @@ final class VaultServiceTests: AppTestCase {
         let path = env.folder.appendingPathComponent("vault.store")
         let contents = Data("corrupt store".utf8)
         try contents.write(to: path)
-        let unreadable = VaultStore(inMemory: false, url: path, legacyRealmURL: env.folder.appendingPathComponent("missing.realm"))
+        let unreadable = VaultStore(inMemory: false, url: path, legacyRealmURL: env.folder.appendingPathComponent("missing.realm")).start()
         let vault = VaultService(keychain: env.keychain, storage: unreadable, cloud: env.cloud,
                                  biometrics: env.biometrics, cloudEnabled: { true })
         // Old v1 metadata and a saved biometric key must both survive the failed launch.
@@ -48,7 +48,7 @@ final class VaultServiceTests: AppTestCase {
         XCTAssertEqual(try env.keychain.getKey(context: LAContext()), saved.dek)
         try env.keychain.reset()
         try env.storage.deleteVaultHeader()
-        UserDefaultsService.set(false, forKey: .alreadyInited)
+        env.preferences.set(false, forKey: .alreadyInited)
         let skipped = try await env.vault.unlock(password: TestVault.password, saveKey: false, enforcePolicy: true)
         XCTAssertNil(try env.keychain.getKey(context: LAContext()))
         XCTAssertEqual(skipped.dek.count, 32)
@@ -58,7 +58,7 @@ final class VaultServiceTests: AppTestCase {
         let created = try await env.vault.unlock(password: TestVault.password, saveKey: false, enforcePolicy: true)
         let other = Data(repeating: 0xAB, count: 32)
         try env.keychain.setKey(other)
-        UserDefaultsService.set(true, forKey: .biometricKeyStored)
+        env.preferences.set(true, forKey: .biometricKeyStored)
         _ = try await env.vault.unlock(password: TestVault.password, saveKey: true, enforcePolicy: false)
         XCTAssertEqual(try env.keychain.getKey(context: LAContext()), other)
         XCTAssertNotEqual(other, created.dek)
@@ -164,9 +164,9 @@ final class VaultServiceTests: AppTestCase {
         let session = try await on.vault.unlock(password: password, saveKey: true, enforcePolicy: false)
         await on.vault.legacyCleanupTask?.value
         XCTAssertEqual(on.cloud.publicData, [unrelated])
-        XCTAssertEqual(UserDefaultsService.cleanedCloudHeader, session.header.authenticator)
+        XCTAssertEqual(on.preferences.cleanedCloudHeader, session.header.authenticator)
 
-        UserDefaultsService.cleanedCloudHeader = nil
+        on.preferences.cleanedCloudHeader = nil
         let initialCount = on.cloud.deleteLegacyCount
         on.cloud.publicData = [matching, unrelated]
         var damaged = session.header
@@ -177,20 +177,20 @@ final class VaultServiceTests: AppTestCase {
             _ = try await on.vault.unlockWithBiometrics()
             await on.vault.legacyCleanupTask?.value
             XCTAssertEqual(on.cloud.publicData, [matching, unrelated])
-            XCTAssertNil(UserDefaultsService.cleanedCloudHeader)
+            XCTAssertNil(on.preferences.cleanedCloudHeader)
         }
         on.cloud.header = session.header
         on.cloud.error = URLError(.notConnectedToInternet)
         _ = try await on.vault.unlockWithBiometrics()
         await on.vault.legacyCleanupTask?.value
-        XCTAssertNil(UserDefaultsService.cleanedCloudHeader)
+        XCTAssertNil(on.preferences.cleanedCloudHeader)
         XCTAssertEqual(on.cloud.deleteLegacyCount, initialCount)
         on.cloud.error = nil
         _ = try await on.vault.unlockWithBiometrics()
         await on.vault.legacyCleanupTask?.value
         XCTAssertEqual(on.cloud.publicData, [unrelated])
         XCTAssertEqual(on.cloud.deleteLegacyCount, initialCount + 1)
-        XCTAssertEqual(UserDefaultsService.cleanedCloudHeader, session.header.authenticator)
+        XCTAssertEqual(on.preferences.cleanedCloudHeader, session.header.authenticator)
     }
 
     func testV1MigrationClaimsEmptyCloud() async throws {
@@ -370,7 +370,7 @@ final class VaultServiceTests: AppTestCase {
         do {
             let store = VaultStore(inMemory: false, url: target, legacyRealmURL: realm, defaults: env.defaults) { point in
                 if point == .finishPasswordChange { throw CocoaError(.fileWriteUnknown) }
-            }
+            }.start()
             let service = vault(store)
             before = try await TestVault.realSession(vault: service)
             _ = try await CloudConnection(storage: store, cloud: cloud).connect(session: before)
@@ -385,7 +385,7 @@ final class VaultServiceTests: AppTestCase {
             XCTAssertEqual(try store.vaultHeader(), before.header)
         }
 
-        let reopened = VaultStore(inMemory: false, url: target, legacyRealmURL: realm, defaults: env.defaults)
+        let reopened = VaultStore(inMemory: false, url: target, legacyRealmURL: realm, defaults: env.defaults).start()
         let service = vault(reopened)
         cloud.error = URLError(.notConnectedToInternet)
         let offline = try await service.unlock(password: TestVault.password, saveKey: false, enforcePolicy: false)

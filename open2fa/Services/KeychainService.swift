@@ -38,7 +38,10 @@ final class KeychainService {
             .accessibility(.whenUnlockedThisDeviceOnly, authenticationPolicy: .biometryCurrentSet)
     }
 
-    init(inMemory: Bool = false) {
+    private let preferences: UserDefaultsService
+
+    init(inMemory: Bool = false, preferences: UserDefaultsService? = nil) {
+        self.preferences = preferences ?? UserDefaultsService(inMemory ? UserDefaultsService.isolatedSuite() : .standard)
         memory = inMemory ? [:] : nil
         keychainBiometric = Self.biometricStore()
     }
@@ -107,7 +110,7 @@ final class KeychainService {
             }
         } catch { throw KeychainOperationError.write(error) }
         try removeLocal(.key)
-        UserDefaultsService.set(true, forKey: .biometricKeyStored)
+        preferences.set(true, forKey: .biometricKeyStored)
     }
 
     func removeKey() throws {
@@ -122,7 +125,7 @@ final class KeychainService {
                 try keychainBiometric.remove(KTag.key.rawValue)
             }
         } catch { throw KeychainOperationError.remove(error) }
-        UserDefaultsService.set(false, forKey: .biometricKeyStored)
+        preferences.set(false, forKey: .biometricKeyStored)
     }
 
     func reset() throws {

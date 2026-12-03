@@ -27,6 +27,7 @@ final class CryptoServiceTests: AppTestCase {
         let otherPassword = try await CryptoService.deriveKey(password: "other-password", salt: salt, iterations: 1000)
         XCTAssertNotEqual(first, otherSalt)
         XCTAssertNotEqual(first, otherPassword)
+        await expectDerivationFailed(password: "password", salt: salt, iterations: Int.max)
         await expectDerivationFailed(password: "", salt: salt, iterations: 1000)
         await expectDerivationFailed(password: "password", salt: Data(), iterations: 1000)
         await expectDerivationFailed(password: "password", salt: salt, iterations: 0)

@@ -66,6 +66,22 @@ final class AccountDataTests: XCTestCase {
         XCTAssertEqual([second, first, favorite].sorted().map(\.name), ["f", "a", "b"])
     }
 
+    func testHistoricalAccountKeysAndEnumEncoding() throws {
+        for (type, key) in [(OTP_Type.TOTP, "TOTP"), (.HOTP, "HOTP")] {
+            let legacy = """
+                {"id":"fixed","name":"mail","issuer":"example","secret":"AQI=",
+                 "type":{"\(key)":{}},"creation_date":0,"modified_date":1}
+                """
+            let account = try JSONDecoder().decode(AccountData.self, from: Data(legacy.utf8))
+            XCTAssertEqual(account.type, type)
+            XCTAssertEqual(account.creation_date, Date(timeIntervalSinceReferenceDate: 0))
+            let written = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(account)) as? [String: Any])
+            XCTAssertEqual(written["type"] as? [String: [String: String]], [key: [:]])
+            XCTAssertEqual(written["algorithm"] as? String, "sha1")
+            XCTAssertEqual(written["modified_date"] as? Double, 1)
+        }
+    }
+
     func testCodableRoundTripAndLegacyDefaults() throws {
         let created = Date(timeIntervalSince1970: 10)
         let account = AccountData(id: "id", type: .HOTP, name: "n", issuer: "i", secret: Data([9]),

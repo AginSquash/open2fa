@@ -116,13 +116,13 @@ final class CloudConnectionTests: AppTestCase {
     func testLockedBindingSurvivesDiskRestartAndStopsForChangedAppleID() async throws {
         let file = env.folder.appendingPathComponent("vault.store")
         let realm = env.folder.appendingPathComponent("missing.realm")
-        let local = VaultStore(inMemory: false, url: file, legacyRealmURL: realm, defaults: env.defaults)
+        let local = VaultStore(inMemory: false, url: file, legacyRealmURL: realm, defaults: env.defaults).start()
         let session = try seed(storage: local, key: 4)
         let initial = CloudConnection(storage: local, cloud: env.cloud)
         _ = try await initial.connect(session: session)
         let oldBinding = try XCTUnwrap(local.cloudBinding())
 
-        let reopened = VaultStore(inMemory: false, url: file, legacyRealmURL: realm, defaults: env.defaults)
+        let reopened = VaultStore(inMemory: false, url: file, legacyRealmURL: realm, defaults: env.defaults).start()
         let locked = CloudConnection(storage: reopened, cloud: env.cloud)
         let afterRestart = try await locked.verifiedBinding()
         XCTAssertEqual(afterRestart, oldBinding)

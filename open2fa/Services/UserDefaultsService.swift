@@ -8,9 +8,15 @@
 
 import Foundation
 
-class UserDefaultsService {
-    /// Single switch for tests. Production stays on `.standard`.
-    nonisolated(unsafe) static var defaults: UserDefaults = UserDefaults.standard
+final class UserDefaultsService {
+    let defaults: UserDefaults
+
+    init(_ defaults: UserDefaults) { self.defaults = defaults }
+
+    static func isolatedSuite(_ name: String = UUID().uuidString) -> UserDefaults {
+        guard let defaults = UserDefaults(suiteName: name) else { preconditionFailure("Invalid preferences suite") }
+        return defaults
+    }
 
     enum UserDefaultsTags: String {
         case storageLocalKeychainEnable
@@ -20,40 +26,40 @@ class UserDefaultsService {
     }
     
     /// The exact authenticated header for which iCloud recovery and v1 cleanup succeeded.
-    static var cleanedCloudHeader: Data? {
+    var cleanedCloudHeader: Data? {
         get { defaults.data(forKey: "cleanedCloudHeader") }
         set { defaults.set(newValue, forKey: "cleanedCloudHeader") }
     }
 
-    static func set(_ value: Bool, forKey key: UserDefaultsTags) {
+    func set(_ value: Bool, forKey key: UserDefaultsTags) {
         defaults.set(value, forKey: key.rawValue )
     }
     
-    static func get(key: UserDefaultsTags) -> Bool {
+    func get(key: UserDefaultsTags) -> Bool {
         return defaults.bool(forKey: key.rawValue)
     }
 
-    static func double(_ key: AppSettings.SettingsKeys) -> Double {
+    func double(_ key: AppSettings.SettingsKeys) -> Double {
         defaults.double(forKey: key.rawValue)
     }
 
-    static func bool(_ key: AppSettings.SettingsKeys) -> Bool {
+    func bool(_ key: AppSettings.SettingsKeys) -> Bool {
         defaults.bool(forKey: key.rawValue)
     }
 
-    static func date(_ key: AppSettings.SettingsKeys) -> Date? {
+    func date(_ key: AppSettings.SettingsKeys) -> Date? {
         defaults.object(forKey: key.rawValue) as? Date
     }
 
-    static func set(_ value: Bool, for key: AppSettings.SettingsKeys) {
+    func set(_ value: Bool, for key: AppSettings.SettingsKeys) {
         defaults.set(value, forKey: key.rawValue)
     }
 
-    static func set(_ value: Double, for key: AppSettings.SettingsKeys) {
+    func set(_ value: Double, for key: AppSettings.SettingsKeys) {
         defaults.set(value, forKey: key.rawValue)
     }
 
-    static func set(_ value: Date?, for key: AppSettings.SettingsKeys) {
+    func set(_ value: Date?, for key: AppSettings.SettingsKeys) {
         defaults.set(value, forKey: key.rawValue)
     }
 }

@@ -7,6 +7,8 @@ final class Dependencies {
     let keychain: KeychainService
     let sync: SyncCoordinator
     var connection: CloudConnection { sync.connection }
+    var preferences: UserDefaultsService { storage.preferences }
+    private var started = false
     let clock: any AppClock
     let cloud: any CloudGateway
     let biometrics: any BiometricAuthenticating
@@ -23,52 +25,60 @@ final class Dependencies {
         self.extensionFolder = extensionFolder
     }
 
-    static func make(inMemory: Bool, clock: any AppClock = SystemClock(), syncingEnabled: Bool = true, defaults: UserDefaults = .standard, cloud: any CloudGateway = LiveCloudGateway(), biometrics: any BiometricAuthenticating = LiveBiometrics(), extensionFolder: URL = ExtensionBridge.defaultFolder(), cloudEnabled: Bool? = nil) -> Dependencies {
-        UserDefaultsService.defaults = defaults
-        let keychain = KeychainService(inMemory: inMemory)
-        let storage = VaultStore(inMemory: inMemory)
+    static func make(inMemory: Bool, clock: any AppClock = SystemClock(), syncingEnabled: Bool = true, defaults: UserDefaults? = nil, cloud: any CloudGateway = LiveCloudGateway(), biometrics: (any BiometricAuthenticating)? = nil, extensionFolder: URL? = nil, cloudEnabled: Bool? = nil) -> Dependencies {
+        let storage = VaultStore(inMemory: inMemory, defaults: defaults)
+        let keychain = KeychainService(inMemory: inMemory, preferences: storage.preferences)
+        let biometrics = biometrics ?? LiveBiometrics(preferences: storage.preferences)
+        let folder = extensionFolder ?? (inMemory ? FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString) : ExtensionBridge.defaultFolder())
         let forcedCloud = cloudEnabled
         let vault = VaultService(keychain: keychain, storage: storage, cloud: cloud, biometrics: biometrics, cloudEnabled: {
             if let forcedCloud { return forcedCloud }
-            return inMemory ? false : UserDefaultsService.get(key: .cloudSync)
+            return inMemory ? false : storage.preferences.get(key: .cloudSync)
         })
         let sync = SyncCoordinator(storage: storage, cloud: cloud, syncingEnabled: syncingEnabled && !inMemory)
-        return Dependencies(vault: vault, storage: storage, keychain: keychain, sync: sync, clock: clock, cloud: cloud, biometrics: biometrics, extensionFolder: extensionFolder)
+        return Dependencies(vault: vault, storage: storage, keychain: keychain, sync: sync, clock: clock, cloud: cloud, biometrics: biometrics, extensionFolder: folder)
     }
 
     /// The process-wide graph. The only place a long-lived instance is created.
     static let live = Dependencies.make(inMemory: false)
 
     static func preview() -> Dependencies {
-        #if DEBUG
-        make(inMemory: true, syncingEnabled: false, cloud: InMemoryCloudGateway(), biometrics: StubBiometrics())
-        #else
-        make(inMemory: true, syncingEnabled: false)
-        #endif
+        test()
     }
 
     static func test(clock: any AppClock = SystemClock()) -> Dependencies {
+        let suite = "open2fa.preview.\(UUID().uuidString)"
+        let defaults = UserDefaultsService.isolatedSuite(suite)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
         #if DEBUG
-        make(inMemory: true, clock: clock, syncingEnabled: false, cloud: InMemoryCloudGateway(), biometrics: StubBiometrics())
+        let graph = make(inMemory: true, clock: clock, syncingEnabled: false, defaults: defaults,
+                         cloud: InMemoryCloudGateway(), biometrics: StubBiometrics(), extensionFolder: folder)
         #else
-        make(inMemory: true, clock: clock, syncingEnabled: false)
+        let graph = make(inMemory: true, clock: clock, syncingEnabled: false, defaults: defaults, extensionFolder: folder)
         #endif
+        graph.bootstrap()
+        return graph
     }
 
     func bootstrap() {
-        let hadAutoFill = UserDefaultsService.bool(.autofill)
-        Task {
+        guard !started else { return }
+        try? FileManager.default.createDirectory(at: extensionFolder, withIntermediateDirectories: true)
+        AppSettings.registerDefaults(in: preferences)
+        storage.start()
+        guard let action = vault.prepareStartup() else {
+            sync.stop()
+            return
+        }
+        started = true
+        let hadAutoFill = preferences.bool(.autofill)
+        Task { [preferences, extensionFolder] in
             do {
                 try await ExtensionBridge.cleanObsoleteMetadata(in: extensionFolder, clearIdentities: hadAutoFill)
-                UserDefaultsService.set(false, for: .widgetNames)
-                UserDefaultsService.set(false, for: .autofill)
+                preferences.set(false, for: .widgetNames)
+                preferences.set(false, for: .autofill)
             } catch { _debugPrint("Extension metadata cleanup will retry at startup") }
         }
-        switch vault.state() {
-        case .needsRecovery, .keychainUnavailable: return
-        default: break
-        }
-        if (try? storage.cloudReplacement()) != nil {
+        if action == .resumeReplacement {
             Task {
                 do { try await sync.replacement.resume(session: nil) }
                 catch { sync.connectionFailed(error) }
@@ -159,7 +169,7 @@ struct UITestLaunch {
     func applyStandardDefaults() {
         UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier ?? "com.vladvrublevsky.open2fa")
         if let timeout = lockTimeout {
-            UserDefaultsService.set(timeout, for: .lockTimeout)
+            UserDefaultsService(.standard).set(timeout, for: .lockTimeout)
         }
         for (key, value) in defaults {
             UserDefaults.standard.set(value, forKey: key)
@@ -184,7 +194,8 @@ struct UITestLaunch {
         }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("open2fa-uitest-\(UUID().uuidString)", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let dependencies = Dependencies.make(inMemory: true, syncingEnabled: false, cloud: cloud, biometrics: biometrics, extensionFolder: folder, cloudEnabled: launch.cloud != .off)
+        let dependencies = Dependencies.make(inMemory: true, syncingEnabled: false, defaults: .standard, cloud: cloud, biometrics: biometrics, extensionFolder: folder, cloudEnabled: launch.cloud != .off)
+        dependencies.bootstrap()
         return (dependencies, cloud, biometrics)
     }
 
@@ -201,9 +212,9 @@ struct UITestLaunch {
         let saveKey = launch.biometrics != .none
         // `-uiDefaults alreadyInited=true` is applied before seeding. Unlock refuses to
         // create a vault while that flag is set, so clear it for the create call.
-        UserDefaultsService.set(false, forKey: .alreadyInited)
+        dependencies.preferences.set(false, forKey: .alreadyInited)
         guard let session = try? await dependencies.vault.unlock(password: password, saveKey: saveKey, enforcePolicy: false) else { return }
-        if saveKey { UserDefaultsService.set(true, forKey: .storageLocalKeychainEnable) }
+        if saveKey { dependencies.preferences.set(true, forKey: .storageLocalKeychainEnable) }
         let repository = AccountRepository(storage: dependencies.storage)
         repository.bind(session) {}
         let accounts = launch.accounts.compactMap { seed -> AccountData? in
@@ -219,7 +230,7 @@ struct UITestLaunch {
             }
             try? dependencies.storage.upsert(broken)
         }
-        UserDefaultsService.set(true, forKey: .alreadyInited)
+        dependencies.preferences.set(true, forKey: .alreadyInited)
         switch launch.cloud {
         case .sameVault:
             cloud.header = session.header
@@ -234,8 +245,8 @@ struct UITestLaunch {
 
     @MainActor
     private static func seedCloudHeader(into cloud: InMemoryCloudGateway, password: String, foreign: Bool) async {
-        let storage = VaultStore(inMemory: true)
-        let keychain = KeychainService(inMemory: true)
+        let storage = VaultStore(inMemory: true, defaults: UserDefaultsService.isolatedSuite()).start()
+        let keychain = KeychainService(inMemory: true, preferences: storage.preferences)
         let vault = VaultService(keychain: keychain, storage: storage, cloud: cloud, biometrics: StubBiometrics(), cloudEnabled: { false })
         guard let session = try? await vault.unlock(password: password, saveKey: false, enforcePolicy: false) else { return }
         if foreign {

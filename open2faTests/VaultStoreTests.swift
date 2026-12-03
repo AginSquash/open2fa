@@ -73,15 +73,15 @@ final class VaultStoreTests: AppTestCase {
         let missing = folder.appendingPathComponent("missing.realm")
         let record = sample("disk")
         do {
-            let store = VaultStore(inMemory: false, url: url, legacyRealmURL: missing)
+            let store = VaultStore(inMemory: false, url: url, legacyRealmURL: missing, defaults: env.defaults).start()
             try store.upsert([record])
         }
-        let reopened = VaultStore(inMemory: false, url: url, legacyRealmURL: missing)
+        let reopened = VaultStore(inMemory: false, url: url, legacyRealmURL: missing, defaults: env.defaults).start()
         XCTAssertEqual(try reopened.account(id: "disk")?.accountData, record.accountData)
 
         let brokenURL = folder.appendingPathComponent("broken.store")
         try Data("not a database".utf8).write(to: brokenURL)
-        let broken = VaultStore(inMemory: false, url: brokenURL, legacyRealmURL: missing)
+        let broken = VaultStore(inMemory: false, url: brokenURL, legacyRealmURL: missing, defaults: env.defaults).start()
         XCTAssertTrue(broken.migrationFailed)
         let vault = VaultService(keychain: env.keychain, storage: broken, cloud: env.cloud, biometrics: env.biometrics, cloudEnabled: { false })
         do {
@@ -104,7 +104,7 @@ final class VaultStoreTests: AppTestCase {
             try context.save()
         }
         let absent = env.folder.appendingPathComponent("absent.realm")
-        let reopened = VaultStore(inMemory: false, url: url, legacyRealmURL: absent)
+        let reopened = VaultStore(inMemory: false, url: url, legacyRealmURL: absent, defaults: env.defaults).start()
         XCTAssertFalse(reopened.migrationFailed)
         XCTAssertEqual(try reopened.accounts(), [record])
         XCTAssertEqual(try reopened.vaultHeader(), header)
@@ -142,7 +142,7 @@ final class VaultStoreTests: AppTestCase {
                 context.insert(StoredVaultHeader(payload: payload))
                 try context.save()
             }
-            let store = VaultStore(inMemory: false, url: url, legacyRealmURL: absent, defaults: env.defaults)
+            let store = VaultStore(inMemory: false, url: url, legacyRealmURL: absent, defaults: env.defaults).start()
             XCTAssertThrowsError(try store.vaultHeader())
         }
     }
@@ -163,7 +163,7 @@ final class VaultStoreTests: AppTestCase {
                 context.insert(StoredAccount(record))
                 try context.save()
             }
-            let store = VaultStore(inMemory: false, url: url, legacyRealmURL: absent)
+            let store = VaultStore(inMemory: false, url: url, legacyRealmURL: absent, defaults: env.defaults).start()
             XCTAssertThrowsError(try store.account(id: record.id))
             XCTAssertThrowsError(try store.accounts())
         }
@@ -174,7 +174,7 @@ final class VaultStoreTests: AppTestCase {
         let url = env.folder.appendingPathComponent("cipher-migration.store")
         let store = VaultStore(inMemory: false, url: url, legacyRealmURL: absent, defaults: env.defaults, checkpoint: {
             if $0 == .commitCipherMigration { throw CocoaError(.fileWriteUnknown) }
-        })
+        }).start()
         let v1 = AccountRecord(id: "live", iv: Data([1]), accountData: Data([2]), cipherVersion: 1, isDeleted: false)
         let dead = AccountRecord(id: "dead", iv: Data([3]), accountData: Data([4]), cipherVersion: 1, isDeleted: true)
         try store.upsert([v1, dead])
@@ -185,12 +185,12 @@ final class VaultStoreTests: AppTestCase {
         XCTAssertEqual(try store.account(id: dead.id), dead)
         XCTAssertNil(try store.vaultHeader())
 
-        let retry = VaultStore(inMemory: false, url: url, legacyRealmURL: absent, defaults: env.defaults)
+        let retry = VaultStore(inMemory: false, url: url, legacyRealmURL: absent, defaults: env.defaults).start()
         XCTAssertEqual(try retry.account(id: v1.id), v1)
         XCTAssertEqual(try retry.account(id: dead.id), dead)
         XCTAssertNil(try retry.vaultHeader())
         try retry.commitMigration(updates: [update], header: header)
-        let completed = VaultStore(inMemory: false, url: url, legacyRealmURL: absent, defaults: env.defaults)
+        let completed = VaultStore(inMemory: false, url: url, legacyRealmURL: absent, defaults: env.defaults).start()
         XCTAssertEqual(try completed.account(id: v1.id)?.accountData, update.accountData)
         XCTAssertEqual(try completed.account(id: v1.id)?.cipherVersion, 2)
         XCTAssertEqual(try completed.account(id: dead.id)?.accountData, Data())
@@ -200,7 +200,7 @@ final class VaultStoreTests: AppTestCase {
     func testDelayedLegacyUpgradePreservesEditedAndDeletedRowsAcrossRestart() throws {
         let url = env.folder.appendingPathComponent("legacy-cas.store")
         let realm = env.folder.appendingPathComponent("absent.realm")
-        let store = VaultStore(inMemory: false, url: url, legacyRealmURL: realm, defaults: env.defaults)
+        let store = VaultStore(inMemory: false, url: url, legacyRealmURL: realm, defaults: env.defaults).start()
         var first = sample("edited")
         first.cipherVersion = 1
         var second = sample("deleted")
@@ -214,7 +214,7 @@ final class VaultStoreTests: AppTestCase {
         try store.upsert([first, second])
         let delayed = originals.keys.map { AccountBlobUpdate(id: $0, iv: Data([3]), accountData: Data([4]), cipherVersion: 2) }
         try store.applyUpdates(delayed, replacing: originals)
-        let restarted = VaultStore(inMemory: false, url: url, legacyRealmURL: realm, defaults: env.defaults)
+        let restarted = VaultStore(inMemory: false, url: url, legacyRealmURL: realm, defaults: env.defaults).start()
         XCTAssertEqual(try restarted.account(id: first.id), first)
         XCTAssertEqual(try restarted.account(id: second.id), second)
     }

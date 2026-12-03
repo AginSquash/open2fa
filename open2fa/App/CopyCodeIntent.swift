@@ -11,13 +11,15 @@ struct ShortcutAccount: AppEntity {
 struct ShortcutAccountQuery: EntityQuery {
     @MainActor
     func entities(for identifiers: [String]) async throws -> [ShortcutAccount] {
+        Dependencies.live.bootstrap()
         let available = Set(try Dependencies.live.storage.liveAccountIDs())
         return identifiers.filter(available.contains).map(ShortcutAccount.init)
     }
 
     @MainActor
     func suggestedEntities() async throws -> [ShortcutAccount] {
-        try Dependencies.live.storage.liveAccountIDs().sorted().map(ShortcutAccount.init)
+        Dependencies.live.bootstrap()
+        return try Dependencies.live.storage.liveAccountIDs().sorted().map(ShortcutAccount.init)
     }
 }
 
@@ -30,7 +32,8 @@ struct CopyCodeIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        guard let value = try await AccountReader.code(id: account.id, dependencies: .live, biometrics: LiveBiometrics()) else {
+        let dependencies = Dependencies.live
+        guard let value = try await AccountReader.code(id: account.id, dependencies: dependencies, biometrics: dependencies.biometrics) else {
             throw AccountEditorError.notFound
         }
         SensitivePasteboard.copy(value.code, expires: value.expires)
@@ -42,7 +45,9 @@ enum AccountReader {
     @MainActor
     static func code(id: String, dependencies: Dependencies, biometrics: any BiometricAuthenticating) async throws
         -> (code: String, expires: Date)? {
+        dependencies.bootstrap()
         let context = try await biometrics.authenticatedContext()
+        defer { context.invalidate() }
         let session = try dependencies.vault.session(using: context)
         guard let row = try dependencies.storage.account(id: id), row.isLive else { return nil }
         let crypto = CryptoService(key: session.dek, legacyKey: session.legacyKey)

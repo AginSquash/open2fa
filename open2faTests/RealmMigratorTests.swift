@@ -188,7 +188,7 @@ final class RealmMigratorTests: AppTestCase {
         let otherSource = env.folder.appendingPathComponent("absent.realm")
         var changed = records[0]
         changed.accountData = Data([99])
-        let target = VaultStore(inMemory: false, url: storeURL, legacyRealmURL: otherSource, defaults: env.defaults)
+        let target = VaultStore(inMemory: false, url: storeURL, legacyRealmURL: otherSource, defaults: env.defaults).start()
         try target.upsert([changed, records[1], records[2]])
         setOldFlags()
 
@@ -196,7 +196,7 @@ final class RealmMigratorTests: AppTestCase {
         XCTAssertTrue(failed.migrationFailed)
         _ = try? failed.deleteLegacyFileIfPending(verifiedLiveRows: records.filter(\.isLive), header: header)
         XCTAssertTrue(FileManager.default.fileExists(atPath: realmURL.path))
-        let reread = VaultStore(inMemory: false, url: storeURL, legacyRealmURL: otherSource, defaults: env.defaults)
+        let reread = VaultStore(inMemory: false, url: storeURL, legacyRealmURL: otherSource, defaults: env.defaults).start()
         XCTAssertEqual(try reread.account(id: changed.id), changed)
         try autoreleasepool {
             let realm = try Realm(configuration: realmConfiguration)
@@ -234,9 +234,9 @@ final class RealmMigratorTests: AppTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: realmURL.path), file: file, line: line)
         // Inspect only the destination, without running a retry against the real source.
         let otherSource = env.folder.appendingPathComponent("absent.realm")
-        let inspectionDefaults = UserDefaults(suiteName: env.suiteName + "-inspect")!
+        let inspectionDefaults = UserDefaultsService.isolatedSuite(env.suiteName + "-inspect")
         defer { inspectionDefaults.removePersistentDomain(forName: env.suiteName + "-inspect") }
-        let disk = VaultStore(inMemory: false, url: storeURL, legacyRealmURL: otherSource, defaults: inspectionDefaults)
+        let disk = VaultStore(inMemory: false, url: storeURL, legacyRealmURL: otherSource, defaults: inspectionDefaults).start()
         if savedRows {
             try assertCopied(disk, header: header, file: file, line: line)
         } else {
@@ -259,7 +259,7 @@ final class RealmMigratorTests: AppTestCase {
     }
 
     private func open(checkpoint: @escaping (VaultStore.Checkpoint) throws -> Void = { _ in }) -> VaultStore {
-        VaultStore(inMemory: false, url: storeURL, legacyRealmURL: realmURL, defaults: env.defaults, checkpoint: checkpoint)
+        VaultStore(inMemory: false, url: storeURL, legacyRealmURL: realmURL, defaults: env.defaults, checkpoint: checkpoint).start()
     }
 
     private var realmConfiguration: Realm.Configuration {

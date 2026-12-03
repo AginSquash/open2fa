@@ -10,13 +10,13 @@ struct TestDeps {
     let folder: URL
     let suiteName: String
 
+    var preferences: UserDefaultsService { dependencies.preferences }
     var storage: VaultStore { dependencies.storage }
     var keychain: KeychainService { dependencies.keychain }
     var vault: VaultService { dependencies.vault }
 
     func tearDown() {
         defaults.removePersistentDomain(forName: suiteName)
-        UserDefaultsService.defaults = UserDefaults.standard
         try? FileManager.default.removeItem(at: folder)
     }
 }
@@ -27,7 +27,7 @@ func makeTestDependencies(clock: any AppClock = ManualClock(Date(timeIntervalSin
                            biometrics: StubBiometrics = StubBiometrics(),
                            cloudEnabled: Bool = false) -> TestDeps {
     let suiteName = "open2fa.tests.\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suiteName) ?? UserDefaults.standard
+    let defaults = UserDefaultsService.isolatedSuite(suiteName)
     let folder = FileManager.default.temporaryDirectory
         .appendingPathComponent("open2fa-tests-\(UUID().uuidString)", isDirectory: true)
     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -41,6 +41,7 @@ func makeTestDependencies(clock: any AppClock = ManualClock(Date(timeIntervalSin
         extensionFolder: folder,
         cloudEnabled: cloudEnabled
     )
+    dependencies.bootstrap()
     return TestDeps(dependencies: dependencies, cloud: cloud, biometrics: biometrics, defaults: defaults, folder: folder, suiteName: suiteName)
 }
 

@@ -3,6 +3,143 @@ import XCTest
 
 @MainActor
 final class CodesListModelTests: XCTestCase {
+    func testHashCountAtPreviewBoundaryClockChangesAndReset() {
+        for size in [10, 100, 1_000] {
+            let clock = ManualClock(Date(timeIntervalSince1970: 40))
+            var calls = 0
+            let model = CodesListModel(clock: clock) { account, date in
+                calls += 1
+                return account.code(at: date)
+            }
+            let accounts = (0..<size).map { Sample.totp(name: String($0)) }
+            let baselineStart = ContinuousClock.now
+            var baselineCount = 0
+            for tick in 1...40 {
+                let at = clock.now().addingTimeInterval(Double(tick) * 0.25)
+                for account in accounts {
+                    if account.code(at: at) != nil { baselineCount += 1 }
+                    if account.upcomingCode(at: at) != nil { baselineCount += 1 }
+                }
+            }
+            print("OTP reference: \(size) accounts, 40 mid-step ticks: \(ContinuousClock.now - baselineStart), HMAC: \(baselineCount)")
+            XCTAssertEqual(baselineCount, size * 40)
+            model.apply(accounts, failed: 0)
+            XCTAssertEqual(calls, size)
+            let start = ContinuousClock.now
+            for _ in 0..<40 {
+                clock.advance(0.25)
+                model.rebuild()
+            }
+            print("OTP list: \(size) accounts, 40 mid-step ticks: \(ContinuousClock.now - start), extra HMAC: \(calls - size)")
+            XCTAssertEqual(calls, size)
+            clock.setWallClock(Date(timeIntervalSince1970: 57))
+            model.rebuild()
+            XCTAssertEqual(calls, size * 2)
+            let next = model.codes.first?.upcomingCode
+            clock.advance(3)
+            model.rebuild()
+            XCTAssertEqual(model.codes.first?.currentCode, next)
+            XCTAssertEqual(calls, size * 2)
+            clock.setWallClock(Date(timeIntervalSince1970: 10))
+            model.rebuild()
+            XCTAssertEqual(calls, size * 3)
+            var changed = accounts
+            changed[0].algorithm = .sha512
+            model.apply(changed, failed: 0)
+            XCTAssertEqual(calls, size * 3 + 1)
+            model.wipe()
+            model.apply(changed, failed: 0)
+            XCTAssertEqual(calls, size * 4 + 1)
+        }
+    }
+
+    func testChangingMetadataPreservesHMACAndUpdatesVisibleRows() throws {
+        let clock = ManualClock(Date(timeIntervalSince1970: 41))
+        var calls = 0
+        let model = CodesListModel(clock: clock) { account, date in
+            calls += 1
+            return account.code(at: date)
+        }
+        var first = Sample.totp(name: "old")
+        let other = Sample.totp(name: "other")
+        model.apply([first, other], failed: 0)
+        let code = try XCTUnwrap(model.codes.first?.currentCode)
+        first.name = "renamed"
+        first.issuer = "new issuer"
+        first.tags = ["work"]
+        first.isFavorite = true
+        first.sortOrder = 5
+        first.modified_date = clock.now()
+        model.apply([other, first], failed: 0)
+        XCTAssertEqual(calls, 2)
+        XCTAssertEqual(model.codes.map(\.id), [other.id, first.id])
+        XCTAssertEqual(model.codes.last?.name, first.name)
+        XCTAssertEqual(model.codes.last?.currentCode, code)
+        model.query = "work"
+        XCTAssertEqual(model.visible().map(\.id), [first.id])
+        first.secret.append(42)
+        model.apply([other, first], failed: 0)
+        XCTAssertEqual(calls, 3)
+    }
+
+    func testHOTPChangesOnlyWhenCounterOrParametersChange() throws {
+        let clock = ManualClock(Date(timeIntervalSince1970: 28))
+        var calls = 0
+        let model = CodesListModel(clock: clock) { account, date in
+            calls += 1
+            return account.code(at: date)
+        }
+        var account = Sample.hotp()
+        model.apply([account], failed: 0)
+        XCTAssertEqual(calls, 1)
+        XCTAssertNil(model.codes.first?.upcomingCode)
+        XCTAssertEqual(model.codes.first?.currentCode, account.code(at: clock.now()))
+        clock.advance(180)
+        model.rebuild()
+        account.name = "moved"
+        account.period = 60
+        model.apply([account], failed: 0)
+        XCTAssertEqual(calls, 1)
+        account.counter += 1
+        model.apply([account], failed: 0)
+        XCTAssertEqual(calls, 2)
+        XCTAssertEqual(model.codes.first?.hotpCounter, account.counter)
+        XCTAssertEqual(model.codes.first?.currentCode, account.code(at: clock.now()))
+    }
+
+    func testSteamUsesThirtySecondBoundaryAndReusesNextCode() throws {
+        let clock = ManualClock(Date(timeIntervalSince1970: 24))
+        var calls = 0
+        let model = CodesListModel(clock: clock) { account, date in
+            calls += 1
+            return account.code(at: date)
+        }
+        var steam = Sample.totp()
+        steam.steam = true
+        steam.period = 75
+        model.apply([steam], failed: 0)
+        XCTAssertEqual(calls, 1)
+        XCTAssertEqual(model.codes.first?.period, 30)
+        clock.advance(1)
+        model.rebuild()
+        XCTAssertNil(model.codes.first?.upcomingCode)
+        clock.advance(0.25)
+        model.rebuild()
+        let preview = try XCTUnwrap(model.codes.first?.upcomingCode)
+        XCTAssertEqual(calls, 2)
+        steam.period = 60
+        steam.digits = 8
+        steam.algorithm = .sha512
+        model.apply([steam], failed: 0)
+        XCTAssertEqual(calls, 2)
+        clock.advance(4.75)
+        model.rebuild()
+        XCTAssertEqual(calls, 2)
+        XCTAssertEqual(model.codes.first?.currentCode, preview)
+        XCTAssertEqual(preview, steam.code(at: clock.now()))
+        XCTAssertNil(model.codes.first?.upcomingCode)
+    }
+
     func testApplyRebuildSearchAndWipe() {
         let clock = ManualClock(Date(timeIntervalSince1970: 59))
         let model = CodesListModel(clock: clock)

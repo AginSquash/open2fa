@@ -211,7 +211,7 @@ final class CloudReplacementService {
                 try await cloud.publish(job)
                 guard try await cloud.accountIdentifier() == job.preview.account else { throw VaultUnlockError.headerConflict }
                 if try storage.finishReplacement(job) {
-                    UserDefaultsService.set(job.target != nil, forKey: .cloudSync)
+                    storage.preferences.set(job.target != nil, forKey: .cloudSync)
                     sync?.connection.didCompleteReplacement()
                     if job.target != nil { await sync?.startVerified(pull: true) }
                     return

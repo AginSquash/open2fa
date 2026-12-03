@@ -8,10 +8,10 @@ final class KeychainServiceTests: AppTestCase {
         let key = Data(repeating: 0xAB, count: 32)
         try env.keychain.setKey(key)
         XCTAssertEqual(try env.keychain.getKey(context: LAContext()), key)
-        XCTAssertTrue(UserDefaultsService.get(key: .biometricKeyStored))
+        XCTAssertTrue(env.preferences.get(key: .biometricKeyStored))
         try env.keychain.removeKey()
         XCTAssertNil(try env.keychain.getKey(context: LAContext()))
-        XCTAssertFalse(UserDefaultsService.get(key: .biometricKeyStored))
+        XCTAssertFalse(env.preferences.get(key: .biometricKeyStored))
     }
 
     func testV1Material() throws {
@@ -51,7 +51,7 @@ final class KeychainServiceTests: AppTestCase {
         try env.keychain.setKVC(kvc: Data([1]))
         try env.keychain.reset()
         XCTAssertNil(try env.keychain.getKVC())
-        XCTAssertFalse(UserDefaultsService.get(key: .biometricKeyStored))
+        XCTAssertFalse(env.preferences.get(key: .biometricKeyStored))
     }
 
     func testReadErrorsDoNotCreateANewVaultAndFailedRemovalPreservesFlag() async throws {
@@ -68,7 +68,7 @@ final class KeychainServiceTests: AppTestCase {
         try env.keychain.setKey(key)
         env.keychain.failRemovals = true
         XCTAssertThrowsError(try env.keychain.removeKey())
-        XCTAssertTrue(UserDefaultsService.get(key: .biometricKeyStored))
+        XCTAssertTrue(env.preferences.get(key: .biometricKeyStored))
         XCTAssertEqual(try env.keychain.getKey(context: LAContext()), key)
     }
 

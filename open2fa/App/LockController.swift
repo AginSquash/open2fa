@@ -104,11 +104,15 @@ final class LockController {
         lockOnce()
     }
 
-    private func timedOut() -> Bool {
-        guard let resignUptime else { return false }
+    var remainingGrace: TimeInterval {
+        guard let resignUptime else { return 0 }
+        let duration = timeout()
         let elapsed = clock.uptime() - resignUptime
-        return elapsed < 0 || elapsed >= timeout()
+        guard duration.isFinite, elapsed.isFinite, elapsed >= 0 else { return 0 }
+        return max(0, duration - elapsed)
     }
+
+    private func timedOut() -> Bool { resignUptime != nil && remainingGrace == 0 }
 
     private func becameActive() {
         guard resignUptime != nil, authenticationID == nil else { return }
@@ -116,6 +120,9 @@ final class LockController {
             restore()
             return
         }
+        // A sleeping Mac may never have delivered the last inactive timer tick. Close the
+        // still-visible session synchronously, exactly as tick() would have done.
+        if platform == .mac, !plaintextHidden { lockOnce(); return }
         guard biometricsEnabled() else { lockOnce(); return }
         let id = UUID()
         authenticationID = id

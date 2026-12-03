@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 @testable import open2fa
 
@@ -72,6 +73,82 @@ final class LockControllerTests: XCTestCase {
         XCTAssertEqual(probe.locks, 0)
     }
 
+    func testCatalystWakeAfterTimeoutClosesVisibleSessionBeforeAuthentication() async throws {
+        let clock = ManualClock(Date())
+        let env = makeTestDependencies(clock: clock)
+        defer { env.tearDown() }
+        let app = try await TestVault.unlockedApp(env: env, accounts: [Sample.totp()])
+        let editor = try XCTUnwrap(app.editor)
+        let probe = Probe()
+        let controller = LockController(clock: clock, timeout: { 60 }, platform: .mac, biometricsEnabled: { true },
+                                        reauthenticate: { probe.reauth += 1; return true }, onWipe: { probe.wipes += 1 },
+                                        onRestore: { probe.restores += 1 }, onLock: { app.lock(); probe.locks += 1 })
+        controller.scenePhaseChanged(.inactive)
+        XCTAssertFalse(app.codes.accountData.isEmpty)
+        clock.advance(61) // No tick while the Mac sleeps.
+        controller.scenePhaseChanged(.active)
+        XCTAssertEqual(app.phase, .locked)
+        XCTAssertTrue(app.codes.accountData.isEmpty)
+        XCTAssertThrowsError(try editor.add(name: "revoked", issuer: "", secret: Sample.secretBase32))
+        await Task.yield()
+        XCTAssertEqual(probe.locks, 1)
+        XCTAssertEqual(probe.reauth, 0)
+        XCTAssertEqual(probe.restores, 0)
+    }
+
+    func testCatalystBackgroundOnlyRetainsTheUnexpiredPartOfGrace() throws {
+        let env = makeTestDependencies()
+        defer { env.tearDown() }
+        let session = try TestVault.fastSession(storage: env.storage)
+        let repository = AccountRepository(storage: env.storage)
+        defer { repository.close() }
+        let clock = ManualClock(Date())
+        weak var owner: LockController?
+        let controller = LockController(clock: clock, timeout: { 60 }, platform: .mac, biometricsEnabled: { false },
+                                        reauthenticate: { false }, onWipe: {
+            repository.suspendCrypto(retainFor: owner?.remainingGrace ?? 0)
+        }, onRestore: { _ = repository.restoreAfterGrace() }, onLock: { repository.close() })
+        owner = controller
+        repository.resume(session)
+        controller.scenePhaseChanged(.inactive)
+        clock.advance(59)
+        controller.scenePhaseChanged(.background)
+        XCTAssertEqual(controller.remainingGrace, 1)
+        controller.scenePhaseChanged(.active)
+        XCTAssertNotNil(repository.activeSession)
+
+        controller.scenePhaseChanged(.inactive)
+        clock.advance(60)
+        controller.scenePhaseChanged(.background)
+        XCTAssertEqual(controller.remainingGrace, 0)
+        XCTAssertNil(repository.activeSession)
+        XCTAssertFalse(repository.restoreAfterGrace())
+        controller.scenePhaseChanged(.active)
+        XCTAssertFalse(repository.restoreAfterGrace())
+    }
+
+    func testDisconnectDropsWindowAndRevokesRetainedAppAndEditor() async throws {
+        let env = makeTestDependencies()
+        defer { env.tearDown() }
+        let app = try await TestVault.unlockedApp(env: env, accounts: [Sample.totp()])
+        let editor = try XCTUnwrap(app.editor)
+        let window = UIWindow(frame: .zero)
+        let delegate = SceneDelegate()
+        delegate.window = window
+        delegate.showApp(app, in: window)
+        XCTAssertNotNil(env.dependencies.sync.openSession())
+        delegate.disconnectWindow()
+        XCTAssertNil(delegate.window)
+        XCTAssertNil(window.rootViewController)
+        XCTAssertNil(env.dependencies.sync.openSession())
+        XCTAssertEqual(app.phase, .locked)
+        XCTAssertTrue(app.codes.accountData.isEmpty)
+        XCTAssertThrowsError(try editor.add(name: "revoked", issuer: "", secret: Sample.secretBase32))
+        let epoch = app.presentationGeneration
+        delegate.disconnectWindow()
+        XCTAssertEqual(app.presentationGeneration, epoch)
+    }
+
     func testZeroTimeoutLocks() async {
         let clock = ManualClock(Date(timeIntervalSince1970: 1_000))
         let probe = Probe()
@@ -101,7 +178,7 @@ final class LockControllerTests: XCTestCase {
     }
 
     func testBackgroundInvalidatesInFlightBiometricsAndDuplicateActiveDoesNotReprompt() async {
-        let clock = ManualClock()
+        let clock = ManualClock(Date())
         let probe = Probe()
         var pending: CheckedContinuation<Bool, Never>?
         let lock = LockController(clock: clock, timeout: { 0 }, platform: .iPhone, biometricsEnabled: { true },

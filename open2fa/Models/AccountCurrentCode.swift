@@ -14,7 +14,7 @@ struct AccountCurrentCode: Identifiable, Hashable, Sendable {
     let type: OTP_Type
     let name: String
     let issuer: String
-    /// Nil when the account type is not supported yet (HOTP). The row stays visible so it can be deleted.
+    /// Empty when the OTP parameters or time do not yield a code.
     let currentCode: String?
     let creation_date: Date
     var period: Int = 30
@@ -39,6 +39,10 @@ extension AccountCurrentCode: Comparable {
 
 extension AccountCurrentCode {
     init(_ accountData: AccountData, currentCode: String?, now: Date = Date()) {
+        self.init(accountData, currentCode: currentCode, now: now, upcomingCode: accountData.upcomingCode(at: now))
+    }
+
+    init(_ accountData: AccountData, currentCode: String?, now: Date, upcomingCode: String?) {
         self.id = accountData.id
         self.type = accountData.type
         self.name = accountData.name
@@ -53,7 +57,7 @@ extension AccountCurrentCode {
         self.tags = accountData.tags
         self.steam = accountData.steam
         self.hotpCounter = accountData.counter
-        self.upcomingCode = accountData.upcomingCode(at: now)
+        self.upcomingCode = upcomingCode
     }
 
     /// Seconds left in the current step, fractional (drives the ring).

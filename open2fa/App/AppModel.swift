@@ -1,5 +1,4 @@
 import Foundation
-import LocalAuthentication
 import SwiftUI
 
 @MainActor
@@ -17,6 +16,11 @@ final class AppModel {
     private(set) var editor: AccountEditorModel?
     private(set) var settings: SettingsModel?
     var pendingImportURL: URL?
+    func importService(merge: Bool) throws -> VaultImport {
+        if merge, repository?.activeSession == nil { throw AccountEditorError.locked }
+        return VaultImport(vault: dependencies.vault, repository: merge ? repository : nil)
+    }
+
     func receiveBackup(_ url: URL) {
         guard url.isFileURL, url.pathExtension.lowercased() == "o2fa" else { return }
         pendingImportURL = url
@@ -31,23 +35,28 @@ final class AppModel {
     private var session: VaultSession? { repository?.activeSession }
     private var repository: AccountRepository?
     private var lockController: LockController?
-    private var pendingAuthentication: LAContext?
-    private var authenticationEpoch = UUID()
+    private var reauthentication: VaultReauthentication?
     private var timer: Timer?
 
     init(dependencies: Dependencies) {
         self.dependencies = dependencies
         self.codes = CodesListModel(clock: dependencies.clock)
-        switch dependencies.vault.state() {
-        case .uninitialized where !UserDefaultsService.get(key: .alreadyInited):
-            phase = .onboarding
-        default:
-            phase = .locked
-        }
+        phase = Self.initialPhase(for: dependencies.vault.state())
         dependencies.sync.openSession = { [weak self] in
             guard let self, phase == .unlocked, codes.isActive else { return nil }
             return session
         }
+    }
+
+    private static func initialPhase(for state: VaultState) -> Phase {
+        if case .uninitialized = state { return .onboarding }
+        return .locked
+    }
+
+    func retryStartup() {
+        guard phase != .unlocked else { return }
+        dependencies.bootstrap()
+        phase = Self.initialPhase(for: dependencies.vault.state())
     }
 
     func unlock(password: String, saveKey: Bool, enforcePolicy: Bool) async throws {
@@ -67,14 +76,14 @@ final class AppModel {
     }
 
     private func resumeCloudIfEnabled(password: String?) {
-        guard UserDefaultsService.get(key: .cloudSync), let repository,
+        guard dependencies.preferences.get(key: .cloudSync), let repository,
               (try? dependencies.storage.cloudReplacement()) == nil else { return }
         let operation = repository.generation
         Task {
             do {
                 guard let binding = try dependencies.storage.cloudBinding() else {
                     // Older installations need an explicit attachment in Settings.
-                    UserDefaultsService.set(false, forKey: .cloudSync)
+                    dependencies.preferences.set(false, forKey: .cloudSync)
                     return
                 }
                 guard try await dependencies.cloud.accountIdentifier() == binding.accountID else {
@@ -93,19 +102,34 @@ final class AppModel {
     }
 
     func finishUnlock(_ session: VaultSession) async throws {
-        open(session)
-        if try dependencies.storage.cloudReplacement() != nil {
-            Task {
-                do { try await dependencies.sync.replacement.resume(session: try self.repository?.currentSession()) }
-                catch { cloudConnectionMessage = error.localizedDescription }
+        let owner = open(session)
+        let epoch = owner.generation
+        do {
+            let replacement = try dependencies.storage.cloudReplacement()
+            if replacement == nil, let binding = try dependencies.storage.cloudBinding(), binding.matches(session.header) {
+                try dependencies.sync.inbox.drain(scope: binding.stateIdentifier, session: session)
             }
-        } else if let binding = try dependencies.storage.cloudBinding(), binding.matches(session.header) {
-            try dependencies.sync.inbox.drain(scope: binding.stateIdentifier, session: session)
-        }
-        let verifiedRows = try await reload()
-        if phase == .unlocked, let verifiedRows {
-            // A changed snapshot or a filesystem error leaves cleanup pending.
-            try? dependencies.storage.deleteLegacyFileIfPending(verifiedLiveRows: verifiedRows, header: session.header)
+            let verifiedRows = try await reload()
+            guard repository === owner, owner.generation == epoch, owner.activeSession != nil else { throw AccountEditorError.locked }
+            if let verifiedRows {
+                // A changed snapshot or a filesystem error leaves cleanup pending.
+                try? dependencies.storage.deleteLegacyFileIfPending(verifiedLiveRows: verifiedRows, header: session.header)
+            }
+            if replacement != nil {
+                Task {
+                    guard repository === owner, owner.generation == epoch else { return }
+                    do { try await dependencies.sync.replacement.resume(session: try owner.currentSession()) }
+                    catch {
+                        guard repository === owner, owner.generation == epoch else { return }
+                        cloudConnectionMessage = error.localizedDescription
+                    }
+                }
+            }
+        } catch AccountEditorError.locked {
+            throw AccountEditorError.locked
+        } catch {
+            if repository === owner, owner.generation == epoch { recoverFromReadFailure() }
+            throw VaultUnlockError.needsRecovery
         }
     }
 
@@ -119,7 +143,7 @@ final class AppModel {
         }
         repository.resume(updated)
         settings?.adopt(updated)
-        UserDefaultsService.set(true, forKey: .cloudSync)
+        dependencies.preferences.set(true, forKey: .cloudSync)
         await dependencies.sync.startVerified(pull: true)
     }
 
@@ -134,9 +158,8 @@ final class AppModel {
         timer?.invalidate()
         timer = nil
         lockController = nil
-        authenticationEpoch = UUID()
-        pendingAuthentication?.invalidate()
-        pendingAuthentication = nil
+        reauthentication?.invalidate()
+        reauthentication = nil
         repository?.close()
         repository = nil
         editor = nil
@@ -154,9 +177,7 @@ final class AppModel {
         @unknown default: shim = .inactive
         }
         if shim == .background {
-            authenticationEpoch = UUID()
-            pendingAuthentication?.invalidate()
-            pendingAuthentication = nil
+            reauthentication?.invalidate()
             if lockController == nil { presentationGeneration = UUID() }
         }
         lockController?.scenePhaseChanged(shim)
@@ -168,13 +189,16 @@ final class AppModel {
         try editor.commitImport(preview)
     }
 
-    private func open(_ session: VaultSession) {
+    @discardableResult
+    private func open(_ session: VaultSession) -> AccountRepository {
         presentationGeneration = UUID()
         repository?.close()
         let repository = AccountRepository(storage: dependencies.storage, onReadFailure: { [weak self] in
             self?.recoverFromReadFailure()
         })
         self.repository = repository
+        reauthentication?.invalidate()
+        reauthentication = VaultReauthentication(vault: dependencies.vault, repository: repository, biometrics: dependencies.biometrics)
         let editor = AccountEditorModel(repository: repository, codes: codes)
         self.editor = editor
         settings = SettingsModel(vault: dependencies.vault, keychain: dependencies.keychain,
@@ -188,6 +212,7 @@ final class AppModel {
         phase = .unlocked
         installLock()
         startTimer()
+        return repository
     }
 
     @discardableResult
@@ -208,28 +233,14 @@ final class AppModel {
     private func installLock() {
         lockController = LockController(
             clock: dependencies.clock,
-            timeout: { UserDefaultsService.double(.lockTimeout) },
+            timeout: { [dependencies] in dependencies.preferences.double(.lockTimeout) },
             platform: .current,
-            biometricsEnabled: { UserDefaultsService.get(key: .storageLocalKeychainEnable) },
-            reauthenticate: { [weak self] in await self?.reauthenticate() ?? false },
+            biometricsEnabled: { [dependencies] in dependencies.preferences.get(key: .storageLocalKeychainEnable) },
+            reauthenticate: { [weak self] in await self?.reauthentication?.authenticate() ?? false },
             onWipe: { [weak self] in self?.wipePlaintext() },
             onRestore: { [weak self] in self?.restorePlaintext() },
             onLock: { [weak self] in self?.lock() }
         )
-    }
-
-    private func reauthenticate() async -> Bool {
-        do {
-            guard let repository else { return false }
-            let generation = repository.generation
-            let epoch = authenticationEpoch
-            let context = try await dependencies.biometrics.authenticatedContext()
-            guard self.repository === repository, repository.generation == generation, authenticationEpoch == epoch else { return false }
-            pendingAuthentication = context
-            return true
-        } catch {
-            return false
-        }
     }
 
     private func wipePlaintext() {
@@ -239,17 +250,11 @@ final class AppModel {
         presentationGeneration = UUID()
         settings?.cloudPassword = ""
         dependencies.connection.cancelPendingConnection()
-        repository?.suspendCrypto(retainFor: UserDefaultsService.double(.lockTimeout))
+        repository?.suspendCrypto(retainFor: lockController?.remainingGrace ?? 0)
     }
 
     private func restorePlaintext() {
-        if let context = pendingAuthentication {
-            pendingAuthentication = nil
-            defer { context.invalidate() }
-            do { repository?.resume(try dependencies.vault.session(using: context)) }
-            catch { lock(); return }
-        }
-        guard repository?.restoreAfterGrace() == true else { lock(); return }
+        guard reauthentication?.restore() == true else { lock(); return }
         codes.setActive(true)
         Task { try? await reload() }
         dependencies.sync.pull()

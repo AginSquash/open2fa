@@ -11,6 +11,21 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Lint changed Swift sources
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          command -v swiftlint >/dev/null || brew install swiftlint
+          base="$BASE"
+          if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            base=$(git hash-object -t tree /dev/null)
+          fi
+          git diff --name-only --diff-filter=ACMR -z "$base" HEAD -- 'open2fa/**/*.swift' 'open2fa/*.swift' 'Packages/Open2FACore/Sources/**/*.swift' |
+            xargs -0 -n 50 sh -c 'if [ "$#" -gt 0 ]; then swiftlint lint --config .swiftlint.yml "$@"; fi' swiftlint
 
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode.app
@@ -33,22 +48,37 @@ jobs:
       - name: Build and test
         run: |
           set -euo pipefail
-          DEVICE="iPhone 16"
-          if ! xcrun simctl list devices available | grep -q "iPhone 16 ("; then
-            DEVICE=$(xcrun simctl list devices available | grep -E "iPhone" | head -1 | sed -E 's/^[[:space:]]*([^(]+).*/\1/' | xargs)
-          fi
-          echo "Simulator: $DEVICE"
+          DEVICE=$(xcrun simctl list -j devices available | jq -r '[.devices | to_entries[] | select(.key | contains(".iOS-")) | .value[] | select(.name | startswith("iPhone"))][0].udid')
+          test "$DEVICE" != null
+          echo "SIMULATOR_ID=$DEVICE" >> "$GITHUB_ENV"
           xcodebuild -project open2fa.xcodeproj -scheme open2fa \
-            -destination "platform=iOS Simulator,name=$DEVICE" \
+            -destination "platform=iOS Simulator,id=$DEVICE" \
             -enableCodeCoverage YES \
             -resultBundlePath TestResults.xcresult \
             CODE_SIGNING_ALLOWED=NO \
             build test
           xcrun xccov view --report --only-targets TestResults.xcresult
 
+      - name: Build Mac Catalyst
+        run: |
+          xcodebuild build -project open2fa.xcodeproj -scheme open2fa \
+            -destination 'generic/platform=macOS,variant=Mac Catalyst' CODE_SIGNING_ALLOWED=NO
+
+      - name: Smoke test critical screens
+        run: |
+          xcodebuild test -project open2fa.xcodeproj -scheme open2faUITests \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -parallel-testing-enabled NO \
+            -only-testing:open2faUITests/ScenariosUITests/testU2PasswordLogin \
+            -only-testing:open2faUITests/MoreUITests/testTagOnlyEditSurvivesReopeningEditor \
+            -only-testing:open2faUITests/MoreUITests/testExhaustedHOTPCounterShowsError \
+            -only-testing:open2faUITests/MoreUITests/testU13Export \
+            -resultBundlePath UISmoke.xcresult
+
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: TestResults.xcresult
-          path: TestResults.xcresult
+          path: |
+            TestResults.xcresult
+            UISmoke.xcresult

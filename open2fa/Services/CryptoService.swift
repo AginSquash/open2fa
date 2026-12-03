@@ -8,15 +8,8 @@
 
 import Foundation
 import CryptoKit
-import CryptoSwift
-import CommonCrypto
-import Security
 
-enum CryptoError: Error {
-    case derivationFailed
-    case randomFailed
-    case encryptFailed
-}
+typealias CryptoError = VaultCryptoError
 
 enum VaultUnlockError: Error {
     case wrongPassword
@@ -78,13 +71,7 @@ final class CryptoService {
     }
 
     static func randomBytes(_ count: Int) throws -> Data {
-        var data = Data(count: count)
-        let status = data.withUnsafeMutableBytes { buffer -> OSStatus in
-            guard let address = buffer.baseAddress else { return errSecAllocate }
-            return SecRandomCopyBytes(kSecRandomDefault, count, address)
-        }
-        guard status == errSecSuccess else { throw CryptoError.randomFailed }
-        return data
+        try VaultCryptography.randomBytes(count)
     }
 
     static func generateSalt() throws -> String {
@@ -92,26 +79,18 @@ final class CryptoService {
     }
 
     static func saltData(stored: String, isBase64: Bool) -> Data? {
-        if isBase64 {
-            return Data(base64Encoded: stored)
-        }
-        guard !stored.isEmpty else { return nil }
-        return Data(stored.utf8)
+        VaultCryptography.saltData(stored: stored, isBase64: isBase64)
     }
 
     static func deriveKey(password: String, salt: Data, iterations: Int) async throws -> Data {
-        let passwordBytes = Array(password.utf8)
-        let saltBytes = [UInt8](salt)
-        return try await Task.detached(priority: .userInitiated) {
-            try deriveKeyBlocking(password: passwordBytes, salt: saltBytes, iterations: iterations)
-        }.value
+        try await VaultCryptography.deriveKey(password: password, salt: salt, iterations: iterations)
     }
 
     static func constantTimeEqual(_ lhs: Data, _ rhs: Data) -> Bool {
         guard lhs.count == rhs.count, !lhs.isEmpty else { return false }
         var diff: UInt8 = 0
-        for index in 0..<lhs.count {
-            diff |= lhs[index] ^ rhs[index]
+        for (left, right) in zip(lhs, rhs) {
+            diff |= left ^ right
         }
         return diff == 0
     }
@@ -119,21 +98,18 @@ final class CryptoService {
     // MARK: Records (nonce stored separately, ciphertext = body + tag)
 
     func encrypt(plaintext: Data, aad: Data? = nil) throws -> (iv: Data, ciphertext: Data) {
-        let nonce = CryptoKit.AES.GCM.Nonce()
-        let sealed: CryptoKit.AES.GCM.SealedBox
-        if let aad {
-            sealed = try CryptoKit.AES.GCM.seal(plaintext, using: SymmetricKey(data: key), nonce: nonce, authenticating: aad)
-        } else {
-            sealed = try CryptoKit.AES.GCM.seal(plaintext, using: SymmetricKey(data: key), nonce: nonce)
-        }
-        return (Data(nonce), sealed.ciphertext + sealed.tag)
+        try VaultCryptography.seal(plaintext: plaintext, key: key, aad: aad)
     }
 
     func decrypt(iv: Data, payload: Data, cipherVersion: Int, aad: Data? = nil) -> Data? {
-        if cipherVersion >= KDFParams.current.cipherVersion {
-            return decryptCryptoKit(iv: iv, payload: payload, aad: aad)
+        let readKey: Data
+        if cipherVersion == KDFParams.legacy.cipherVersion {
+            guard let legacyKey else { return nil }
+            readKey = legacyKey
+        } else {
+            readKey = key
         }
-        return decryptLegacy(iv: iv, payload: payload)
+        return VaultCryptography.open(iv: iv, payload: payload, key: readKey, cipherVersion: cipherVersion, aad: aad)
     }
 
     // MARK: v1 verification value
@@ -156,56 +132,4 @@ final class CryptoService {
         return try? CryptoKit.AES.GCM.open(box, using: SymmetricKey(data: key), authenticating: aad)
     }
 
-    private func decryptCryptoKit(iv: Data, payload: Data, aad: Data?) -> Data? {
-        guard payload.count > 16, iv.count == 12 else { return nil }
-        let ciphertext = payload.prefix(payload.count - 16)
-        let tag = payload.suffix(16)
-        do {
-            let nonce = try CryptoKit.AES.GCM.Nonce(data: iv)
-            let box = try CryptoKit.AES.GCM.SealedBox(nonce: nonce, ciphertext: ciphertext, tag: tag)
-            if let aad {
-                return try CryptoKit.AES.GCM.open(box, using: SymmetricKey(data: key), authenticating: aad)
-            }
-            return try CryptoKit.AES.GCM.open(box, using: SymmetricKey(data: key))
-        } catch {
-            return nil
-        }
-    }
-
-    /// Never falls back to the DEK: without a v1 key, v1 records do not open.
-    private func decryptLegacy(iv: Data, payload: Data) -> Data? {
-        guard let legacy = legacyKey, legacy.count == 32, !iv.isEmpty else { return nil }
-        do {
-            let gcm = GCM(iv: [UInt8](iv), mode: .combined)
-            let aes = try AES(key: [UInt8](legacy), blockMode: gcm, padding: .noPadding)
-            let decrypted = try aes.decrypt([UInt8](payload))
-            return Data(decrypted)
-        } catch {
-            return nil
-        }
-    }
-
-    private static func deriveKeyBlocking(password: [UInt8], salt: [UInt8], iterations: Int) throws -> Data {
-        guard !password.isEmpty, !salt.isEmpty, iterations > 0 else { throw CryptoError.derivationFailed }
-        var derived = Data(count: 32)
-        let status: CCStatus = derived.withUnsafeMutableBytes { derivedBuf in
-            password.withUnsafeBytes { passBuf in
-                salt.withUnsafeBytes { saltBuf in
-                    CCKeyDerivationPBKDF(
-                        CCPBKDFAlgorithm(kCCPBKDF2),
-                        passBuf.bindMemory(to: Int8.self).baseAddress,
-                        password.count,
-                        saltBuf.bindMemory(to: UInt8.self).baseAddress,
-                        salt.count,
-                        CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256),
-                        UInt32(iterations),
-                        derivedBuf.bindMemory(to: UInt8.self).baseAddress,
-                        32
-                    )
-                }
-            }
-        }
-        guard status == CCStatus(kCCSuccess) else { throw CryptoError.derivationFailed }
-        return derived
-    }
 }

@@ -52,8 +52,9 @@ final class ImportExportTests: AppTestCase {
         XCTAssertEqual(freshApp.phase, .onboarding)
         await onboarding.confirmImport()
         XCTAssertEqual(freshApp.phase, .unlocked)
-        XCTAssertTrue(UserDefaultsService.get(key: .alreadyInited))
-        XCTAssertTrue(UserDefaultsService.get(key: .storageLocalKeychainEnable))
+        guard case .v2 = fresh.vault.state() else { return XCTFail("Missing restored vault") }
+        XCTAssertTrue(fresh.preferences.get(key: .alreadyInited))
+        XCTAssertTrue(fresh.preferences.get(key: .storageLocalKeychainEnable))
     }
 
     func testLegacyWrongAndFileHandler() async throws {
@@ -104,9 +105,9 @@ final class ImportExportTests: AppTestCase {
     }
 
     func testFailedFreshImportDoesNotCreateAnEmptyVault() async throws {
-        let store = VaultStore(inMemory: true) { point in
+        let store = VaultStore(inMemory: true, defaults: env.defaults) { point in
             if point == .commitImport { throw CocoaError(.fileWriteOutOfSpace) }
-        }
+        }.start()
         let vault = VaultService(keychain: env.keychain, storage: store, cloud: env.cloud,
                                  biometrics: env.biometrics, cloudEnabled: { false })
         do {
@@ -151,9 +152,9 @@ final class ImportExportTests: AppTestCase {
 
     func testFailedStoreReadReportsErrorWithoutOfferingAnEmptyBackup() async throws {
         var failReads = false
-        let store = VaultStore(inMemory: true) { point in
+        let store = VaultStore(inMemory: true, defaults: env.defaults) { point in
             if failReads, point == .readAccounts { throw CocoaError(.fileReadNoPermission) }
-        }
+        }.start()
         let vault = VaultService(keychain: env.keychain, storage: store, cloud: env.cloud,
                                  biometrics: env.biometrics, cloudEnabled: { false })
         let dependencies = Dependencies(vault: vault, storage: store, keychain: env.keychain,
@@ -163,7 +164,6 @@ final class ImportExportTests: AppTestCase {
         let app = AppModel(dependencies: dependencies)
         try await app.unlock(password: TestVault.password, saveKey: false, enforcePolicy: true)
         try app.editor?.add(name: "one", issuer: "", secret: Sample.secretBase32)
-        await app.editor?.pendingReload?.value
 
         failReads = true
         let exporter = ExportViewModel(app: app)
@@ -173,7 +173,7 @@ final class ImportExportTests: AppTestCase {
         XCTAssertEqual(exporter.exportResult?.isSuccessful, false)
         XCTAssertFalse(exporter.showExportView)
         XCTAssertNil(exporter.encryptedFile)
-        XCTAssertNil(UserDefaultsService.date(.lastBackup))
+        XCTAssertNil(env.preferences.date(.lastBackup))
     }
 
     func testExport() async throws {
@@ -186,7 +186,7 @@ final class ImportExportTests: AppTestCase {
         let app = AppModel(dependencies: env.dependencies)
         app.installPreviewSession(session)
         try app.editor?.add(name: "one", issuer: "", secret: Sample.secretBase32)
-        await app.editor?.pendingReload?.value
+
         let exporter = ExportViewModel(app: app)
         exporter.passwordEntered = "wrong password!!"
         exporter.exportButtonAction()
@@ -197,17 +197,17 @@ final class ImportExportTests: AppTestCase {
         exporter.exportButtonAction()
         await waitUntil { exporter.encryptedFile != nil }
         XCTAssertTrue(exporter.showExportView)
-        XCTAssertNil(UserDefaultsService.date(.lastBackup))
+        XCTAssertNil(env.preferences.date(.lastBackup))
         exporter.exportHandler(.failure(URLError(.cancelled)))
-        XCTAssertNil(UserDefaultsService.date(.lastBackup))
+        XCTAssertNil(env.preferences.date(.lastBackup))
         exporter.exportButtonAction()
         await waitUntil { exporter.encryptedFile != nil }
         exporter.exportHandler(.failure(CocoaError(.fileWriteNoPermission)))
-        XCTAssertNil(UserDefaultsService.date(.lastBackup))
+        XCTAssertNil(env.preferences.date(.lastBackup))
         exporter.exportButtonAction()
         await waitUntil { exporter.encryptedFile != nil }
         exporter.exportHandler(.success(env.folder))
         XCTAssertEqual(exporter.passwordEntered, "")
-        XCTAssertNotNil(UserDefaultsService.date(.lastBackup))
+        XCTAssertNotNil(env.preferences.date(.lastBackup))
     }
 }

@@ -11,7 +11,7 @@ import SwiftUI
 struct AuthView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
-    @State var isEnableLocalKeyChain: Bool = UserDefaultsService.get(key: .storageLocalKeychainEnable)
+    private var isEnableLocalKeyChain: Bool { app.dependencies.preferences.get(key: .storageLocalKeychainEnable) }
     
     var serviceUUID: String
     
