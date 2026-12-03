@@ -97,6 +97,45 @@ final class LockControllerTests: XCTestCase {
         XCTAssertEqual(probe.locks, 0)
     }
 
+    func testWallClockMovedBackDoesNotExtendTheTimeout() async {
+        let clock = ManualClock(Date(timeIntervalSince1970: 100_000))
+        let probe = Probe()
+        let lock = make(clock: clock, platform: .iPhone, probe: probe)
+        lock.scenePhaseChanged(.background)
+        clock.advance(120)
+        clock.setWallClock(Date(timeIntervalSince1970: 100_000 - 3600))
+        lock.scenePhaseChanged(.active)
+        await waitUntil { probe.locks == 1 }
+        XCTAssertEqual(probe.restores, 0)
+
+        let mac = Probe()
+        let macClock = ManualClock(Date(timeIntervalSince1970: 100_000))
+        let macLock = make(clock: macClock, platform: .mac, probe: mac)
+        macLock.scenePhaseChanged(.inactive)
+        macClock.advance(61)
+        macClock.setWallClock(Date(timeIntervalSince1970: 99_000))
+        macLock.tick()
+        XCTAssertEqual(mac.locks, 1)
+    }
+
+    func testWallClockMovedForwardDoesNotLock() async {
+        let clock = ManualClock(Date(timeIntervalSince1970: 100_000))
+        let probe = Probe()
+        let lock = make(clock: clock, platform: .iPhone, probe: probe)
+        lock.scenePhaseChanged(.inactive)
+        clock.advance(5)
+        clock.setWallClock(Date(timeIntervalSince1970: 200_000))
+        lock.scenePhaseChanged(.active)
+        await waitUntil { probe.restores == 1 }
+        XCTAssertEqual(probe.locks, 0)
+    }
+
+    func testSystemUptimeIsMonotonic() {
+        let clock = SystemClock()
+        let first = clock.uptime()
+        XCTAssertGreaterThanOrEqual(clock.uptime(), first)
+    }
+
     private func make(clock: ManualClock, platform: LockPlatform, probe: Probe) -> LockController {
         LockController(clock: clock, timeout: { 60 }, platform: platform, biometricsEnabled: { false },
                        reauthenticate: { probe.reauth += 1; return false },

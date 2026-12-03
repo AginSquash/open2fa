@@ -1,18 +1,37 @@
 import Foundation
 
 protocol AppClock: Sendable {
+    /// Wall clock. OTP codes depend on it; the user can change it.
     func now() -> Date
+    /// Seconds on a monotonic clock that keeps counting while the device sleeps.
+    /// Lock timeouts use it, so moving the wall clock cannot reopen the vault.
+    func uptime() -> TimeInterval
 }
 
 struct SystemClock: AppClock {
+    private static let origin = ContinuousClock.now
+
     func now() -> Date { Date() }
+
+    func uptime() -> TimeInterval {
+        let elapsed = (ContinuousClock.now - Self.origin).components
+        return TimeInterval(elapsed.seconds) + TimeInterval(elapsed.attoseconds) / 1e18
+    }
 }
 
 final class ManualClock: AppClock, @unchecked Sendable {
     var date: Date
+    private(set) var elapsed: TimeInterval = 0
     init(_ date: Date = Date()) { self.date = date }
     func now() -> Date { date }
-    func advance(_ interval: TimeInterval) { date.addTimeInterval(interval) }
+    func uptime() -> TimeInterval { elapsed }
+    /// Real time passes: both clocks move.
+    func advance(_ interval: TimeInterval) {
+        date.addTimeInterval(interval)
+        elapsed += max(0, interval)
+    }
+    /// The user changes the system clock: only the wall clock moves.
+    func setWallClock(_ date: Date) { self.date = date }
 }
 
 enum LockPlatform: Sendable {
@@ -40,7 +59,7 @@ final class LockController {
     private let onRestore: () -> Void
     private let onLock: () -> Void
 
-    private var resignDate = Date()
+    private var resignUptime: TimeInterval = 0
     private var inForeground = true
     private var plaintextHidden = false
 
@@ -55,7 +74,7 @@ final class LockController {
         self.onWipe = onWipe
         self.onRestore = onRestore
         self.onLock = onLock
-        resignDate = clock.now()
+        resignUptime = clock.uptime()
     }
 
     func scenePhaseChanged(_ phase: ScenePhaseShim) {
@@ -76,18 +95,24 @@ final class LockController {
     /// Mac: while another app is in front, lock once the timeout elapses. The timer keeps running.
     func tick() {
         guard platform == .mac, !inForeground else { return }
-        if clock.now() > resignDate.addingTimeInterval(timeout()) {
+        if timedOut() {
             onLock()
         }
     }
 
+    /// Monotonic time since the app lost focus. A clock that went backwards counts as expired.
+    private func timedOut() -> Bool {
+        let elapsed = clock.uptime() - resignUptime
+        return elapsed < 0 || elapsed > timeout()
+    }
+
     private func lostFocus() {
-        resignDate = clock.now()
+        resignUptime = clock.uptime()
         inForeground = false
     }
 
     private func hidePlaintext() {
-        resignDate = clock.now()
+        resignUptime = clock.uptime()
         inForeground = false
         plaintextHidden = true
         onWipe()
@@ -95,8 +120,7 @@ final class LockController {
 
     private func becameActive() async {
         inForeground = true
-        let deadline = resignDate.addingTimeInterval(timeout())
-        if clock.now() <= deadline {
+        if !timedOut() {
             plaintextHidden = false
             onRestore()
             return
