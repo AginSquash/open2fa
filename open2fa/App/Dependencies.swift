@@ -6,6 +6,7 @@ final class Dependencies {
     let storage: VaultStore
     let keychain: KeychainService
     let sync: SyncCoordinator
+    var connection: CloudConnection { sync.connection }
     let clock: any AppClock
     let cloud: any CloudGateway
     let biometrics: any BiometricAuthenticating

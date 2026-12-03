@@ -56,7 +56,7 @@ final class LoginViewModelTests: AppTestCase {
         login.enteredPasswordSecond = TestVault.password
         login.isEnableCloudSync = true
         login.loginButtonAction()
-        await waitUntil { app.phase == .unlocked && login.enteredPassword.isEmpty }
+        await waitUntil { app.phase == .unlocked && !login.isUnlocking }
         XCTAssertTrue(UserDefaultsService.get(key: .storageLocalKeychainEnable))
         XCTAssertTrue(UserDefaultsService.get(key: .cloudSync))
         XCTAssertTrue(UserDefaultsService.get(key: .alreadyInited))
@@ -81,28 +81,81 @@ final class LoginViewModelTests: AppTestCase {
         XCTAssertEqual(login.errorDiscription?.error, .needsRecovery)
 
         UserDefaultsService.set(false, forKey: .alreadyInited)
-        let header = try TestVault.fastSession(storage: VaultStore(inMemory: true)).header
+        let local = try await TestVault.realSession(vault: env.vault)
+        env.cloud.header = local.header.withoutAuthenticator
         try env.storage.deleteVaultHeader()
-        env.cloud.header = header
-        let cloud = LoginViewModel(app: AppModel(dependencies: env.dependencies))
+        let app = AppModel(dependencies: env.dependencies)
+        let cloud = LoginViewModel(app: app)
         await waitUntil { cloud.showCloudLoadedAlert }
         cloud.restoreCloudData()
         XCTAssertFalse(cloud.isFirstRun)
+        XCTAssertFalse(UserDefaultsService.get(key: .cloudSync))
+        XCTAssertNil(try env.storage.vaultHeader())
+        cloud.enteredPassword = "wrong password"
+        cloud.loginButtonAction()
+        await waitUntil { !cloud.isUnlocking }
+        XCTAssertEqual(cloud.errorDiscription?.error, .passwordIncorrect)
+        XCTAssertNil(try env.storage.cloudBinding())
+        XCTAssertNil(try env.storage.vaultHeader())
+        cloud.errorDiscription = nil
+        cloud.enteredPassword = TestVault.password
+        cloud.loginButtonAction()
+        await waitUntil { !cloud.isUnlocking }
+        XCTAssertNil(cloud.errorDiscription)
+        XCTAssertEqual(app.phase, .unlocked)
         XCTAssertTrue(UserDefaultsService.get(key: .cloudSync))
-        XCTAssertNotNil(try env.storage.vaultHeader())
+        XCTAssertEqual(try env.storage.vaultHeader(), env.cloud.header)
+        XCTAssertTrue(env.cloud.header?.isAuthentic(dek: local.dek) == true)
+        XCTAssertNotNil(try env.storage.cloudBinding())
+    }
 
-        env.cloud.header = nil
-        env.cloud.publicData = [PublicEncryptData(salt: "s", iv_kvc: [1], kvc: Data([2]), params: .legacy)]
-        try? env.storage.deleteVaultHeader()
-        UserDefaultsService.set(false, forKey: .alreadyInited)
-        let legacy = LoginViewModel(app: AppModel(dependencies: env.dependencies))
-        await waitUntil { legacy.showCloudLoadedAlert }
-        legacy.restoreCloudData()
-        XCTAssertTrue(legacy.isLegacyVault)
-        XCTAssertEqual(env.keychain.getSalt(), "s")
-        legacy.disableCloud()
-        XCTAssertFalse(legacy.isEnableCloudSync)
-        XCTAssertFalse(legacy.cloudSyncAvailable)
+    func testLegacyRestoreVerifiesPasswordBeforeSavingKeysOrStartingSync() async throws {
+        let v1 = try TestVault.seedV1Vault(keychain: env.keychain, storage: env.storage, password: TestVault.password, accounts: [])
+        let legacy = PublicEncryptData(salt: try XCTUnwrap(env.keychain.getSalt()), iv_kvc: try XCTUnwrap(env.keychain.getIV_KVC()),
+                                       kvc: try XCTUnwrap(env.keychain.getKVC()), params: .legacy)
+        env.keychain.reset()
+        env.cloud.publicData = [legacy]
+        let app = AppModel(dependencies: env.dependencies)
+        let login = LoginViewModel(app: app)
+        await waitUntil { login.showCloudLoadedAlert }
+        login.restoreCloudData()
+        XCTAssertTrue(login.isLegacyVault)
+        XCTAssertNil(env.keychain.getSalt())
+        login.enteredPassword = "wrong password"
+        login.loginButtonAction()
+        await waitUntil { !login.isUnlocking }
+        XCTAssertEqual(login.errorDiscription?.error, .passwordIncorrect)
+        XCTAssertNil(env.keychain.getKVC())
+        XCTAssertNil(try env.storage.cloudBinding())
+        XCTAssertEqual(env.cloud.claimCount, 0)
+        login.errorDiscription = nil
+        login.enteredPassword = TestVault.password
+        login.loginButtonAction()
+        await waitUntil { !login.isUnlocking }
+        XCTAssertNil(login.errorDiscription)
+        XCTAssertEqual(app.phase, .unlocked)
+        let header = try XCTUnwrap(env.storage.vaultHeader())
+        let dek = try XCTUnwrap(env.keychain.getKey(context: LAContext()))
+        XCTAssertEqual(header.unwrapLegacyKey(dek: dek), v1)
+        XCTAssertNotNil(try env.storage.cloudBinding())
+    }
+
+    func testCloudFailureKeepsFirstLocalSessionAvailableOffline() async throws {
+        let app = AppModel(dependencies: env.dependencies)
+        let login = LoginViewModel(app: app)
+        env.cloud.error = URLError(.notConnectedToInternet)
+        login.enteredPassword = TestVault.password
+        login.enteredPasswordSecond = TestVault.password
+        login.isEnableCloudSync = true
+        login.loginButtonAction()
+        await waitUntil { !login.isUnlocking }
+        XCTAssertEqual(app.phase, .unlocked)
+        XCTAssertFalse(UserDefaultsService.get(key: .cloudSync))
+        XCTAssertNil(try env.storage.cloudBinding())
+        XCTAssertNotNil(app.cloudConnectionMessage)
+        app.lock()
+        try await app.unlock(password: TestVault.password, saveKey: false, enforcePolicy: false)
+        XCTAssertEqual(app.phase, .unlocked)
     }
 
     func testStaleCloudRestoreCannotReplaceInaccessibleLocalVault() async throws {

@@ -23,6 +23,7 @@ private struct PreferencesForm: View {
     @AppStorage(AppSettings.SettingsKeys.lockTimeout.rawValue) var lockTimeout: Double = 60.0
     @Environment(AppModel.self) private var app
     @Bindable var settings: SettingsModel
+    @AppStorage("cloudSync") private var cloudEnabled = false
     @State private var chosenForDelete: AccountCurrentCode? = nil
     @State private var showOpenImport = false
     
@@ -49,13 +50,10 @@ private struct PreferencesForm: View {
                             .foregroundColor(.secondary)
                     }
                     
-                    Toggle(isOn: $settings.isEnableCloudSync) {
+                    Toggle(isOn: Binding(get: { cloudEnabled && settings.isEnableCloudSync }, set: { value in settings.onChangeCloudSync(value) })) {
                         Text("Sync on this device")
                     }
-                    .onChange(of: settings.isEnableCloudSync) { value in
-                        settings.onChangeCloudSync(value)
-                    }
-                    .disabled(!settings.cloudSyncAvailable)
+                    .disabled(!settings.cloudSyncAvailable || settings.cloudBusy)
                     .accessibilityIdentifier("prefs.sync")
                     if settings.isEnableCloudSync || settings.isCloudAlreadyUsed {
                         Button("Delete data from iCloud", role: .destructive) {
@@ -64,7 +62,7 @@ private struct PreferencesForm: View {
                         .accessibilityIdentifier("prefs.deleteCloud")
                     }
                     
-                    if settings.isEnableCloudSync {
+                    if cloudEnabled && settings.isEnableCloudSync {
                         Text(settings.syncStatusText)
                             .accessibilityIdentifier("prefs.syncStatus")
                             .font(.footnote)
@@ -142,16 +140,29 @@ private struct PreferencesForm: View {
             .alert("iCloud already has a vault",
                    isPresented: $settings.showCloudChoiceAlert,
                    actions: {
-                Button("Cancel", role: .cancel, action: settings.toggleBackCloud)
+                Button("Cancel", role: .cancel) { }
                 if settings.cloudMergeAllowed {
                     Button("Merge with iCloud") { settings.mergeWithCloud() }
+                } else {
+                    Button("Restore from iCloud") { settings.explainRestore() }
                 }
-                Button("Replace data in iCloud", role: .destructive, action: settings.replaceCloudAndEnable)
+                Button("Replace data in iCloud", role: .destructive) { settings.showReplaceCloudConfirm = true }
             }, message: {
                 Text(settings.cloudMergeAllowed
                      ? "Merge downloads this vault and uploads accounts from this device. Replace deletes iCloud data on every device, then uploads this device."
-                     : "This iCloud vault was created with a different password. Merging would mix two vaults. You can only replace the data in iCloud.")
+                     : "This iCloud vault uses a different encryption key. You can restore it on an empty device or replace it with this vault.")
             })
+            .alert("Enter the iCloud vault password", isPresented: $settings.showCloudPassword) {
+                SecureField("Password", text: $settings.cloudPassword)
+                Button("Cancel", role: .cancel) { settings.cloudPassword = "" }
+                Button("Connect") { settings.mergeWithCloud() }
+            }
+            .alert("Replace data in iCloud?", isPresented: $settings.showReplaceCloudConfirm) {
+                Button("Cancel", role: .cancel) { }
+                Button("Replace data in iCloud", role: .destructive) { settings.replaceCloudAndEnable() }
+            } message: {
+                Text("Data will disappear on all devices.")
+            }
             .alert("Delete data from iCloud?",
                    isPresented: $settings.showDeleteCloudConfirm,
                    actions: {
@@ -292,6 +303,8 @@ extension VaultUnlockError {
             return NSLocalizedString("Enter your password once to upgrade encryption", comment: "")
         case .cloudUnavailable:
             return NSLocalizedString("iCloud is unreachable. Connect to the internet to continue.", comment: "")
+        case .passwordChangePending:
+            return NSLocalizedString("The password change is pending. Reopen Open2FA while connected to iCloud and enter the new password.", comment: "")
         case .headerConflict:
             return NSLocalizedString("Another device changed the password first. Try again.", comment: "")
         }

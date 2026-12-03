@@ -13,7 +13,7 @@ final class SettingsModelTests: AppTestCase {
         XCTAssertTrue(settings.isEnableLocalKeychain)
         XCTAssertTrue(settings.hideCodesUntilTap)
         XCTAssertFalse(settings.cloudSyncAvailable)
-        XCTAssertTrue(settings.isCloudAlreadyUsed)
+        XCTAssertFalse(settings.isCloudAlreadyUsed)
     }
 
     func testKeychainToggleRollsBack() async throws {
@@ -34,67 +34,91 @@ final class SettingsModelTests: AppTestCase {
     }
 
     func testCloudToggleAndMerge() async throws {
-        let on = makeTestDependencies(cloudEnabled: true)
-        defer { on.tearDown() }
-        let settings = try await openSettings(on)
+        let local = try await TestVault.realSession(vault: env.vault)
+        let settings = try await openSettings(env, session: local)
         settings.onChangeCloudSync(true)
-        await waitUntil { on.cloud.claimCount == 1 }
+        await waitUntil { !settings.cloudBusy }
+        XCTAssertEqual(env.cloud.claimCount, 1)
         XCTAssertTrue(UserDefaultsService.get(key: .cloudSync))
-        XCTAssertTrue(settings.isCloudAlreadyUsed)
+        XCTAssertEqual(try env.storage.cloudBinding()?.accountID, env.cloud.accountID)
+        settings.stopCloudSync()
 
-        var remote = try XCTUnwrap(on.storage.vaultHeader())
-        remote.dekCheck = try VaultHeader.makeCheck(dek: Data(repeating: 0x99, count: 32))
-        on.cloud.header = remote
-        let again = try await openSettings(on)
-        again.onChangeCloudSync(true)
-        await waitUntil { again.showCloudChoiceAlert }
-        XCTAssertFalse(again.cloudMergeAllowed)
+        var foreign = local.header
+        foreign.dekCheck = try VaultHeader.makeCheck(dek: Data(repeating: 0x99, count: 32))
+        env.cloud.header = foreign
+        settings.onChangeCloudSync(true)
+        await waitUntil { settings.showCloudChoiceAlert }
+        XCTAssertFalse(settings.cloudMergeAllowed)
+        XCTAssertFalse(settings.isEnableCloudSync)
+        XCTAssertNil(try env.storage.cloudBinding())
+        XCTAssertEqual(try env.storage.vaultHeader(), local.header)
+        settings.showCloudChoiceAlert = false
 
-        let same = try XCTUnwrap(on.storage.vaultHeader())
-        var newer = same
-        newer.revision = same.revision + 1
-        newer.authenticate(dek: Data(repeating: 0x11, count: 32))
-        on.cloud.header = newer
-        let merge = try await openSettings(on)
-        merge.onChangeCloudSync(true)
-        await waitUntil { merge.showCloudChoiceAlert }
-        XCTAssertTrue(merge.cloudMergeAllowed)
-        merge.mergeWithCloud()
-        await waitUntil { (try? on.storage.vaultHeader()?.revision) == newer.revision }
+        var newer = local.header
+        newer.revision += 1
+        newer.authenticate(dek: local.dek)
+        env.cloud.header = newer
+        settings.onChangeCloudSync(true)
+        await waitUntil { settings.showCloudChoiceAlert }
+        XCTAssertTrue(settings.cloudMergeAllowed)
+        settings.mergeWithCloud()
+        await waitUntil { !settings.cloudBusy }
+        XCTAssertEqual(try env.storage.vaultHeader(), newer)
+        XCTAssertTrue(UserDefaultsService.get(key: .cloudSync))
 
-        var older = same
-        older.revision = 1
-        on.cloud.header = older
-        let app = AppModel(dependencies: on.dependencies)
-        try on.storage.saveVaultHeader(newer)
-        app.installPreviewSession(VaultSession(dek: Data(repeating: 0x11, count: 32), legacyKey: nil, header: newer))
-        let push = try XCTUnwrap(app.settings)
-        await push.startupTask?.value
-        push.onChangeCloudSync(true)
-        await waitUntil { push.showCloudChoiceAlert }
-        let pushes = on.cloud.pushCount
-        push.mergeWithCloud()
-        await waitUntil { on.cloud.pushCount == pushes + 1 }
+        settings.stopCloudSync()
+        settings.showCloudChoiceAlert = false
+        env.cloud.error = Offline()
+        settings.onChangeCloudSync(true)
+        await waitUntil { !settings.cloudBusy }
+        XCTAssertNotNil(settings.cloudErrorMessage)
+        XCTAssertFalse(settings.isEnableCloudSync)
+        XCTAssertNil(try env.storage.cloudBinding())
+    }
 
-        on.cloud.error = Offline()
-        let failed = try await openSettings(on)
-        failed.onChangeCloudSync(true)
-        await waitUntil { failed.cloudErrorMessage != nil }
+    func testUnsignedRemoteRequiresPasswordFromSettings() async throws {
+        let local = try await TestVault.realSession(vault: env.vault)
+        env.cloud.header = local.header.withoutAuthenticator
+        let settings = try await openSettings(env, session: local)
+        settings.onChangeCloudSync(true)
+        await waitUntil { settings.showCloudChoiceAlert }
+        settings.mergeWithCloud()
+        await waitUntil { settings.showCloudPassword }
+        XCTAssertFalse(UserDefaultsService.get(key: .cloudSync))
+        XCTAssertNil(try env.storage.cloudBinding())
+        XCTAssertNil(env.cloud.header?.authenticator)
+        settings.cloudPassword = "wrong password"
+        settings.mergeWithCloud()
+        await waitUntil { !settings.cloudBusy }
+        XCTAssertNotNil(settings.cloudErrorMessage)
+        XCTAssertNil(try env.storage.cloudBinding())
+        settings.cloudErrorMessage = nil
+        settings.cloudPassword = TestVault.password
+        settings.mergeWithCloud()
+        await waitUntil { !settings.cloudBusy }
+        XCTAssertTrue(UserDefaultsService.get(key: .cloudSync))
+        XCTAssertTrue(env.cloud.header?.isAuthentic(dek: local.dek) == true)
+        XCTAssertTrue(settings.cloudPassword.isEmpty)
     }
 
     func testReplaceDeleteAndStop() async throws {
-        let settings = try await makeSettings()
-        UserDefaultsService.set(true, forKey: .cloudSync)
+        let local = try await TestVault.realSession(vault: env.vault)
+        var foreign = local.header
+        foreign.dekCheck = try VaultHeader.makeCheck(dek: Data(repeating: 0xa2, count: 32))
+        env.cloud.header = foreign
+        let settings = try await openSettings(env, session: local)
+        settings.onChangeCloudSync(true)
+        await waitUntil { settings.showCloudChoiceAlert }
         settings.replaceCloudAndEnable()
-        await waitUntil { env.cloud.deleteMetadataCount == 1 && env.cloud.claimCount >= 1 }
+        await waitUntil { !settings.cloudBusy }
+        XCTAssertEqual(env.cloud.deleteMetadataCount, 1)
+        XCTAssertTrue(settings.isEnableCloudSync)
+        XCTAssertEqual(env.cloud.header, local.header)
         settings.deleteRemoteData()
-        await waitUntil { UserDefaultsService.get(key: .cloudSync) == false }
-        UserDefaultsService.set(true, forKey: .cloudSync)
-        settings.stopCloudSync()
+        await waitUntil { !settings.cloudBusy }
+        XCTAssertEqual(env.cloud.deleteMetadataCount, 2)
         XCTAssertFalse(UserDefaultsService.get(key: .cloudSync))
-        env.cloud.error = Offline()
-        settings.deleteRemoteData()
-        await waitUntil { settings.cloudErrorMessage != nil }
+        XCTAssertNil(try env.storage.cloudBinding())
     }
 
     func testSyncStatusAndReminder() async throws {
@@ -168,8 +192,9 @@ final class SettingsModelTests: AppTestCase {
         try await openSettings(env)
     }
 
-    private func openSettings(_ deps: TestDeps) async throws -> SettingsModel {
-        let app = try await TestVault.unlockedApp(env: deps)
+    private func openSettings(_ deps: TestDeps, session: VaultSession? = nil) async throws -> SettingsModel {
+        let app = AppModel(dependencies: deps.dependencies)
+        app.installPreviewSession(try session ?? TestVault.fastSession(storage: deps.storage))
         let settings = try XCTUnwrap(app.settings)
         await settings.startupTask?.value
         return settings

@@ -3,10 +3,10 @@ import XCTest
 
 @MainActor
 final class SyncCoordinatorTests: AppTestCase {
-    func testDisabledSyncIsIdle() {
+    func testDisabledSyncIsIdle() async {
         let sync = SyncCoordinator(storage: env.storage, cloud: env.cloud, syncingEnabled: false)
         sync.startIfEnabled()
-        sync.start(pull: true)
+        await sync.startVerified(pull: true)
         sync.pull()
         sync.stop()
         XCTAssertFalse(sync.handleRemoteNotification([:]))

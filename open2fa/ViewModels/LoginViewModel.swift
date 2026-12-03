@@ -26,7 +26,7 @@ class LoginViewModel: ObservableObject {
     private let app: AppModel
     
     @Published var publicEncryptData: PublicEncryptData? = nil
-    private var cloudHeader: VaultHeader?
+    private var candidate: CloudVaultPreview?
     @Published var isLoadedFromCloud: Bool = false
     @Published var isFirstRun: Bool
     
@@ -67,7 +67,6 @@ class LoginViewModel: ObservableObject {
         if isFirstRun {
             // Leftovers from a previous install survive in the Keychain; Realm is gone with the app.
             app.dependencies.keychain.reset()
-            Task { await loadCloudSyncAvailable() }
             Task { await getSavedFromCloud() }
         } else {
             self.isEnablelocalKeychain = UserDefaultsService.get(key: .storageLocalKeychainEnable)
@@ -84,18 +83,24 @@ class LoginViewModel: ObservableObject {
         Task {
             defer { isUnlocking = false }
             do {
-                try await app.unlock(password: password, saveKey: saveKey, enforcePolicy: firstRun)
+                if isLoadedFromCloud, let candidate {
+                    try await restore(candidate, password: password, saveKey: saveKey)
+                } else {
+                    try await app.unlock(password: password, saveKey: saveKey, enforcePolicy: firstRun)
+                }
                 if firstRun || isLoadedFromCloud {
                     UserDefaultsService.set(saveKey, forKey: .storageLocalKeychainEnable)
-                    UserDefaultsService.set(enableCloud, forKey: .cloudSync)
                 }
                 UserDefaultsService.set(true, forKey: .alreadyInited)
                 self.isLegacyVault = false
                 self.enteredPassword = ""
                 self.enteredPasswordSecond = ""
-                if firstRun && enableCloud, case .v2(let header) = app.dependencies.vault.state() {
-                    _ = try? await app.dependencies.cloud.claimVaultHeader(header)
-                    app.dependencies.sync.start(pull: false)
+                if firstRun && enableCloud {
+                    do {
+                        try await app.connectCloud(password: password)
+                    } catch {
+                        app.cloudConnectionMessage = CloudVaultPreview.message(for: error)
+                    }
                 }
             } catch let error as VaultUnlockError {
                 self.present(error)
@@ -112,35 +117,72 @@ class LoginViewModel: ObservableObject {
     func deleteCloudData() {
         Task {
             guard canRestoreIntoEmptyVault() else { return }
-            try? await app.dependencies.cloud.deleteAllAccounts()
-            try? await app.dependencies.cloud.deleteAllVaultMetadata()
+            guard let candidate else { return }
+            do {
+                try await candidate.checkCurrent(in: app.dependencies.cloud)
+                guard canRestoreIntoEmptyVault() else { return }
+                try await app.dependencies.sync.deleteRemoteData()
+                self.candidate = nil
+                self.publicEncryptData = nil
+            } catch {
+                errorDiscription = .init(error: .vault, message: CloudVaultPreview.message(for: error))
+            }
         }
     }
-    
+
     func restoreCloudData() {
-        guard canRestoreIntoEmptyVault() else { return }
-        if let header = cloudHeader {
-            do {
-                try app.dependencies.storage.saveVaultHeader(header)
-            } catch {
-                present(.needsRecovery)
-                return
-            }
-        } else if let publicED = publicEncryptData {
-            app.dependencies.keychain.apply(publicED)
-            isLegacyVault = true
-        } else {
-            return
-        }
-        UserDefaultsService.set(true, forKey: .cloudSync)
-        
+        guard canRestoreIntoEmptyVault(), let candidate else { return }
+        isLegacyVault = candidate.header == nil
         isEnableCloudSync = true
         isFirstRun = false
         isLoadedFromCloud = true
-        
-        app.dependencies.sync.start(pull: true)
     }
-    
+
+    private func restore(_ preview: CloudVaultPreview, password: String, saveKey: Bool) async throws {
+        if let header = preview.header {
+            guard canRestoreIntoEmptyVault() else { throw VaultUnlockError.needsRecovery }
+            try await preview.checkCurrent(in: app.dependencies.cloud)
+            let session = try await app.dependencies.connection.restore(expected: header, password: password, account: preview.account)
+            if saveKey { try app.dependencies.keychain.setKey(session.dek) }
+            UserDefaultsService.set(true, forKey: .cloudSync)
+            try await app.finishUnlock(session)
+            await app.dependencies.sync.startVerified(pull: true)
+            return
+        }
+
+        try await preview.checkCurrent(in: app.dependencies.cloud)
+        // A legacy KVC is installed only after this password proves ownership.
+        var verified: PublicEncryptData?
+        for legacy in preview.legacy where legacy.kdfParams == .legacy {
+            guard let salt = CryptoService.saltData(stored: legacy.salt, isBase64: legacy.saltIsBase64) else { continue }
+            let key = try await CryptoService.deriveKey(password: password, salt: salt, iterations: legacy.kdfIterations)
+            let crypto = CryptoService(legacyKey: key)
+            let matches = legacy.canRecover(with: crypto)
+            let sameVault = matches && preview.legacy.allSatisfy { $0.canRecover(with: crypto) }
+            crypto.wipe()
+            if matches && !sameVault { throw VaultUnlockError.headerConflict }
+            if matches { verified = legacy; break }
+        }
+        guard let verified else { throw VaultUnlockError.wrongPassword }
+        try await preview.checkCurrent(in: app.dependencies.cloud)
+        let vault = app.dependencies.vault
+        switch vault.state() {
+        case .uninitialized:
+            app.dependencies.keychain.apply(verified)
+        case .v1 where app.dependencies.keychain.getKVC() == verified.kvc:
+            break
+        default:
+            throw VaultUnlockError.needsRecovery
+        }
+        let session = try await vault.unlock(password: password, saveKey: saveKey, enforcePolicy: false, restoringLegacyAccount: preview.account)
+        try await app.finishUnlock(session)
+        do {
+            try await app.connectCloud(password: password, account: preview.account)
+        } catch {
+            app.cloudConnectionMessage = CloudVaultPreview.message(for: error)
+        }
+    }
+
     private func canRestoreIntoEmptyVault() -> Bool {
         guard case .uninitialized = app.dependencies.vault.state() else {
             present(.needsRecovery)
@@ -164,7 +206,7 @@ class LoginViewModel: ObservableObject {
     
     
     func tryBiometricAuth() {
-        guard !needsRecovery, !isFirstRun, !isUnlocking, !isLegacyVault, !availableBiometricAuth.isEmpty else { return }
+        guard !needsRecovery, !isFirstRun, !isLoadedFromCloud, !isUnlocking, !isLegacyVault, !availableBiometricAuth.isEmpty else { return }
         
         Task { @MainActor in
             do {
@@ -188,23 +230,23 @@ class LoginViewModel: ObservableObject {
     }
     
     private func getSavedFromCloud() async {
-        let header = try? await app.dependencies.cloud.fetchVaultHeader()
-        let legacy = try? await app.dependencies.cloud.fetchPublicEncryptData()
-        guard header != nil || legacy?.isEmpty == false,
-              case .uninitialized = app.dependencies.vault.state() else { return }
-        cloudHeader = header
-        publicEncryptData = legacy?.first
-        showCloudLoadedAlert = true
-    }
-
-    private func loadCloudSyncAvailable() async {
-        let result = try? await app.dependencies.cloud.checkAccountStatus()
-        guard let result = result else { return }
-        await MainActor.run {
-            cloudSyncAvailable = (result == .available)
-            isEnableCloudSync = cloudSyncAvailable
+        do {
+            let preview = try await CloudVaultPreview.read(from: app.dependencies.cloud)
+            guard !isUnlocking, isFirstRun, case .uninitialized = app.dependencies.vault.state() else { return }
+            cloudSyncAvailable = true
+            guard preview.hasVault else { return }
+            candidate = preview
+            publicEncryptData = preview.legacy.first
+            showCloudLoadedAlert = true
+        } catch {
+            guard isFirstRun, !isUnlocking else { return }
+            disableCloud()
+            if case VaultUnlockError.needsRecovery = error {
+                errorDiscription = .init(error: .vault, message: CloudVaultPreview.message(for: error))
+            }
         }
     }
+
 }
 
 extension LoginViewModel {
@@ -241,9 +283,48 @@ extension LoginViewModel {
                 return errorType(error: .keyNotSaved)
             case .cryptoFailure:
                 return errorType(error: .cannotCreateCore2FA)
-            case .needsPassword, .cloudUnavailable, .headerConflict:
+            case .needsPassword, .cloudUnavailable, .headerConflict, .passwordChangePending:
                 return errorType(error: .vault, message: error.userFacingMessage)
             }
         }
+    }
+}
+
+
+// Retain the identity and metadata shown by a destructive or restore confirmation.
+struct CloudVaultPreview: Equatable {
+    let account: String
+    let header: VaultHeader?
+    let legacy: [PublicEncryptData]
+
+    var hasVault: Bool { header != nil || !legacy.isEmpty }
+
+    static func read(from cloud: any CloudGateway) async throws -> Self {
+        let account = try await cloud.accountIdentifier()
+        let header = try await cloud.fetchVaultHeader()
+        if let header {
+            guard header.isSupported, header.formatVersion == VaultHeader.currentFormat,
+                  header.minReaderVersion > 0, header.revision > 0 else { throw VaultUnlockError.needsRecovery }
+        }
+        let legacy = header == nil ? try await cloud.fetchPublicEncryptData() : []
+        guard try await cloud.accountIdentifier() == account else { throw VaultUnlockError.headerConflict }
+        return Self(account: account, header: header, legacy: legacy)
+    }
+
+    func checkCurrent(in cloud: any CloudGateway) async throws {
+        let fresh = try await Self.read(from: cloud)
+        guard fresh.account == account, fresh.header == header, Set(fresh.legacy) == Set(legacy) else {
+            throw VaultUnlockError.headerConflict
+        }
+    }
+
+    static func message(for error: Error) -> String {
+        if case VaultUnlockError.needsRecovery = error {
+            return String(localized: "Open2FA cannot read the iCloud vault header.")
+        }
+        if case VaultUnlockError.headerConflict = error {
+            return String(localized: "The iCloud vault changed. In Preferences, choose whether to restore it on an empty device or replace it with this vault.")
+        }
+        return (error as? VaultUnlockError)?.userFacingMessage ?? VaultUnlockError.cloudUnavailable.userFacingMessage
     }
 }

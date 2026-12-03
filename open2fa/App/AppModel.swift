@@ -16,6 +16,7 @@ final class AppModel {
     private(set) var editor: AccountEditorModel?
     private(set) var settings: SettingsModel?
     var pendingImportURL: URL?
+    var cloudConnectionMessage: String?
 
     private var session: VaultSession?
     private var repository: AccountRepository?
@@ -36,20 +37,55 @@ final class AppModel {
     func unlock(password: String, saveKey: Bool, enforcePolicy: Bool) async throws {
         let session = try await dependencies.vault.unlock(password: password, saveKey: saveKey, enforcePolicy: enforcePolicy)
         try await finishUnlock(session)
+        resumeCloudIfEnabled(password: password)
     }
 
     func unlockWithBiometrics() async throws {
         let session = try await dependencies.vault.unlockWithBiometrics()
         try await finishUnlock(session)
+        resumeCloudIfEnabled(password: nil)
     }
 
-    private func finishUnlock(_ session: VaultSession) async throws {
+    private func resumeCloudIfEnabled(password: String?) {
+        guard UserDefaultsService.get(key: .cloudSync) else { return }
+        Task {
+            do {
+                guard let binding = try dependencies.storage.cloudBinding() else {
+                    // Older installations need an explicit attachment in Settings.
+                    UserDefaultsService.set(false, forKey: .cloudSync)
+                    return
+                }
+                guard try await dependencies.cloud.accountIdentifier() == binding.accountID else {
+                    dependencies.sync.accountDidChange()
+                    return
+                }
+                try await connectCloud(password: password, account: binding.accountID, allowClaim: false)
+            } catch VaultUnlockError.headerConflict {
+                cloudConnectionMessage = VaultUnlockError.headerConflict.userFacingMessage
+            } catch {
+                // Local unlock stays available offline. A later connection retries verification.
+                dependencies.sync.connectionFailed(error)
+            }
+        }
+    }
+
+    func finishUnlock(_ session: VaultSession) async throws {
         open(session)
         let verifiedRows = try await reload()
         if phase == .unlocked, let verifiedRows {
             // A changed snapshot or a filesystem error leaves cleanup pending.
             try? dependencies.storage.deleteLegacyFileIfPending(verifiedLiveRows: verifiedRows, header: session.header)
         }
+    }
+
+    func connectCloud(password: String?, account: String? = nil, allowClaim: Bool = true) async throws {
+        guard let current = session else { throw AccountEditorError.locked }
+        let updated = try await dependencies.connection.connect(session: current, password: password, account: account, allowClaim: allowClaim)
+        guard session?.dek == current.dek, phase == .unlocked else { throw AccountEditorError.locked }
+        session = updated
+        settings?.adopt(updated)
+        UserDefaultsService.set(true, forKey: .cloudSync)
+        await dependencies.sync.startVerified(pull: true)
     }
 
     private func recoverFromReadFailure() {
@@ -111,11 +147,6 @@ final class AppModel {
         phase = .unlocked
         installLock()
         startTimer()
-        Task {
-            if let header = await dependencies.vault.refreshHeaderFromCloud(session: session) {
-                self.session?.header = header
-            }
-        }
     }
 
     @discardableResult

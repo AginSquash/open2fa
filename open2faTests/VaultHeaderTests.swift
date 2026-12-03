@@ -45,6 +45,7 @@ final class VaultHeaderTests: XCTestCase {
         let record = CKRecord(recordType: VaultHeader.recordType, recordID: CKRecord.ID(recordName: VaultHeader.recordName))
         try header.fill(record)
         XCTAssertEqual(VaultHeader(record: record), header)
+        XCTAssertEqual(try CloudKitService.checkedHeader(record), header)
         let empty = CKRecord(recordType: VaultHeader.recordType, recordID: CKRecord.ID(recordName: "other"))
         XCTAssertNil(VaultHeader(record: empty))
         var unsupported = header
@@ -52,6 +53,10 @@ final class VaultHeaderTests: XCTestCase {
         let bad = CKRecord(recordType: VaultHeader.recordType, recordID: CKRecord.ID(recordName: "bad"))
         try unsupported.fill(bad)
         XCTAssertNil(VaultHeader(record: bad))
+        try unsupported.fill(record)
+        XCTAssertThrowsError(try CloudKitService.checkedHeader(record))
+        record["payload"] = Data([0]) as CKRecordValue
+        XCTAssertThrowsError(try CloudKitService.checkedHeader(record))
     }
 
     func testCloudQueryCollectsAllPagesAndPropagatesItemFailures() async throws {

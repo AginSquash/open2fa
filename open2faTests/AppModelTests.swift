@@ -82,6 +82,8 @@ final class AppModelTests: XCTestCase {
         env.cloud.header = newer
         let reopened = AppModel(dependencies: env.dependencies)
         reopened.installPreviewSession(VaultSession(dek: Data(repeating: 0x11, count: 32), legacyKey: nil, header: header))
-        await waitUntil { (try? env.storage.vaultHeader()?.revision) == newer.revision }
+        try await reopened.connectCloud(password: nil)
+        XCTAssertEqual(try env.storage.vaultHeader()?.revision, newer.revision)
+        XCTAssertNotNil(try env.storage.cloudBinding())
     }
 }

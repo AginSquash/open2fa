@@ -327,6 +327,123 @@ final class VaultServiceTests: AppTestCase {
         XCTAssertEqual(try on.storage.vaultHeader(), before)
     }
 
+    func testPasswordChangeRejectsForeignLowerRevisionAndSwitchedCloudAccount() async throws {
+        let on = try makeCloud()
+        defer { on.tearDown() }
+        var session = try await TestVault.realSession(vault: on.vault)
+        session.header.revision = 3
+        session.header.authenticate(dek: session.dek)
+        try on.storage.saveVaultHeader(session.header)
+        let connection = CloudConnection(storage: on.storage, cloud: on.cloud)
+        _ = try await connection.connect(session: session)
+        var foreign = try await header(dek: Data(repeating: 9, count: 32), password: TestVault.password, revision: 1)
+        foreign.authenticate(dek: Data(repeating: 9, count: 32))
+        on.cloud.header = foreign
+        do {
+            _ = try await on.vault.changePassword(current: TestVault.password, newPassword: "next secure password", session: session)
+            XCTFail("replaced a different vault")
+        } catch VaultUnlockError.headerConflict {}
+        XCTAssertEqual(on.cloud.header, foreign)
+        XCTAssertEqual(try on.storage.vaultHeader(), session.header)
+        XCTAssertNil(try on.storage.pendingPasswordChange())
+
+        on.cloud.accountID = "another-account"
+        on.cloud.header = session.header
+        do {
+            _ = try await on.vault.changePassword(current: TestVault.password, newPassword: "next secure password", session: session)
+            XCTFail("wrote to another account")
+        } catch VaultUnlockError.headerConflict {}
+        XCTAssertEqual(on.cloud.header, session.header)
+        XCTAssertEqual(on.cloud.pushCount, 0)
+    }
+
+    func testCloudPasswordCommitIsRecoveredAfterDiskFailureAndOfflineRestart() async throws {
+        let target = env.folder.appendingPathComponent("password.store")
+        let realm = env.folder.appendingPathComponent("missing.realm")
+        let cloud = env.cloud
+        func vault(_ store: VaultStore) -> VaultService {
+            VaultService(keychain: env.keychain, storage: store, cloud: cloud, biometrics: env.biometrics, cloudEnabled: { true })
+        }
+        let password = "new passphrase after interruption"
+        let before: VaultSession
+        let stored = AccountRecord(id: "unchanged", iv: Data([1]), accountData: Data([2]), cipherVersion: 2, isDeleted: false)
+        do {
+            let store = VaultStore(inMemory: false, url: target, legacyRealmURL: realm, defaults: env.defaults) { point in
+                if point == .finishPasswordChange { throw CocoaError(.fileWriteUnknown) }
+            }
+            let service = vault(store)
+            before = try await TestVault.realSession(vault: service)
+            _ = try await CloudConnection(storage: store, cloud: cloud).connect(session: before)
+            try store.upsert([stored])
+            do {
+                _ = try await service.changePassword(current: TestVault.password, newPassword: password, session: before)
+                XCTFail("failed local commit reported success")
+            } catch VaultUnlockError.passwordChangePending {}
+            let pending = try XCTUnwrap(store.pendingPasswordChange())
+            XCTAssertEqual(pending.previous, before.header)
+            XCTAssertEqual(cloud.header, pending.proposed)
+            XCTAssertEqual(try store.vaultHeader(), before.header)
+        }
+
+        let reopened = VaultStore(inMemory: false, url: target, legacyRealmURL: realm, defaults: env.defaults)
+        let service = vault(reopened)
+        cloud.error = URLError(.notConnectedToInternet)
+        let offline = try await service.unlock(password: TestVault.password, saveKey: false, enforcePolicy: false)
+        XCTAssertEqual(offline.header, before.header)
+        XCTAssertNotNil(try reopened.pendingPasswordChange())
+        cloud.error = nil
+
+        let after = try await service.unlock(password: password, saveKey: false, enforcePolicy: false)
+        XCTAssertEqual(after.dek, before.dek)
+        XCTAssertEqual(after.header, cloud.header)
+        XCTAssertEqual(after.header.revision, before.header.revision + 1)
+        XCTAssertEqual(try reopened.vaultHeader(), after.header)
+        XCTAssertTrue(try XCTUnwrap(reopened.cloudBinding()).matches(after.header))
+        XCTAssertNil(try reopened.pendingPasswordChange())
+        XCTAssertEqual(try reopened.account(id: stored.id), stored)
+        XCTAssertEqual(cloud.pushCount, 1)
+        do {
+            _ = try await service.unlock(password: TestVault.password, saveKey: false, enforcePolicy: false)
+            XCTFail("old password still unlocks after reconciliation")
+        } catch VaultUnlockError.wrongPassword {}
+    }
+
+    func testSignOutKeepsPasswordJournalUntilOriginalCloudAccountReconnects() async throws {
+        let local = try await TestVault.realSession(vault: env.vault)
+        let connection = CloudConnection(storage: env.storage, cloud: env.cloud)
+        _ = try await connection.connect(session: local)
+        let binding = try XCTUnwrap(env.storage.cloudBinding())
+        var proposed = try await header(dek: local.dek, password: "my new cloud password", revision: local.header.revision + 1)
+        proposed.authenticate(dek: local.dek)
+        let updated = try CloudBinding(accountID: env.cloud.accountID, dek: local.dek, header: proposed)
+        let pending = PendingPasswordChange(previous: local.header, proposed: proposed, binding: binding, updatedBinding: updated)
+        try env.storage.beginPasswordChange(pending)
+        // The cloud committed the CAS just before a sign-out interrupted its response.
+        env.cloud.header = proposed
+        connection.invalidate()
+        XCTAssertNil(try env.storage.cloudBinding())
+        XCTAssertEqual(try env.storage.pendingPasswordChange(), pending)
+
+        env.cloud.accountID = "another-account"
+        env.cloud.header = nil
+        do {
+            _ = try await connection.connect(session: local)
+            XCTFail("published the old account's password change")
+        } catch VaultUnlockError.headerConflict {}
+        XCTAssertNil(env.cloud.header)
+        XCTAssertEqual(try env.storage.vaultHeader(), local.header)
+        XCTAssertEqual(try env.storage.pendingPasswordChange(), pending)
+        let offline = try await env.vault.unlock(password: TestVault.password, saveKey: false, enforcePolicy: false)
+        XCTAssertEqual(offline.header, local.header)
+
+        env.cloud.accountID = binding.accountID
+        env.cloud.header = proposed
+        let restored = try await connection.connect(session: local)
+        XCTAssertEqual(restored.header, proposed)
+        XCTAssertNil(try env.storage.pendingPasswordChange())
+        XCTAssertEqual(try env.storage.cloudBinding(), updated)
+    }
+
     func testRefreshHeader() async throws {
         let session = try TestVault.fastSession(storage: env.storage)
         let offline = await env.vault.refreshHeaderFromCloud(session: session)

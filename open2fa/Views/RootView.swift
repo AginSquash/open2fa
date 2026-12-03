@@ -15,6 +15,14 @@ struct RootView: View {
             }
         }
         .environment(app)
+        .alert("iCloud", isPresented: Binding(
+            get: { app.cloudConnectionMessage != nil },
+            set: { if !$0 { app.cloudConnectionMessage = nil } }
+        )) {
+            Button("OK") { app.cloudConnectionMessage = nil }
+        } message: {
+            Text(app.cloudConnectionMessage ?? "")
+        }
         .onChange(of: scenePhase) { _, phase in
             app.noteScenePhase(phase)
         }

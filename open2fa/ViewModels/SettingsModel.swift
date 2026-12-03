@@ -11,6 +11,10 @@ final class SettingsModel {
     var cloudSyncAvailable = true
     var showCloudChoiceAlert = false
     var cloudMergeAllowed = false
+    var cloudPassword = ""
+    var showCloudPassword = false
+    var showReplaceCloudConfirm = false
+    private(set) var cloudBusy = false
     var showDeleteCloudConfirm = false
     var cloudErrorMessage: String?
     var hideCodesUntilTap = false
@@ -18,9 +22,8 @@ final class SettingsModel {
     var autofillEnabled = false
     var backupReminder = false
 
-    private var isRollbackCloud = false
     private var isRollbackKeychain = false
-    private var pendingRemoteHeader: VaultHeader?
+    private var preview: CloudVaultPreview?
     private var session: VaultSession
     private let vault: VaultService
     private let keychain: KeychainService
@@ -41,7 +44,7 @@ final class SettingsModel {
         self.extensionFolder = extensionFolder
         self.onSession = onSession
         isEnableLocalKeychain = UserDefaultsService.get(key: .storageLocalKeychainEnable)
-        isEnableCloudSync = UserDefaultsService.get(key: .cloudSync)
+        isEnableCloudSync = UserDefaultsService.get(key: .cloudSync) && (try? vault.storage.cloudBinding()) != nil
         hideCodesUntilTap = UserDefaultsService.bool(.hideCodesUntilTap)
         widgetNamesEnabled = UserDefaultsService.bool(.widgetNames)
         autofillEnabled = UserDefaultsService.bool(.autofill)
@@ -49,7 +52,9 @@ final class SettingsModel {
         startupTask = Task {
             await sync.refreshAccountStatus()
             cloudSyncAvailable = sync.accountStatus == .available || sync.accountStatus == nil
-            await loadCloudPresence()
+            guard cloudSyncAvailable, let found = try? await CloudVaultPreview.read(from: cloud) else { return }
+            preview = found
+            isCloudAlreadyUsed = found.hasVault
         }
     }
 
@@ -86,74 +91,121 @@ final class SettingsModel {
     }
 
     func onChangeCloudSync(_ value: Bool) {
-        guard !isRollbackCloud else { isRollbackCloud = false; return }
-        if value {
-            if isCloudAlreadyUsed {
-                Task { await prepareCloudChoice() }
-            } else {
-                enableCloud()
+        guard !cloudBusy else { return }
+        guard value else { stopCloudSync(); return }
+        cloudBusy = true
+        Task {
+            defer { cloudBusy = false }
+            do {
+                let found = try await CloudVaultPreview.read(from: cloud)
+                preview = found
+                isCloudAlreadyUsed = found.hasVault
+                if found.hasVault {
+                    cloudMergeAllowed = found.header.map { $0.dekMatches(session.dek) } ??
+                        found.legacy.allSatisfy { legacy in
+                            guard let key = session.legacyKey else { return false }
+                            let crypto = CryptoService(legacyKey: key)
+                            defer { crypto.wipe() }
+                            return legacy.canRecover(with: crypto)
+                        }
+                    showCloudChoiceAlert = true
+                } else {
+                    cloudMergeAllowed = true
+                    try await connect(password: nil)
+                }
+            } catch VaultUnlockError.needsPassword {
+                showCloudPassword = true
+            } catch {
+                await showConnectionError(error)
             }
-        } else {
-            stopCloudSync()
         }
     }
 
     func stopCloudSync() {
         sync.stop()
         UserDefaultsService.set(false, forKey: .cloudSync)
+        isEnableCloudSync = false
+        sync.connection.invalidate()
     }
 
     func mergeWithCloud() {
-        guard cloudMergeAllowed, let remote = pendingRemoteHeader else {
-            cloudErrorMessage = String(localized: "This iCloud vault belongs to a different password. It cannot be merged.")
-            toggleBackCloud()
-            return
-        }
+        guard cloudMergeAllowed, !cloudBusy else { return }
+        let password = cloudPassword
+        cloudPassword = ""
+        cloudBusy = true
         Task {
+            defer { cloudBusy = false }
             do {
-                UserDefaultsService.set(true, forKey: .cloudSync)
-                if remote.revision > session.header.revision {
-                    if let header = await vault.refreshHeaderFromCloud(session: session) {
-                        session.header = header
-                        onSession(session)
-                    }
-                } else if session.header.revision > remote.revision {
-                    try await cloud.pushVaultHeader(session.header)
-                }
-                sync.start(pull: true)
-                isCloudAlreadyUsed = true
+                try await connect(password: password.isEmpty ? nil : password)
+            } catch VaultUnlockError.needsPassword {
+                showCloudPassword = true
             } catch {
-                UserDefaultsService.set(false, forKey: .cloudSync)
-                sync.stop()
-                cloudErrorMessage = (error as? VaultUnlockError)?.userFacingMessage
-                    ?? String(localized: "Could not update iCloud. Sync was not changed.")
-                toggleBackCloud()
+                await showConnectionError(error)
             }
         }
+    }
+
+    private func connect(password: String?) async throws {
+        let updated = try await sync.connection.connect(session: session, password: password, account: preview?.account)
+        adopt(updated)
+        onSession(updated)
+        UserDefaultsService.set(true, forKey: .cloudSync)
+        await sync.startVerified(pull: true)
+    }
+
+    func adopt(_ updated: VaultSession) {
+        session = updated
+        if let binding = try? vault.storage.cloudBinding() {
+            preview = CloudVaultPreview(account: binding.accountID, header: updated.header, legacy: [])
+        }
+        isCloudAlreadyUsed = true
+        isEnableCloudSync = true
+    }
+
+    private func showConnectionError(_ error: Error) async {
+        stopCloudSync()
+        if case VaultUnlockError.headerConflict = error {
+            do {
+                preview = try await CloudVaultPreview.read(from: cloud)
+                cloudMergeAllowed = false
+                isCloudAlreadyUsed = preview?.hasVault == true
+                showCloudChoiceAlert = isCloudAlreadyUsed
+                if !isCloudAlreadyUsed { cloudErrorMessage = CloudVaultPreview.message(for: error) }
+            } catch {
+                cloudErrorMessage = CloudVaultPreview.message(for: error)
+            }
+        } else {
+            cloudErrorMessage = CloudVaultPreview.message(for: error)
+        }
+    }
+
+    func explainRestore() {
+        cloudErrorMessage = String(localized: "On a device with an empty vault, choose Restore from iCloud and enter the iCloud vault password. The accounts on this device are kept.")
     }
 
     func replaceCloudAndEnable() {
-        Task {
-            do {
-                try await sync.deleteRemoteData()
-                enableCloud()
-            } catch {
-                cloudErrorMessage = (error as? LocalizedError)?.errorDescription
-                toggleBackCloud()
-            }
-        }
+        changeRemoteData(replacing: true)
     }
 
     func deleteRemoteData() {
+        changeRemoteData(replacing: false)
+    }
+
+    private func changeRemoteData(replacing: Bool) {
+        guard !cloudBusy else { return }
+        cloudBusy = true
         Task {
+            defer { cloudBusy = false }
             do {
+                guard let preview else { throw VaultUnlockError.headerConflict }
+                try await preview.checkCurrent(in: cloud)
+                stopCloudSync()
                 try await sync.deleteRemoteData()
-                UserDefaultsService.set(false, forKey: .cloudSync)
-                isEnableCloudSync = false
+                self.preview = CloudVaultPreview(account: preview.account, header: nil, legacy: [])
                 isCloudAlreadyUsed = false
-                pendingRemoteHeader = nil
+                if replacing { try await connect(password: nil) }
             } catch {
-                cloudErrorMessage = (error as? LocalizedError)?.errorDescription
+                cloudErrorMessage = CloudVaultPreview.message(for: error)
             }
         }
     }
@@ -206,46 +258,6 @@ final class SettingsModel {
         let until = Date().addingTimeInterval(14 * 24 * 60 * 60)
         UserDefaultsService.set(until, for: .backupReminderDismissedUntil)
         backupReminder = false
-    }
-
-    func headerMatches(_ header: VaultHeader) -> Bool {
-        (try? header.validate(dek: session.dek)) != nil
-    }
-
-    private func prepareCloudChoice() async {
-        do {
-            let header = try await cloud.fetchVaultHeader()
-            pendingRemoteHeader = header
-            cloudMergeAllowed = header.map { headerMatches($0) } ?? false
-            showCloudChoiceAlert = true
-        } catch {
-            cloudErrorMessage = (error as? LocalizedError)?.errorDescription
-            toggleBackCloud()
-        }
-    }
-
-    private func enableCloud() {
-        UserDefaultsService.set(true, forKey: .cloudSync)
-        sync.start(pull: false)
-        Task {
-            do {
-                _ = try await cloud.claimVaultHeader(session.header)
-                isCloudAlreadyUsed = true
-            } catch {
-                cloudErrorMessage = (error as? LocalizedError)?.errorDescription
-            }
-        }
-    }
-
-    func toggleBackCloud() {
-        isRollbackCloud = true
-        isEnableCloudSync.toggle()
-    }
-
-    private func loadCloudPresence() async {
-        let header = try? await cloud.fetchVaultHeader()
-        let legacy = try? await cloud.fetchPublicEncryptData()
-        isCloudAlreadyUsed = header != nil || legacy?.isEmpty == false
     }
 
     private static func shouldRemindBackup() -> Bool {

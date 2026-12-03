@@ -107,12 +107,12 @@ struct LoginView: View {
                                     
                                 }
                             }  else {
-                                Text("Please, enter your password")
+                                Text(vm.isLoadedFromCloud ? "Enter the iCloud vault password" : "Please, enter your password")
                                     .padding(.bottom, geo.size.height / 50 )
                                 SecureEntryView(
                                     text: $vm.enteredPassword,
                                     prompt: "Password",
-                                    showsBiometric: vm.isEnablelocalKeychain && !vm.isLegacyVault && !vm.availableBiometricAuth.isEmpty,
+                                    showsBiometric: vm.isEnablelocalKeychain && !vm.isLoadedFromCloud && !vm.isLegacyVault && !vm.availableBiometricAuth.isEmpty,
                                     onSubmit: submit,
                                     onBiometric: vm.tryBiometricAuth
                                 )

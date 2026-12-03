@@ -235,3 +235,13 @@
 "Vault needs recovery" = "Vault needs recovery";
 
 "Open2FA could not read this vault. Reopen the app to retry. You can also restore a backup on another device." = "Open2FA could not read this vault. Reopen the app to retry. You can also restore a backup on another device.";
+
+"The password change is pending. Reopen Open2FA while connected to iCloud and enter the new password." = "The password change is pending. Reopen Open2FA while connected to iCloud and enter the new password.";
+"Enter the iCloud vault password" = "Enter the iCloud vault password";
+"Restore from iCloud" = "Restore from iCloud";
+"Replace data in iCloud?" = "Replace data in iCloud?";
+"Connect" = "Connect";
+"This iCloud vault uses a different encryption key. You can restore it on an empty device or replace it with this vault." = "This iCloud vault uses a different encryption key. You can restore it on an empty device or replace it with this vault.";
+"On a device with an empty vault, choose Restore from iCloud and enter the iCloud vault password. The accounts on this device are kept." = "On a device with an empty vault, choose Restore from iCloud and enter the iCloud vault password. The accounts on this device are kept.";
+"Open2FA cannot read the iCloud vault header." = "Open2FA cannot read the iCloud vault header.";
+"The iCloud vault changed. In Preferences, choose whether to restore it on an empty device or replace it with this vault." = "The iCloud vault changed. In Preferences, choose whether to restore it on an empty device or replace it with this vault.";

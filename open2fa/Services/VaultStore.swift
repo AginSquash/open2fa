@@ -47,6 +47,8 @@ final class StoredAccount {
 final class StoredVaultHeader {
     @Attribute(.unique) var id: String
     var payload: Data
+    var cloudBinding: Data?
+    var pendingPasswordChange: Data?
 
     init(id: String = StoredVaultHeader.singletonID, payload: Data) {
         self.id = id
@@ -68,6 +70,14 @@ final class StoredRealmMigration {
     }
 }
 
+/// Only encrypted envelopes and the verified cloud identity are written to the journal.
+struct PendingPasswordChange: Codable, Equatable {
+    let previous: VaultHeader
+    let proposed: VaultHeader
+    let binding: CloudBinding
+    let updatedBinding: CloudBinding
+}
+
 enum VaultStoreError: Error {
     case unavailable
     case unsupportedHeader
@@ -79,7 +89,7 @@ enum VaultStoreError: Error {
 final class VaultStore {
     enum Checkpoint: Equatable {
         case readAccounts, readAccount, readHeader
-        case copyRows, copyHeader, verifyCopy, deleteSource, commitCipherMigration
+        case copyRows, copyHeader, verifyCopy, deleteSource, commitCipherMigration, finishPasswordChange
     }
 
     static var schema: Schema { Schema([StoredAccount.self, StoredVaultHeader.self, StoredRealmMigration.self]) }
@@ -220,6 +230,89 @@ final class VaultStore {
     func saveVaultHeader(_ header: VaultHeader) throws {
         let context = try context()
         try writeHeader(header, in: context)
+        try context.save()
+    }
+
+    func saveVaultHeader(_ header: VaultHeader, replacing expected: VaultHeader) throws {
+        let context = try context()
+        guard let stored = try fetchHeader(in: context), try Self.decodeHeader(stored.payload) == expected,
+              stored.pendingPasswordChange == nil else { throw VaultUnlockError.headerConflict }
+        stored.payload = try JSONEncoder().encode(header)
+        try context.save()
+    }
+
+    func cloudBinding() throws -> CloudBinding? {
+        try fetchHeader(in: context())?.cloudBinding.map { try JSONDecoder().decode(CloudBinding.self, from: $0) }
+    }
+
+    func clearCloudBinding() throws {
+        let context = try context()
+        guard let stored = try fetchHeader(in: context) else { return }
+        // The server may already have accepted the password change. Keep its account-scoped
+        // journal across sign-out; resolving it never re-enables a revoked binding.
+        stored.cloudBinding = nil
+        try context.save()
+    }
+
+    func persistCloudBinding(_ binding: CloudBinding?, replacing expectedLocal: VaultHeader?, with newHeader: VaultHeader? = nil) throws {
+        let context = try context()
+        let existing = try fetchHeader(in: context)
+        guard try existing.map({ try Self.decodeHeader($0.payload) }) == expectedLocal else { throw VaultUnlockError.headerConflict }
+
+        let stored: StoredVaultHeader
+        if let existing {
+            guard existing.pendingPasswordChange == nil else { throw VaultUnlockError.passwordChangePending }
+            stored = existing
+        } else {
+            guard let newHeader, try context.fetchCount(FetchDescriptor<StoredAccount>()) == 0 else {
+                throw VaultUnlockError.headerConflict
+            }
+            stored = StoredVaultHeader(payload: try JSONEncoder().encode(newHeader))
+            context.insert(stored)
+        }
+        let prior = try stored.cloudBinding.map { try JSONDecoder().decode(CloudBinding.self, from: $0) }
+        if let binding, binding.stateIdentifier != prior?.stateIdentifier {
+            for object in try context.fetch(FetchDescriptor<StoredAccount>()) {
+                object.systemFields = nil
+                object.needsSync = true
+            }
+        }
+        if let newHeader { stored.payload = try JSONEncoder().encode(newHeader) }
+        stored.cloudBinding = try binding.map { try JSONEncoder().encode($0) }
+        try context.save()
+    }
+
+    func pendingPasswordChange() throws -> PendingPasswordChange? {
+        try fetchHeader(in: context())?.pendingPasswordChange.map { try JSONDecoder().decode(PendingPasswordChange.self, from: $0) }
+    }
+
+    func beginPasswordChange(_ change: PendingPasswordChange) throws {
+        let context = try context()
+        guard let stored = try fetchHeader(in: context),
+              try Self.decodeHeader(stored.payload) == change.previous,
+              let bytes = stored.cloudBinding, try JSONDecoder().decode(CloudBinding.self, from: bytes) == change.binding
+        else { throw VaultUnlockError.headerConflict }
+        guard stored.pendingPasswordChange == nil else { throw VaultUnlockError.passwordChangePending }
+        stored.pendingPasswordChange = try JSONEncoder().encode(change)
+        try context.save()
+    }
+
+    func resolvePasswordChange(_ change: PendingPasswordChange, committed: Bool) throws {
+        let context = try context()
+        guard let stored = try fetchHeader(in: context) else { throw VaultUnlockError.headerConflict }
+        let current = try Self.decodeHeader(stored.payload)
+        if committed, current == change.proposed, stored.pendingPasswordChange == nil { return }
+        guard let journal = stored.pendingPasswordChange,
+              try JSONDecoder().decode(PendingPasswordChange.self, from: journal) == change,
+              current == change.previous else { throw VaultUnlockError.headerConflict }
+        let active = try stored.cloudBinding.map { try JSONDecoder().decode(CloudBinding.self, from: $0) }
+        guard active == nil || active == change.binding else { throw VaultUnlockError.headerConflict }
+        if committed {
+            stored.payload = try JSONEncoder().encode(change.proposed)
+            if active != nil { stored.cloudBinding = try JSONEncoder().encode(change.updatedBinding) }
+            try checkpoint(.finishPasswordChange)
+        }
+        stored.pendingPasswordChange = nil
         try context.save()
     }
 

@@ -239,3 +239,13 @@
 "Vault needs recovery" = "Требуется восстановление хранилища";
 
 "Open2FA could not read this vault. Reopen the app to retry. You can also restore a backup on another device." = "Open2FA не удалось прочитать хранилище. Откройте приложение заново, чтобы повторить попытку. Резервную копию можно восстановить на другом устройстве.";
+
+"The password change is pending. Reopen Open2FA while connected to iCloud and enter the new password." = "Смена пароля ещё не завершена. Откройте Open2FA заново при подключённом iCloud и введите новый пароль.";
+"Enter the iCloud vault password" = "Введите пароль хранилища iCloud";
+"Restore from iCloud" = "Восстановить из iCloud";
+"Replace data in iCloud?" = "Заменить данные в iCloud?";
+"Connect" = "Подключить";
+"This iCloud vault uses a different encryption key. You can restore it on an empty device or replace it with this vault." = "В iCloud другое хранилище с другим ключом шифрования. Его можно восстановить на устройстве с пустым хранилищем или заменить данными с этого устройства.";
+"On a device with an empty vault, choose Restore from iCloud and enter the iCloud vault password. The accounts on this device are kept." = "На устройстве с пустым хранилищем выберите восстановление из iCloud и введите пароль облачного хранилища. Аккаунты на этом устройстве сохранятся.";
+"Open2FA cannot read the iCloud vault header." = "Open2FA не удалось прочитать заголовок хранилища iCloud.";
+"The iCloud vault changed. In Preferences, choose whether to restore it on an empty device or replace it with this vault." = "Хранилище iCloud изменилось. В настройках можно выбрать восстановление на устройстве с пустым хранилищем или замену облачных данных локальными.";

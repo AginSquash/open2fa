@@ -32,6 +32,7 @@ final class VaultService {
     private let cloud: any CloudGateway
     private let biometrics: any BiometricAuthenticating
     private let cloudEnabled: () -> Bool
+    private var changingPassword = false
     /// Best-effort removal of v1 iCloud records after unlock. Exposed so tests can await it.
     private(set) var legacyCleanupTask: Task<Void, Never>?
 
@@ -57,7 +58,7 @@ final class VaultService {
         }
     }
 
-    func unlock(password: String, saveKey: Bool, enforcePolicy: Bool) async throws -> VaultSession {
+    func unlock(password: String, saveKey: Bool, enforcePolicy: Bool, restoringLegacyAccount: String? = nil) async throws -> VaultSession {
         let localState = state()
         if case .needsRecovery = localState { throw VaultUnlockError.needsRecovery }
         if enforcePolicy, let reason = PasswordPolicy.rejectionReason(password) {
@@ -67,11 +68,12 @@ final class VaultService {
         case .needsRecovery:
             throw VaultUnlockError.needsRecovery
         case .v2(let header):
-            let session = try await unlockV2(password: password, header: header, saveKey: saveKey)
+            let effective = try await recoverPasswordChange(password: password, local: header)
+            let session = try await unlockV2(password: password, header: effective, saveKey: saveKey)
             maintainCloudHeader(for: session)
             return session
         case .v1:
-            let session = try await migrateV1(password: password, saveKey: saveKey)
+            let session = try await migrateV1(password: password, saveKey: saveKey, restoringLegacyAccount: restoringLegacyAccount)
             maintainCloudHeader(for: session)
             return session
         case .uninitialized:
@@ -82,7 +84,10 @@ final class VaultService {
     func unlockWithBiometrics() async throws -> VaultSession {
         if case .needsRecovery = state() { throw VaultUnlockError.needsRecovery }
         let context = try await biometrics.authenticatedContext()
-        let session = try session(using: context)
+        var session = try session(using: context)
+        if let change = try storage.pendingPasswordChange(), !changingPassword, cloudEnabled() {
+            session.header = try await Self.reconcile(change, dek: session.dek, storage: storage, cloud: cloud) { self.cloudEnabled() }
+        }
         maintainCloudHeader(for: session)
         return session
     }
@@ -123,13 +128,18 @@ final class VaultService {
 
     private func unlockV2(password: String, header local: VaultHeader, saveKey: Bool) async throws -> VaultSession {
         var opened = local
+        let binding = try storage.cloudBinding()
+        var sourceAccount: String?
         let kek = try await CryptoService.deriveKey(password: password, salt: local.salt, iterations: local.iterations)
         let dek: Data
         if let key = local.unwrapDEK(kek: kek) {
             dek = key
         } else {
-            guard cloudEnabled(), let remote = try? await cloud.fetchVaultHeader(),
+            guard cloudEnabled(), let account = try? await cloud.accountIdentifier(),
+                  await mayReadCloud(account: account, binding: binding),
+                  let remote = try? await cloud.fetchVaultHeader(),
                   remote.isSupported, remote.revision > local.revision else { throw VaultUnlockError.wrongPassword }
+            sourceAccount = account
             let remoteKEK = try await CryptoService.deriveKey(password: password, salt: remote.salt, iterations: remote.iterations)
             guard let key = remote.unwrapDEK(kek: remoteKEK), local.dekMatches(key) else {
                 throw VaultUnlockError.wrongPassword
@@ -147,14 +157,19 @@ final class VaultService {
         if opened.authenticator == nil { opened.authenticate(dek: dek) }
         guard case .v2(let current) = state() else { throw VaultUnlockError.needsRecovery }
         guard current == local else { throw VaultUnlockError.headerConflict }
-        if opened != local { try storage.saveVaultHeader(opened) }
+        if let sourceAccount {
+            guard await mayReadCloud(account: sourceAccount, binding: binding) else { throw VaultUnlockError.headerConflict }
+            try acceptCloudHeader(opened, replacing: local, account: sourceAccount, binding: binding, dek: dek)
+        } else if opened != local {
+            try storage.saveVaultHeader(opened, replacing: local)
+        }
         if saveKey && !UserDefaultsService.get(key: .biometricKeyStored) {
             try? keychain.setKey(dek)
         }
         return VaultSession(dek: dek, legacyKey: opened.unwrapLegacyKey(dek: dek), header: opened)
     }
 
-    private func migrateV1(password: String, saveKey: Bool) async throws -> VaultSession {
+    private func migrateV1(password: String, saveKey: Bool, restoringLegacyAccount: String?) async throws -> VaultSession {
         let params = keychain.loadParams()
         guard params == .legacy,
               let saltString = keychain.getSalt(),
@@ -180,14 +195,30 @@ final class VaultService {
         )
         header.authenticate(dek: dek)
 
-        if cloudEnabled() {
+        var migrationAccount: String?
+        if restoringLegacyAccount != nil || cloudEnabled() {
             let winner: VaultHeader
             do {
+                let account = try await cloud.accountIdentifier()
+                guard restoringLegacyAccount == nil || restoringLegacyAccount == account else { throw VaultUnlockError.headerConflict }
+                migrationAccount = account
+                if try await cloud.fetchVaultHeader() == nil {
+                    let metadata = try await cloud.fetchPublicEncryptData()
+                    guard metadata.isEmpty || metadata.contains(where: { $0.canRecover(with: v1Crypto) }) else {
+                        throw VaultUnlockError.headerConflict
+                    }
+                }
+                guard try await cloud.accountIdentifier() == account else { throw VaultUnlockError.headerConflict }
                 winner = try await cloud.claimVaultHeader(header)
+                guard try await cloud.accountIdentifier() == account else { throw VaultUnlockError.headerConflict }
+            } catch let error as VaultUnlockError {
+                throw error
             } catch {
                 throw VaultUnlockError.cloudUnavailable
             }
             if winner != header {
+                guard winner.isSupported, winner.formatVersion == VaultHeader.currentFormat,
+                      winner.minReaderVersion > 0 else { throw VaultUnlockError.needsRecovery }
                 let remoteKEK = try await CryptoService.deriveKey(password: password, salt: winner.salt, iterations: winner.iterations)
                 guard let remoteDEK = winner.unwrapDEK(kek: remoteKEK), winner.dekMatches(remoteDEK) else {
                     throw VaultUnlockError.wrongPassword
@@ -199,6 +230,7 @@ final class VaultService {
                     header.legacyWrapped = try VaultHeader.makeLegacyWrapped(v1Key, dek: remoteDEK)
                     header.revision += 1
                     header.authenticate(dek: remoteDEK)
+                    guard try await cloud.accountIdentifier() == migrationAccount else { throw VaultUnlockError.headerConflict }
                     try await cloud.pushVaultHeader(header, replacing: winner)
                 } else {
                     guard winner.unwrapLegacyKey(dek: remoteDEK) == v1Key else { throw VaultUnlockError.needsRecovery }
@@ -208,6 +240,7 @@ final class VaultService {
             }
         }
 
+        if let migrationAccount, try await cloud.accountIdentifier() != migrationAccount { throw VaultUnlockError.headerConflict }
         let crypto = CryptoService(key: dek, legacyKey: v1Key)
         defer { crypto.wipe() }
         let live = try storage.accounts().filter(\.isLive)
@@ -236,6 +269,9 @@ final class VaultService {
     }
 
     func changePassword(current: String, newPassword: String, session: VaultSession) async throws -> VaultSession {
+        guard !changingPassword, try storage.pendingPasswordChange() == nil else { throw VaultUnlockError.passwordChangePending }
+        changingPassword = true
+        defer { changingPassword = false }
         if let reason = PasswordPolicy.rejectionReason(newPassword) {
             throw VaultUnlockError.weakPassword(reason)
         }
@@ -253,28 +289,127 @@ final class VaultService {
         header.authenticate(dek: session.dek)
 
         if cloudEnabled() {
+            let accountID: String
             do {
-                try await cloud.pushVaultHeader(header)
+                accountID = try await cloud.accountIdentifier()
+            } catch {
+                throw VaultUnlockError.cloudUnavailable
+            }
+            guard let binding = try storage.cloudBinding(),
+                  try CloudBinding(accountID: accountID, dek: session.dek, header: session.header) == binding
+            else { throw VaultUnlockError.headerConflict }
+            let updatedBinding = try CloudBinding(accountID: accountID, dek: session.dek, header: header)
+            let change = PendingPasswordChange(previous: session.header, proposed: header, binding: binding, updatedBinding: updatedBinding)
+            do {
+                guard try await cloud.fetchVaultHeader() == change.previous,
+                      try await cloud.accountIdentifier() == accountID else { throw VaultUnlockError.headerConflict }
             } catch let error as VaultUnlockError {
                 throw error
             } catch {
                 throw VaultUnlockError.cloudUnavailable
             }
+            try storage.beginPasswordChange(change)
+            do {
+                try await cloud.pushVaultHeader(header, replacing: change.previous)
+            } catch VaultUnlockError.headerConflict {
+                try storage.resolvePasswordChange(change, committed: false)
+                throw VaultUnlockError.headerConflict
+            } catch {
+                // A failed response may follow a successful server write.
+                throw VaultUnlockError.passwordChangePending
+            }
+            do {
+                guard try await cloud.accountIdentifier() == accountID else { throw VaultUnlockError.passwordChangePending }
+                try storage.resolvePasswordChange(change, committed: true)
+            } catch {
+                throw VaultUnlockError.passwordChangePending
+            }
+        } else {
+            try storage.saveVaultHeader(header, replacing: session.header)
         }
-        try storage.saveVaultHeader(header)
         var updated = session
         updated.header = header
         return updated
     }
 
+    private func recoverPasswordChange(password: String, local: VaultHeader) async throws -> VaultHeader {
+        guard cloudEnabled(), !changingPassword, let change = try storage.pendingPasswordChange() else { return local }
+        guard change.previous == local else { throw VaultUnlockError.needsRecovery }
+        for header in [local, change.proposed] {
+            guard header.isSupported else { throw VaultUnlockError.needsRecovery }
+            let kek = try await CryptoService.deriveKey(password: password, salt: header.salt, iterations: header.iterations)
+            if let dek = header.unwrapDEK(kek: kek) {
+                return try await Self.reconcile(change, dek: dek, storage: storage, cloud: cloud) { self.cloudEnabled() }
+            }
+        }
+        // A later legitimate cloud change can already have superseded both envelopes.
+        if cloudEnabled(), let account = try? await cloud.accountIdentifier(), account == change.binding.accountID,
+           let remote = try? await cloud.fetchVaultHeader(), remote != change.previous, remote != change.proposed,
+           (try? await cloud.accountIdentifier()) == account {
+            try storage.resolvePasswordChange(change, committed: false)
+        }
+        return local
+    }
+
+    static func reconcile(_ change: PendingPasswordChange, dek: Data, storage: VaultStore, cloud: any CloudGateway,
+                          isCurrent: @MainActor () -> Bool = { true }) async throws -> VaultHeader {
+        let accountID = change.binding.accountID
+        guard try CloudBinding(accountID: accountID, dek: dek, header: change.previous) == change.binding,
+              try CloudBinding(accountID: accountID, dek: dek, header: change.proposed) == change.updatedBinding,
+              change.previous.revision < Int.max, change.proposed.revision == change.previous.revision + 1
+        else { throw VaultUnlockError.needsRecovery }
+        guard isCurrent(), (try? await cloud.accountIdentifier()) == accountID, isCurrent() else { return change.previous }
+
+        let remote: VaultHeader?
+        do {
+            remote = try await cloud.fetchVaultHeader()
+        } catch {
+            return change.previous
+        }
+        guard (try? await cloud.accountIdentifier()) == accountID, isCurrent() else { return change.previous }
+        if remote == change.previous {
+            do {
+                try await cloud.pushVaultHeader(change.proposed, replacing: change.previous)
+            } catch {
+                return change.previous
+            }
+        } else if remote != change.proposed {
+            try storage.resolvePasswordChange(change, committed: false)
+            return change.previous
+        }
+        guard (try? await cloud.accountIdentifier()) == accountID, isCurrent() else { return change.previous }
+        try storage.resolvePasswordChange(change, committed: true)
+        return change.proposed
+    }
+
+    private func mayReadCloud(account: String, binding: CloudBinding?) async -> Bool {
+        guard cloudEnabled(), binding == nil || binding?.accountID == account,
+              (try? await cloud.accountIdentifier()) == account else { return false }
+        do { return try storage.cloudBinding() == binding } catch { return false }
+    }
+
+    private func acceptCloudHeader(_ header: VaultHeader, replacing local: VaultHeader, account: String,
+                                   binding: CloudBinding?, dek: Data) throws {
+        if binding != nil {
+            let updated = try CloudBinding(accountID: account, dek: dek, header: header)
+            try storage.persistCloudBinding(updated, replacing: local, with: header)
+        } else {
+            try storage.saveVaultHeader(header, replacing: local)
+        }
+    }
+
     func refreshHeaderFromCloud(session: VaultSession) async -> VaultHeader? {
-        guard cloudEnabled(),
-              let remote = try? await cloud.fetchVaultHeader(),
-              let local = try? storage.vaultHeader(),
-              remote.revision > max(session.header.revision, local.revision),
-              remote.isAuthentic(dek: session.dek), local.dekMatches(session.dek) else { return nil }
-        guard (try? storage.saveVaultHeader(remote)) != nil else { return nil }
-        return remote
+        do {
+            let binding = try storage.cloudBinding()
+            guard cloudEnabled(), let account = try? await cloud.accountIdentifier(),
+                  await mayReadCloud(account: account, binding: binding),
+                  let remote = try await cloud.fetchVaultHeader(),
+                  let local = try storage.vaultHeader(), remote.revision > max(session.header.revision, local.revision),
+                  remote.isAuthentic(dek: session.dek), local.dekMatches(session.dek),
+                  await mayReadCloud(account: account, binding: binding) else { return nil }
+            try acceptCloudHeader(remote, replacing: local, account: account, binding: binding, dek: session.dek)
+            return remote
+        } catch { return nil }
     }
 
     /// Publish the tag only for the exact header verified locally. Adding it keeps the revision
@@ -283,20 +418,25 @@ final class VaultService {
         let header = session.header
         guard cloudEnabled(), let tag = header.authenticator, header.isAuthentic(dek: session.dek),
               UserDefaultsService.cleanedCloudHeader != tag, legacyCleanupTask == nil else { return }
+        let binding: CloudBinding?
+        do { binding = try storage.cloudBinding() } catch { return }
         let legacyKey = header.unwrapLegacyKey(dek: session.dek)
         legacyCleanupTask = Task {
             defer { legacyCleanupTask = nil }
             do {
-                guard let remote = try await cloud.fetchVaultHeader(), cloudEnabled() else { return }
+                let account = try await cloud.accountIdentifier()
+                guard await mayReadCloud(account: account, binding: binding),
+                      let remote = try await cloud.fetchVaultHeader(),
+                      await mayReadCloud(account: account, binding: binding) else { return }
                 if remote != header {
                     guard remote == header.withoutAuthenticator else { return }
                     try await cloud.pushVaultHeader(header, replacing: remote)
                 }
                 if let legacyKey {
-                    guard cloudEnabled() else { return }
+                    guard await mayReadCloud(account: account, binding: binding) else { return }
                     try await cloud.deleteLegacyVaultRecords(for: header, legacyKey: legacyKey)
                 }
-                UserDefaultsService.cleanedCloudHeader = tag
+                if await mayReadCloud(account: account, binding: binding) { UserDefaultsService.cleanedCloudHeader = tag }
             } catch {
                 _debugPrint("iCloud header maintenance deferred until the next unlock")
             }

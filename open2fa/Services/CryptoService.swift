@@ -31,6 +31,7 @@ enum VaultUnlockError: Error {
     case cloudUnavailable
     /// Another device changed the vault header first.
     case headerConflict
+    case passwordChangePending
 }
 
 enum PasswordPolicy {
