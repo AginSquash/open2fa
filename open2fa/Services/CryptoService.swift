@@ -62,6 +62,11 @@ final class CryptoService {
         self.legacyKey = legacyKey
     }
 
+    /// v1 only (KVC check, migration). There is no DEK, so the CryptoKit path fails closed.
+    convenience init(legacyKey: Data) {
+        self.init(key: Data(), legacyKey: legacyKey)
+    }
+
     func wipe() {
         for index in key.indices { key[index] = 0 }
         key.removeAll()
@@ -166,9 +171,9 @@ final class CryptoService {
         }
     }
 
+    /// Never falls back to the DEK: without a v1 key, v1 records do not open.
     private func decryptLegacy(iv: Data, payload: Data) -> Data? {
-        let legacy = legacyKey ?? key
-        guard legacy.count == 32, !iv.isEmpty else { return nil }
+        guard let legacy = legacyKey, legacy.count == 32, !iv.isEmpty else { return nil }
         do {
             let gcm = GCM(iv: [UInt8](iv), mode: .combined)
             let aes = try AES(key: [UInt8](legacy), blockMode: gcm, padding: .noPadding)

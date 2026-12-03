@@ -59,8 +59,10 @@ final class CryptoServiceTests: AppTestCase {
         let payload = Data(try aes.encrypt([UInt8](plain)))
         let withLegacy = CryptoService(key: main, legacyKey: legacy)
         XCTAssertEqual(withLegacy.decrypt(iv: Data(iv), payload: payload, cipherVersion: 1), plain)
-        let without = CryptoService(key: legacy)
-        XCTAssertEqual(without.decrypt(iv: Data(iv), payload: payload, cipherVersion: 1), plain)
+        // The DEK is never tried on the CryptoSwift v1 path.
+        XCTAssertNil(CryptoService(key: legacy).decrypt(iv: Data(iv), payload: payload, cipherVersion: 1))
+        XCTAssertEqual(CryptoService(legacyKey: legacy).decrypt(iv: Data(iv), payload: payload, cipherVersion: 1), plain)
+        XCTAssertThrowsError(try CryptoService(legacyKey: legacy).encrypt(plaintext: plain))
         XCTAssertNil(CryptoService(key: main).decrypt(iv: Data(iv), payload: payload, cipherVersion: 1))
     }
 
@@ -86,8 +88,9 @@ final class CryptoServiceTests: AppTestCase {
         let iv = [UInt8](repeating: 0x19, count: 16)
         let aes = try AES(key: [UInt8](key), blockMode: GCM(iv: iv, mode: .combined), padding: .noPadding)
         let kvc = Data(try aes.encrypt([UInt8](account)))
-        XCTAssertTrue(CryptoService(key: key).openKVC(iv: iv, kvc: kvc))
-        XCTAssertFalse(CryptoService(key: Data(repeating: 0x99, count: 32)).openKVC(iv: iv, kvc: kvc))
+        XCTAssertTrue(CryptoService(legacyKey: key).openKVC(iv: iv, kvc: kvc))
+        XCTAssertFalse(CryptoService(key: key).openKVC(iv: iv, kvc: kvc))
+        XCTAssertFalse(CryptoService(legacyKey: Data(repeating: 0x99, count: 32)).openKVC(iv: iv, kvc: kvc))
     }
 
     func testSaltData() {

@@ -135,7 +135,7 @@ final class VaultService {
             throw VaultUnlockError.needsRecovery
         }
         let v1Key = try await CryptoService.deriveKey(password: password, salt: v1Salt, iterations: params.iterations)
-        let v1Crypto = CryptoService(key: v1Key)
+        let v1Crypto = CryptoService(legacyKey: v1Key)
         defer { v1Crypto.wipe() }
         guard v1Crypto.openKVC(iv: iv, kvc: kvc) else { throw VaultUnlockError.wrongPassword }
 
