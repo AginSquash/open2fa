@@ -31,6 +31,8 @@ final class VaultService {
     private let cloud: any CloudGateway
     private let biometrics: any BiometricAuthenticating
     private let cloudEnabled: () -> Bool
+    /// Best-effort removal of v1 iCloud records after unlock. Exposed so tests can await it.
+    private(set) var legacyCleanupTask: Task<Void, Never>?
 
     init(keychain: KeychainService, storage: VaultStore, cloud: any CloudGateway, biometrics: any BiometricAuthenticating, cloudEnabled: @escaping () -> Bool) {
         self.keychain = keychain
@@ -59,9 +61,13 @@ final class VaultService {
         }
         switch state() {
         case .v2(let header):
-            return try await unlockV2(password: password, header: header, saveKey: saveKey)
+            let session = try await unlockV2(password: password, header: header, saveKey: saveKey)
+            maintainCloudHeader(for: session)
+            return session
         case .v1:
-            return try await migrateV1(password: password, saveKey: saveKey)
+            let session = try await migrateV1(password: password, saveKey: saveKey)
+            maintainCloudHeader(for: session)
+            return session
         case .uninitialized:
             if UserDefaultsService.get(key: .alreadyInited) || storage.hasLiveCiphertext() {
                 throw VaultUnlockError.needsRecovery
@@ -72,7 +78,9 @@ final class VaultService {
 
     func unlockWithBiometrics() async throws -> VaultSession {
         let context = try await biometrics.authenticatedContext()
-        return try session(using: context)
+        let session = try session(using: context)
+        maintainCloudHeader(for: session)
+        return session
     }
 
     func session(using context: LAContext) throws -> VaultSession {
@@ -84,6 +92,7 @@ final class VaultService {
             keychain.removeKey()
             throw VaultUnlockError.wrongPassword
         }
+        try header.validate(dek: dek)
         return VaultSession(dek: dek, legacyKey: header.unwrapLegacyKey(dek: dek), header: header)
     }
 
@@ -91,38 +100,49 @@ final class VaultService {
         let salt = try CryptoService.randomBytes(16)
         let kek = try await CryptoService.deriveKey(password: password, salt: salt, iterations: Self.iterations)
         let dek = try CryptoService.randomBytes(32)
-        let header = VaultHeader(
+        var header = VaultHeader(
             iterations: Self.iterations,
             salt: salt,
             wrappedDEK: try VaultHeader.makeWrappedDEK(dek, kek: kek),
             legacyWrapped: nil,
             dekCheck: try VaultHeader.makeCheck(dek: dek)
         )
+        header.authenticate(dek: dek)
         try storage.saveVaultHeader(header)
         if saveKey { try? keychain.setKey(dek) }
         return VaultSession(dek: dek, legacyKey: nil, header: header)
     }
 
-    private func unlockV2(password: String, header: VaultHeader, saveKey: Bool) async throws -> VaultSession {
-        var header = header
-        var dek: Data?
-        let kek = try await CryptoService.deriveKey(password: password, salt: header.salt, iterations: header.iterations)
-        dek = header.unwrapDEK(kek: kek)
-
-        if dek == nil, cloudEnabled(),
-           let remote = try? await cloud.fetchVaultHeader(), remote != header, remote.revision > header.revision {
+    private func unlockV2(password: String, header local: VaultHeader, saveKey: Bool) async throws -> VaultSession {
+        var opened = local
+        let kek = try await CryptoService.deriveKey(password: password, salt: local.salt, iterations: local.iterations)
+        let dek: Data
+        if let key = local.unwrapDEK(kek: kek) {
+            dek = key
+        } else {
+            guard cloudEnabled(), let remote = try? await cloud.fetchVaultHeader(),
+                  remote.isSupported, remote.revision > local.revision else { throw VaultUnlockError.wrongPassword }
             let remoteKEK = try await CryptoService.deriveKey(password: password, salt: remote.salt, iterations: remote.iterations)
-            if let remoteDEK = remote.unwrapDEK(kek: remoteKEK), header.dekMatches(remoteDEK) {
-                try storage.saveVaultHeader(remote)
-                header = remote
-                dek = remoteDEK
+            guard let key = remote.unwrapDEK(kek: remoteKEK), local.dekMatches(key) else {
+                throw VaultUnlockError.wrongPassword
             }
+            try local.validate(dek: key)
+            // Older clients change only the password wrapping and revision. Preserve the recovery key.
+            if remote.authenticator == nil {
+                guard remote.legacyWrapped == local.legacyWrapped, remote.formatVersion == local.formatVersion,
+                      remote.minReaderVersion == local.minReaderVersion else { throw VaultUnlockError.needsRecovery }
+            }
+            opened = remote
+            dek = key
         }
-        guard let dek, header.dekMatches(dek) else { throw VaultUnlockError.wrongPassword }
+        try opened.validate(dek: dek)
+        if opened.authenticator == nil { opened.authenticate(dek: dek) }
+        guard storage.vaultHeader() == local else { throw VaultUnlockError.headerConflict }
+        if opened != local { try storage.saveVaultHeader(opened) }
         if saveKey && !UserDefaultsService.get(key: .biometricKeyStored) {
             try? keychain.setKey(dek)
         }
-        return VaultSession(dek: dek, legacyKey: header.unwrapLegacyKey(dek: dek), header: header)
+        return VaultSession(dek: dek, legacyKey: opened.unwrapLegacyKey(dek: dek), header: opened)
     }
 
     private func migrateV1(password: String, saveKey: Bool) async throws -> VaultSession {
@@ -149,6 +169,7 @@ final class VaultService {
             legacyWrapped: try VaultHeader.makeLegacyWrapped(v1Key, dek: dek),
             dekCheck: try VaultHeader.makeCheck(dek: dek)
         )
+        header.authenticate(dek: dek)
 
         if cloudEnabled() {
             let winner: VaultHeader
@@ -162,7 +183,18 @@ final class VaultService {
                 guard let remoteDEK = winner.unwrapDEK(kek: remoteKEK), winner.dekMatches(remoteDEK) else {
                     throw VaultUnlockError.wrongPassword
                 }
+                try winner.validate(dek: remoteDEK)
                 header = winner
+                if winner.legacyWrapped == nil {
+                    guard header.revision < Int.max else { throw VaultUnlockError.needsRecovery }
+                    header.legacyWrapped = try VaultHeader.makeLegacyWrapped(v1Key, dek: remoteDEK)
+                    header.revision += 1
+                    header.authenticate(dek: remoteDEK)
+                    try await cloud.pushVaultHeader(header, replacing: winner)
+                } else {
+                    guard winner.unwrapLegacyKey(dek: remoteDEK) == v1Key else { throw VaultUnlockError.needsRecovery }
+                    if header.authenticator == nil { header.authenticate(dek: remoteDEK) }
+                }
                 dek = remoteDEK
             }
         }
@@ -177,7 +209,6 @@ final class VaultService {
             updates.append(try Self.reencrypted(account, crypto: crypto))
         }
         try storage.commitMigration(updates: updates, header: header)
-
         keychain.removeV1Items()
         if saveKey { try? keychain.setKey(dek) } else { keychain.removeKey() }
         return VaultSession(dek: dek, legacyKey: v1Key, header: header)
@@ -201,6 +232,8 @@ final class VaultService {
         }
         guard await verifyPassword(current, session: session) else { throw VaultUnlockError.wrongPassword }
 
+        try session.header.validate(dek: session.dek)
+        guard session.header.revision < Int.max else { throw VaultUnlockError.needsRecovery }
         var header = session.header
         let salt = try CryptoService.randomBytes(16)
         let kek = try await CryptoService.deriveKey(password: newPassword, salt: salt, iterations: Self.iterations)
@@ -208,6 +241,7 @@ final class VaultService {
         header.iterations = Self.iterations
         header.wrappedDEK = try VaultHeader.makeWrappedDEK(session.dek, kek: kek)
         header.revision += 1
+        header.authenticate(dek: session.dek)
 
         if cloudEnabled() {
             do {
@@ -227,10 +261,37 @@ final class VaultService {
     func refreshHeaderFromCloud(session: VaultSession) async -> VaultHeader? {
         guard cloudEnabled(),
               let remote = try? await cloud.fetchVaultHeader(),
-              remote.revision > session.header.revision,
-              remote.dekMatches(session.dek) else { return nil }
+              let local = storage.vaultHeader(),
+              remote.revision > max(session.header.revision, local.revision),
+              remote.isAuthentic(dek: session.dek), local.dekMatches(session.dek) else { return nil }
         guard (try? storage.saveVaultHeader(remote)) != nil else { return nil }
         return remote
+    }
+
+    /// Publish the tag only for the exact header verified locally. Adding it keeps the revision
+    /// available for the next password change, including changes made by older clients.
+    private func maintainCloudHeader(for session: VaultSession) {
+        let header = session.header
+        guard cloudEnabled(), let tag = header.authenticator, header.isAuthentic(dek: session.dek),
+              UserDefaultsService.cleanedCloudHeader != tag, legacyCleanupTask == nil else { return }
+        let legacyKey = header.unwrapLegacyKey(dek: session.dek)
+        legacyCleanupTask = Task {
+            defer { legacyCleanupTask = nil }
+            do {
+                guard let remote = try await cloud.fetchVaultHeader(), cloudEnabled() else { return }
+                if remote != header {
+                    guard remote == header.withoutAuthenticator else { return }
+                    try await cloud.pushVaultHeader(header, replacing: remote)
+                }
+                if let legacyKey {
+                    guard cloudEnabled() else { return }
+                    try await cloud.deleteLegacyVaultRecords(for: header, legacyKey: legacyKey)
+                }
+                UserDefaultsService.cleanedCloudHeader = tag
+            } catch {
+                _debugPrint("iCloud header maintenance deferred until the next unlock")
+            }
+        }
     }
 
     static func sealBackup(accounts: [AccountData], password: String) async throws -> AccountsFileStruct {

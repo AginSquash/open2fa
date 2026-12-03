@@ -201,7 +201,7 @@ final class SettingsModel {
     }
 
     func headerMatches(_ header: VaultHeader) -> Bool {
-        header.dekMatches(session.dek)
+        (try? header.validate(dek: session.dek)) != nil
     }
 
     private func prepareCloudChoice() async {

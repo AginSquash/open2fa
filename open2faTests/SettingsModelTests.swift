@@ -53,6 +53,7 @@ final class SettingsModelTests: AppTestCase {
         let same = try XCTUnwrap(on.storage.vaultHeader())
         var newer = same
         newer.revision = same.revision + 1
+        newer.authenticate(dek: Data(repeating: 0x11, count: 32))
         on.cloud.header = newer
         let merge = try await openSettings(on)
         merge.onChangeCloudSync(true)
@@ -62,9 +63,13 @@ final class SettingsModelTests: AppTestCase {
         await waitUntil { on.storage.vaultHeader()?.revision == newer.revision }
 
         var older = same
-        older.revision = 0
+        older.revision = 1
         on.cloud.header = older
-        let push = try await openSettings(on)
+        let app = AppModel(dependencies: on.dependencies)
+        try on.storage.saveVaultHeader(newer)
+        app.installPreviewSession(VaultSession(dek: Data(repeating: 0x11, count: 32), legacyKey: nil, header: newer))
+        let push = try XCTUnwrap(app.settings)
+        await push.startupTask?.value
         push.onChangeCloudSync(true)
         await waitUntil { push.showCloudChoiceAlert }
         let pushes = on.cloud.pushCount

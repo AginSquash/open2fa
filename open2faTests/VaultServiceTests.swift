@@ -44,6 +44,10 @@ final class VaultServiceTests: AppTestCase {
         XCTAssertEqual(opened.dek, created.dek)
         XCTAssertEqual(on.storage.vaultHeader()?.revision, remote.revision)
 
+        XCTAssertTrue(opened.header.isAuthentic(dek: created.dek))
+        await on.vault.legacyCleanupTask?.value
+        XCTAssertEqual(on.cloud.header, opened.header)
+
         let off = try await env.vault.unlock(password: TestVault.password, saveKey: false, enforcePolicy: true)
         env.cloud.header = try await header(dek: off.dek, password: "another password", revision: off.header.revision + 1)
         do {
@@ -56,6 +60,107 @@ final class VaultServiceTests: AppTestCase {
             _ = try await on.vault.unlock(password: "third password!!", saveKey: false, enforcePolicy: false)
             XCTFail("foreign dek")
         } catch VaultUnlockError.wrongPassword {}
+    }
+
+    func testDamagedHeaderRequiresRecoveryForPasswordAndBiometrics() async throws {
+        let on = try makeCloud()
+        defer { on.tearDown() }
+        let session = try await on.vault.unlock(password: TestVault.password, saveKey: true, enforcePolicy: true)
+        var damaged = session.header
+        damaged.revision += 1
+        try on.storage.saveVaultHeader(damaged)
+        on.cloud.header = damaged
+        do {
+            _ = try await on.vault.unlock(password: TestVault.password, saveKey: false, enforcePolicy: false)
+            XCTFail("expected recovery")
+        } catch VaultUnlockError.needsRecovery {}
+        do {
+            _ = try await on.vault.unlockWithBiometrics()
+            XCTFail("expected recovery")
+        } catch VaultUnlockError.needsRecovery {}
+        XCTAssertEqual(on.storage.vaultHeader(), damaged)
+        XCTAssertEqual(on.cloud.pushCount, 0)
+        XCTAssertNil(on.vault.legacyCleanupTask)
+    }
+
+    func testPasswordUnlockDoesNotReplaceNewerCloudHeaderWhileUpgradingLocalHeader() async throws {
+        let on = try makeCloud()
+        defer { on.tearDown() }
+        let session = try await TestVault.realSession(vault: on.vault)
+        try on.storage.saveVaultHeader(session.header.withoutAuthenticator)
+        let remote = try await header(dek: session.dek, password: "new remote password", revision: 2)
+        on.cloud.header = remote
+        let opened = try await on.vault.unlock(password: TestVault.password, saveKey: false, enforcePolicy: false)
+        await on.vault.legacyCleanupTask?.value
+        XCTAssertEqual(opened.header, session.header)
+        XCTAssertEqual(on.cloud.header, remote)
+        XCTAssertEqual(on.cloud.pushCount, 0)
+    }
+
+    func testDamagedRemoteHeaderIsRejectedDuringPasswordChangeAndMigration() async throws {
+        let on = try makeCloud()
+        defer { on.tearDown() }
+        let session = try await TestVault.realSession(vault: on.vault)
+        var remote = try await header(dek: session.dek, password: "new remote password", revision: 2)
+        remote.authenticate(dek: session.dek)
+        remote.revision += 1
+        on.cloud.header = remote
+        do {
+            _ = try await on.vault.unlock(password: "new remote password", saveKey: false, enforcePolicy: false)
+            XCTFail("expected recovery")
+        } catch VaultUnlockError.needsRecovery {}
+        XCTAssertEqual(on.storage.vaultHeader(), session.header)
+
+        try on.storage.deleteVaultHeader()
+        try TestVault.seedV1Vault(keychain: on.keychain, storage: on.storage, password: "new remote password", accounts: [])
+        do {
+            _ = try await on.vault.unlock(password: "new remote password", saveKey: false, enforcePolicy: false)
+            XCTFail("expected recovery")
+        } catch VaultUnlockError.needsRecovery {}
+        XCTAssertNil(on.storage.vaultHeader())
+        XCTAssertTrue(on.keychain.hasV1Vault)
+        XCTAssertEqual(on.cloud.header, remote)
+    }
+
+    func testLegacyCleanupWaitsForVerifiedCloudRecoveryAndRetries() async throws {
+        let on = try makeCloud()
+        defer { on.tearDown() }
+        let password = TestVault.password
+        try TestVault.seedV1Vault(keychain: on.keychain, storage: on.storage, password: password, accounts: [])
+        let matching = PublicEncryptData(salt: try XCTUnwrap(on.keychain.getSalt()),
+                                         iv_kvc: try XCTUnwrap(on.keychain.getIV_KVC()), kvc: try XCTUnwrap(on.keychain.getKVC()))
+        let unrelated = PublicEncryptData(salt: "another vault", iv_kvc: matching.iv_kvc, kvc: Data())
+        on.cloud.publicData = [matching, unrelated]
+        let session = try await on.vault.unlock(password: password, saveKey: true, enforcePolicy: false)
+        await on.vault.legacyCleanupTask?.value
+        XCTAssertEqual(on.cloud.publicData, [unrelated])
+        XCTAssertEqual(UserDefaultsService.cleanedCloudHeader, session.header.authenticator)
+
+        UserDefaultsService.cleanedCloudHeader = nil
+        let initialCount = on.cloud.deleteLegacyCount
+        on.cloud.publicData = [matching, unrelated]
+        var damaged = session.header
+        damaged.revision += 1
+        let foreign = try await header(dek: Data(repeating: 3, count: 32), password: password, revision: 2)
+        for unavailable in [nil, damaged, foreign] {
+            on.cloud.header = unavailable
+            _ = try await on.vault.unlockWithBiometrics()
+            await on.vault.legacyCleanupTask?.value
+            XCTAssertEqual(on.cloud.publicData, [matching, unrelated])
+            XCTAssertNil(UserDefaultsService.cleanedCloudHeader)
+        }
+        on.cloud.header = session.header
+        on.cloud.error = URLError(.notConnectedToInternet)
+        _ = try await on.vault.unlockWithBiometrics()
+        await on.vault.legacyCleanupTask?.value
+        XCTAssertNil(UserDefaultsService.cleanedCloudHeader)
+        XCTAssertEqual(on.cloud.deleteLegacyCount, initialCount)
+        on.cloud.error = nil
+        _ = try await on.vault.unlockWithBiometrics()
+        await on.vault.legacyCleanupTask?.value
+        XCTAssertEqual(on.cloud.publicData, [unrelated])
+        XCTAssertEqual(on.cloud.deleteLegacyCount, initialCount + 1)
+        XCTAssertEqual(UserDefaultsService.cleanedCloudHeader, session.header.authenticator)
     }
 
     func testV1MigrationClaimsEmptyCloud() async throws {
@@ -204,6 +309,11 @@ final class VaultServiceTests: AppTestCase {
         XCTAssertNil(same)
         var newer = live.header
         newer.revision += 1
+        on.cloud.header = newer
+        let unsigned = await on.vault.refreshHeaderFromCloud(session: live)
+        XCTAssertNil(unsigned)
+        XCTAssertEqual(on.storage.vaultHeader(), live.header)
+        newer.authenticate(dek: live.dek)
         on.cloud.header = newer
         let refreshed = await on.vault.refreshHeaderFromCloud(session: live)
         XCTAssertEqual(refreshed?.revision, newer.revision)

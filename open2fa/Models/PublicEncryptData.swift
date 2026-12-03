@@ -2,6 +2,10 @@ import Foundation
 import CloudKit
 
 extension PublicEncryptData {
+    func canRecover(with crypto: CryptoService) -> Bool {
+        kdfParams == .legacy && crypto.openKVC(iv: iv_kvc, kvc: kvc)
+    }
+
     var record: CKRecord {
         let record = CKRecord(recordType: Self.RecordKeys.type.rawValue)
         record[Self.RecordKeys.salt.rawValue] = salt

@@ -19,7 +19,7 @@ Each account is sealed with a random 256-bit **data key** (DEK): AES-256-GCM, a 
 
 The password never encrypts the accounts. It is stretched with PBKDF2-HMAC-SHA256 (600,000 iterations, 16-byte salt from `SecRandomCopyBytes`) into a **key-encryption key** (KEK). The KEK only wraps the DEK. Changing the password rewrites that wrap and does not re-encrypt or re-upload the accounts.
 
-A header (`iterations`, `salt`, `wrappedDEK`, optional `legacyWrapped`, `dekCheck`, `revision`, `minReaderVersion`) is stored locally and as one CloudKit record with a fixed name. A header is accepted only when the entered password opens it and it wraps the same DEK, or when a newer revision wraps the DEK already in memory (`dekCheck`). Any other iteration count is rejected.
+The vault header lives locally and in one fixed-name CloudKit record. New headers carry an HMAC-SHA256 over all fields, keyed with HKDF-SHA256 from the DEK. A newer cloud revision can be adopted in the background when its tag verifies. A password change from an older v2 client requires the new password to unwrap the same DEK and the legacy recovery information to match. Password unlock adds a missing tag at the existing revision. An invalid tag requires recovery.
 
 Before migration off the old format, the previous key material (salt, IV, verifier) may still sit in the Keychain service `com.vladvrublevsky.open2fa.local`. It is not synchronized through iCloud Keychain. The DEK itself is stored only under `com.vladvrublevsky.open2fa.biometric` with `.biometryCurrentSet`, and only if biometric unlock is on. Reading it requires an already-evaluated `LAContext`. A failed `dekCheck` deletes that key. Changing the enrolled face or fingerprints invalidates it. The fallback is the password, not the device passcode.
 
@@ -46,6 +46,8 @@ Older files are still imported, then re-encrypted with the current scheme:
 ## iCloud
 
 Account records use the private zone `AccountObjectsZone`, record type `AccountObject`, fields `iv`, `account_data`, `isDeleted`, `cipherVersion`. The vault header is a separate record. Turning sync off on one device stops that device only. Deleting iCloud data is a separate action and removes the records for every device on the account. Two vaults are merged only when the remote header wraps this device's DEK.
+
+After v1 migration, cleanup confirms the authenticated header in iCloud and removes only recovery records that open with the v1 key wrapped by that header. Failed or incomplete cleanup is retried on a later unlock.
 
 ## Reporting
 

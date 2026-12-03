@@ -21,25 +21,46 @@ class CloudKitService {
         try await CKContainer.default().privateCloudDatabase.save(record)
     }
     
-    static private func fecth(recordType: String, zoneID: CKRecordZone.ID? = nil) async throws -> [CKRecord] {
+    private static func fetchRecords(recordType: String, zoneID: CKRecordZone.ID? = nil,
+                                     allowMissingType: Bool = false) async throws -> [CKRecord] {
         let query = CKQuery(recordType: recordType, predicate: NSPredicate(value: true))
-        let result = try await CKContainer.default().privateCloudDatabase.records(matching: query, inZoneWith: zoneID, desiredKeys: nil)
-        return result.matchResults.compactMap({ try? $0.1.get() })
+        let first: RecordPage<CKQueryOperation.Cursor>
+        do {
+            first = try await database.records(matching: query, inZoneWith: zoneID)
+        } catch let error as CKError where allowMissingType && error.code == .unknownItem {
+            return []
+        }
+        return try await collectRecords(first: first) { cursor in
+            try await database.records(continuingMatchFrom: cursor)
+        }
     }
-    
+
+    typealias RecordPage<Cursor> = (matchResults: [(CKRecord.ID, Result<CKRecord, Error>)], queryCursor: Cursor?)
+
+    static func collectRecords<Cursor>(first: RecordPage<Cursor>,
+                                       next: (Cursor) async throws -> RecordPage<Cursor>) async throws -> [CKRecord] {
+        var page = first
+        var records: [CKRecord] = []
+        while true {
+            records += try page.matchResults.map { try $0.1.get() }
+            guard let cursor = page.queryCursor else { return records }
+            page = try await next(cursor)
+        }
+    }
+
     static func deleteAllAccounts() async throws {
         let zone = CKRecordZone(zoneName: accountObjectZoneName)
-        let records = try await fecth(recordType: objectRecordName, zoneID: zone.zoneID)
-        let ids = records.map { $0.recordID }
-        _ = try await CKContainer.default().privateCloudDatabase.modifyRecords(saving: [], deleting: ids)
+        let records = try await fetchRecords(recordType: objectRecordName, zoneID: zone.zoneID)
+        try await deleteRecords(records)
     }
-    
+
     // MARK: - PublicEncryptData CRD
+
     static func fetchPublicEncryptData() async throws -> [PublicEncryptData] {
-        let records = try await self.fecth(recordType: PublicEncryptData.RecordKeys.type.rawValue)
+        let records = try await fetchRecords(recordType: PublicEncryptData.RecordKeys.type.rawValue, allowMissingType: true)
         return records.compactMap(PublicEncryptData.init)
     }
-    
+
     // MARK: - VaultHeader (single record, fixed name)
 
     private static var headerID: CKRecord.ID { CKRecord.ID(recordName: VaultHeader.recordName) }
@@ -62,7 +83,8 @@ class CloudKitService {
         try header.fill(record)
         do {
             let result = try await database.modifyRecords(saving: [record], deleting: [], savePolicy: .ifServerRecordUnchanged)
-            if case .failure(let error)? = result.saveResults[record.recordID] { throw error }
+            guard let saved = result.saveResults[record.recordID] else { throw CKError(.internalError) }
+            _ = try saved.get()
             return header
         } catch let error as CKError where error.code == .serverRecordChanged {
             guard let winner = try await fetchVaultHeader() else { throw error }
@@ -71,20 +93,24 @@ class CloudKitService {
     }
 
     /// Replaces the header (password change). Fails with `headerConflict` if another device saved in between.
-    static func pushVaultHeader(_ header: VaultHeader) async throws {
+    static func pushVaultHeader(_ header: VaultHeader, replacing expected: VaultHeader?) async throws {
         let record: CKRecord
         do {
             record = try await database.record(for: headerID)
         } catch let error as CKError where error.code == .unknownItem {
             record = CKRecord(recordType: VaultHeader.recordType, recordID: headerID)
         }
-        if let current = VaultHeader(record: record), current.revision >= header.revision {
-            throw VaultUnlockError.headerConflict
+        let current = VaultHeader(record: record)
+        if let expected {
+            guard current == expected else { throw VaultUnlockError.headerConflict }
+        } else if record.recordChangeTag != nil {
+            guard let current, current.revision < header.revision else { throw VaultUnlockError.headerConflict }
         }
         try header.fill(record)
         do {
             let result = try await database.modifyRecords(saving: [record], deleting: [], savePolicy: .ifServerRecordUnchanged)
-            if case .failure(let error)? = result.saveResults[record.recordID] { throw error }
+            guard let saved = result.saveResults[record.recordID] else { throw CKError(.internalError) }
+            _ = try saved.get()
         } catch let error as CKError where error.code == .serverRecordChanged {
             throw VaultUnlockError.headerConflict
         }
@@ -105,9 +131,35 @@ class CloudKitService {
     }
 
     static func deleteAllPublicEncryptData() async throws {
-        let records = try await self.fecth(recordType:  PublicEncryptData.RecordKeys.type.rawValue)
-        let ids = records.map { $0.recordID }
-        _ = try await CKContainer.default().privateCloudDatabase.modifyRecords(saving: [], deleting: ids)
+        let records = try await fetchRecords(recordType: PublicEncryptData.RecordKeys.type.rawValue, allowMissingType: true)
+        try await deleteRecords(records)
+    }
+
+    static func deleteLegacyVaultRecords(for header: VaultHeader, legacyKey: Data) async throws {
+        let records = try await fetchRecords(recordType: PublicEncryptData.RecordKeys.type.rawValue, allowMissingType: true)
+        let crypto = CryptoService(legacyKey: legacyKey)
+        defer { crypto.wipe() }
+        let matching = records.filter { PublicEncryptData(from: $0)?.canRecover(with: crypto) == true }
+        try await deleteRecords(matching, expectedHeader: header)
+    }
+
+    private static func deleteRecords(_ records: [CKRecord], expectedHeader: VaultHeader? = nil) async throws {
+        let batchSize = 200
+        for start in stride(from: 0, to: records.count, by: batchSize) {
+            if let expectedHeader {
+                guard try await fetchVaultHeader() == expectedHeader else { throw VaultUnlockError.headerConflict }
+            }
+            let ids = records[start..<min(start + batchSize, records.count)].map(\.recordID)
+            let result = try await database.modifyRecords(saving: [], deleting: ids, atomically: false)
+            for id in ids {
+                guard let outcome = result.deleteResults[id] else { throw CKError(.internalError) }
+                do {
+                    try outcome.get()
+                } catch let error as CKError where error.code == .unknownItem {
+                    continue
+                }
+            }
+        }
     }
 }
 
@@ -115,10 +167,18 @@ protocol CloudGateway: AnyObject, Sendable {
     func checkAccountStatus() async throws -> CKAccountStatus
     func fetchVaultHeader() async throws -> VaultHeader?
     func claimVaultHeader(_ header: VaultHeader) async throws -> VaultHeader
-    func pushVaultHeader(_ header: VaultHeader) async throws
+    func pushVaultHeader(_ header: VaultHeader, replacing expected: VaultHeader?) async throws
     func fetchPublicEncryptData() async throws -> [PublicEncryptData]
     func deleteAllAccounts() async throws
     func deleteAllVaultMetadata() async throws
+    /// v1 `PublicEncryptData` records only; the v2 header stays.
+    func deleteLegacyVaultRecords(for header: VaultHeader, legacyKey: Data) async throws
+}
+
+extension CloudGateway {
+    func pushVaultHeader(_ header: VaultHeader) async throws {
+        try await pushVaultHeader(header, replacing: nil)
+    }
 }
 
 final class LiveCloudGateway: CloudGateway, @unchecked Sendable {
@@ -134,8 +194,8 @@ final class LiveCloudGateway: CloudGateway, @unchecked Sendable {
         try await CloudKitService.claimVaultHeader(header)
     }
 
-    func pushVaultHeader(_ header: VaultHeader) async throws {
-        try await CloudKitService.pushVaultHeader(header)
+    func pushVaultHeader(_ header: VaultHeader, replacing expected: VaultHeader?) async throws {
+        try await CloudKitService.pushVaultHeader(header, replacing: expected)
     }
 
     func fetchPublicEncryptData() async throws -> [PublicEncryptData] {
@@ -148,6 +208,10 @@ final class LiveCloudGateway: CloudGateway, @unchecked Sendable {
 
     func deleteAllVaultMetadata() async throws {
         try await CloudKitService.deleteAllVaultMetadata()
+    }
+
+    func deleteLegacyVaultRecords(for header: VaultHeader, legacyKey: Data) async throws {
+        try await CloudKitService.deleteLegacyVaultRecords(for: header, legacyKey: legacyKey)
     }
 }
 
@@ -163,6 +227,7 @@ final class InMemoryCloudGateway: CloudGateway, @unchecked Sendable {
     private(set) var pushCount = 0
     private(set) var deleteAccountsCount = 0
     private(set) var deleteMetadataCount = 0
+    private(set) var deleteLegacyCount = 0
 
     func checkAccountStatus() async throws -> CKAccountStatus {
         try throwIfNeeded()
@@ -184,11 +249,13 @@ final class InMemoryCloudGateway: CloudGateway, @unchecked Sendable {
         }
     }
 
-    func pushVaultHeader(_ header: VaultHeader) async throws {
+    func pushVaultHeader(_ header: VaultHeader, replacing expected: VaultHeader?) async throws {
         try throwIfNeeded()
         try lock.withLock {
             pushCount += 1
-            if let current = self.header, current.revision >= header.revision {
+            if let expected {
+                guard self.header == expected else { throw VaultUnlockError.headerConflict }
+            } else if let current = self.header, current.revision >= header.revision {
                 throw VaultUnlockError.headerConflict
             }
             self.header = header
@@ -211,6 +278,17 @@ final class InMemoryCloudGateway: CloudGateway, @unchecked Sendable {
             deleteMetadataCount += 1
             header = nil
             publicData = []
+        }
+    }
+
+    func deleteLegacyVaultRecords(for header: VaultHeader, legacyKey: Data) async throws {
+        try throwIfNeeded()
+        let crypto = CryptoService(legacyKey: legacyKey)
+        defer { crypto.wipe() }
+        try lock.withLock {
+            guard self.header == header else { throw VaultUnlockError.headerConflict }
+            deleteLegacyCount += 1
+            publicData.removeAll { $0.canRecover(with: crypto) }
         }
     }
 

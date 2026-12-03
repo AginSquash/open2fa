@@ -54,6 +54,25 @@ final class VaultHeaderTests: XCTestCase {
         XCTAssertNil(VaultHeader(record: bad))
     }
 
+    func testCloudQueryCollectsAllPagesAndPropagatesItemFailures() async throws {
+        let first = CKRecord(recordType: "PublicEncryptData")
+        let second = CKRecord(recordType: "PublicEncryptData")
+        let page: CloudKitService.RecordPage<Int> = ([(first.recordID, .success(first))], 1)
+        let records = try await CloudKitService.collectRecords(first: page) { cursor in
+            XCTAssertEqual(cursor, 1)
+            return ([(second.recordID, .success(second))], nil)
+        }
+        XCTAssertEqual(records.map(\.recordID), [first.recordID, second.recordID])
+        do {
+            _ = try await CloudKitService.collectRecords(first: page) { _ in
+                ([(second.recordID, .failure(CKError(.networkFailure)))], nil)
+            }
+            XCTFail("incomplete query must retry")
+        } catch let error as CKError {
+            XCTAssertEqual(error.code, .networkFailure)
+        }
+    }
+
     private func make(dek: Data, kek: Data) throws -> VaultHeader {
         VaultHeader(iterations: VaultService.iterations, salt: Data(repeating: 9, count: 16),
                     wrappedDEK: try VaultHeader.makeWrappedDEK(dek, kek: kek), legacyWrapped: nil,

@@ -19,6 +19,12 @@ class UserDefaultsService {
         case biometricKeyStored
     }
     
+    /// The exact authenticated header for which iCloud recovery and v1 cleanup succeeded.
+    static var cleanedCloudHeader: Data? {
+        get { defaults.data(forKey: "cleanedCloudHeader") }
+        set { defaults.set(newValue, forKey: "cleanedCloudHeader") }
+    }
+
     static func set(_ value: Bool, forKey key: UserDefaultsTags) {
         defaults.set(value, forKey: key.rawValue )
     }

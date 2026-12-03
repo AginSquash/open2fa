@@ -78,6 +78,7 @@ final class AppModelTests: XCTestCase {
         let header = try XCTUnwrap(env.storage.vaultHeader())
         var newer = header
         newer.revision += 1
+        newer.authenticate(dek: Data(repeating: 0x11, count: 32))
         env.cloud.header = newer
         let reopened = AppModel(dependencies: env.dependencies)
         reopened.installPreviewSession(VaultSession(dek: Data(repeating: 0x11, count: 32), legacyKey: nil, header: header))
