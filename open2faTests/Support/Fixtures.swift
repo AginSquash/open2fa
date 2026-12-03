@@ -65,12 +65,12 @@ enum TestVault {
             let aes = try AES(key: v1Key, blockMode: GCM(iv: iv, mode: .combined), padding: .noPadding)
             return (iv, Data(try aes.encrypt([UInt8](plain))))
         }
-        keychain.setSalt(salt: salt)
+        try keychain.setSalt(salt: salt)
         let kvcPlain = try JSONEncoder().encode(AccountData(name: "k", issuer: "k", secret: Data([1])))
         let kvc = try sealV1(kvcPlain)
-        keychain.setIV_KVC(iv: kvc.iv)
-        keychain.setKVC(kvc: kvc.ct)
-        keychain.saveParams(.legacy)
+        try keychain.setIV_KVC(iv: kvc.iv)
+        try keychain.setKVC(kvc: kvc.ct)
+        try keychain.saveParams(.legacy)
 
         for account in accounts {
             let sealed = try sealV1(try JSONEncoder().encode(account))

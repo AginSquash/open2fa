@@ -74,10 +74,10 @@ class ImportViewModel: ObservableObject {
             }
             return
         }
-        if case .uninitialized = app.dependencies.vault.state(), !UserDefaultsService.get(key: .alreadyInited) {
-            app.dependencies.keychain.reset()
-        }
         do {
+            if case .uninitialized = app.dependencies.vault.state(), !UserDefaultsService.get(key: .alreadyInited) {
+                try app.dependencies.keychain.reset()
+            }
             try await app.unlock(password: enteredPassword, saveKey: isEnableLocalKeyChain, enforcePolicy: false)
             try app.importAccounts(accounts)
             UserDefaultsService.set(true, forKey: .alreadyInited)
@@ -87,6 +87,8 @@ class ImportViewModel: ObservableObject {
                 message += "\n" + String(localized: "This backup used obsolete MD5 encryption and was re-encrypted.")
             }
             self.alertObject = AlertObject(title: String(localized: "Imported"), message: message, isSuccessful: true)
+        } catch let error as KeychainOperationError {
+            alertObject = AlertObject(title: String(localized: "Error"), message: error.localizedDescription)
         } catch let error as VaultUnlockError {
             alertObject = AlertObject(title: String(localized: "Error"), message: error.userFacingMessage)
         } catch {

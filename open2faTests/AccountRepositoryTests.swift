@@ -163,20 +163,70 @@ final class AccountRepositoryTests: AppTestCase {
         XCTAssertEqual(repo.lastAccounts.first?.name, "old")
     }
 
-    func testChangeStreamAndClose() async throws {
+    func testObserverAndSnapshotsAreReleasedOnClose() async throws {
         let session = try TestVault.fastSession(storage: env.storage)
         let repo = AccountRepository(storage: env.storage)
         var calls = 0
         repo.bind(session) { calls += 1 }
         try env.storage.upsert([AccountRecord(id: "x", iv: Data([1]), accountData: Data(repeating: 2, count: 32), cipherVersion: 2, isDeleted: false)])
         await waitUntil { calls == 1 }
-        let stream = repo.accounts
         try await repo.refresh()
         repo.close()
         try env.storage.upsert([AccountRecord(id: "y", iv: Data([1]), accountData: Data(repeating: 3, count: 32), cipherVersion: 2, isDeleted: false)])
         XCTAssertEqual(calls, 1)
-        var snapshots: [[AccountData]] = []
-        for await snapshot in stream { snapshots.append(snapshot) }
-        XCTAssertFalse(snapshots.isEmpty)
+        XCTAssertTrue(repo.lastAccounts.isEmpty)
+        XCTAssertNil(repo.activeSession)
     }
+    func testCloseRevokesInFlightRefreshAndPlaintextExport() async throws {
+        let session = try TestVault.fastSession(storage: env.storage)
+        var waiters: [CheckedContinuation<Void, Never>] = []
+        let repository = AccountRepository(storage: env.storage, afterDecryption: {
+            await withCheckedContinuation { waiters.append($0) }
+        })
+        repository.resume(session)
+        try repository.add(Sample.totp())
+        let refresh = Task { try await repository.refresh() }
+        let export = Task { try await repository.liveAccounts() }
+        await waitUntil { waiters.count == 2 }
+        repository.close()
+        for waiter in waiters { waiter.resume() }
+
+        let published = try await refresh.value
+        XCTAssertNil(published)
+        XCTAssertTrue(repository.lastAccounts.isEmpty)
+        XCTAssertNil(repository.activeSession)
+        do {
+            _ = try await export.value
+            XCTFail("revoked export returned plaintext")
+        } catch AccountEditorError.locked {}
+    }
+
+    func testEditDuringDecryptionTriggersAnotherRead() async throws {
+        let session = try TestVault.fastSession(storage: env.storage)
+        var pause: CheckedContinuation<Void, Never>?
+        var readCount = 0
+        let repository = AccountRepository(storage: env.storage, afterDecryption: {
+            readCount += 1
+            if readCount == 1 { await withCheckedContinuation { pause = $0 } }
+        })
+        repository.resume(session)
+        var account = Sample.totp()
+        try repository.add(account)
+        let refresh = Task { try await repository.refresh() }
+        await waitUntil { pause != nil }
+        account.name = "updated during decryption"
+        try repository.update(account)
+        pause?.resume()
+        _ = try await refresh.value
+        XCTAssertEqual(readCount, 2)
+        XCTAssertEqual(repository.lastAccounts, [account])
+        repository.suspendCrypto(retainFor: 60)
+        XCTAssertTrue(repository.lastAccounts.isEmpty)
+        XCTAssertNil(repository.activeSession)
+        XCTAssertTrue(repository.restoreAfterGrace())
+        XCTAssertNotNil(repository.activeSession)
+        repository.close()
+        XCTAssertFalse(repository.restoreAfterGrace())
+    }
+
 }

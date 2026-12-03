@@ -249,3 +249,9 @@
 "On a device with an empty vault, choose Restore from iCloud and enter the iCloud vault password. The accounts on this device are kept." = "На устройстве с пустым хранилищем выберите восстановление из iCloud и введите пароль облачного хранилища. Аккаунты на этом устройстве сохранятся.";
 "Open2FA cannot read the iCloud vault header." = "Open2FA не удалось прочитать заголовок хранилища iCloud.";
 "The iCloud vault changed. In Preferences, choose whether to restore it on an empty device or replace it with this vault." = "Хранилище iCloud изменилось. В настройках можно выбрать восстановление на устройстве с пустым хранилищем или замену облачных данных локальными.";
+
+"Could not read the Keychain. %@" = "Не удалось прочитать Связку ключей. %@";
+
+"Could not save the key in the Keychain. %@" = "Не удалось сохранить ключ в Связке ключей. %@";
+
+"Could not remove the key from the Keychain. %@" = "Не удалось удалить ключ из Связки ключей. %@";

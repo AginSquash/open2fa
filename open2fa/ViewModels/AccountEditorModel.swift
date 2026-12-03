@@ -132,19 +132,18 @@ final class AccountEditorModel {
         publish()
     }
 
-    func accountForExport(id: String) throws -> AccountData? {
-        try repository.account(id: id)
-    }
-
     private(set) var pendingReload: Task<Void, Never>?
 
     private func publish() {
+        guard repository.activeSession != nil else { return }
         codes.apply(repository.lastAccounts, failed: repository.undecryptableCount)
         pendingReload = Task { await reload() }
     }
 
     private func reload() async {
+        let generation = repository.generation
         do { try await repository.refresh() } catch { return }
+        guard repository.generation == generation, repository.activeSession != nil else { return }
         codes.apply(repository.lastAccounts, failed: repository.undecryptableCount)
     }
 

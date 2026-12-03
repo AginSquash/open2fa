@@ -59,9 +59,12 @@ final class LockController {
     private let onRestore: () -> Void
     private let onLock: () -> Void
 
-    private var resignUptime: TimeInterval = 0
-    private var inForeground = true
+    private var resignUptime: TimeInterval?
+    private var phase = ScenePhaseShim.active
     private var plaintextHidden = false
+    private var authenticationID: UUID?
+    private var authenticatedWhileInactive = false
+    private var locked = false
 
     init(clock: any AppClock, timeout: @escaping () -> TimeInterval, platform: LockPlatform,
          biometricsEnabled: @escaping () -> Bool, reauthenticate: @escaping () async -> Bool,
@@ -74,67 +77,71 @@ final class LockController {
         self.onWipe = onWipe
         self.onRestore = onRestore
         self.onLock = onLock
-        resignUptime = clock.uptime()
     }
 
     func scenePhaseChanged(_ phase: ScenePhaseShim) {
+        guard !locked, self.phase != phase else { return }
+        self.phase = phase
         switch phase {
         case .active:
-            Task { await becameActive() }
-        case .inactive:
-            if platform == .mac {
-                lostFocus()
-            } else {
-                hidePlaintext()
+            becameActive()
+        case .inactive, .background:
+            if resignUptime == nil { resignUptime = clock.uptime() }
+            if phase == .background {
+                authenticationID = nil
+                authenticatedWhileInactive = false
             }
-        case .background:
-            hidePlaintext()
+            if (platform == .iPhone || phase == .background), !plaintextHidden {
+                plaintextHidden = true
+                onWipe()
+            }
         }
     }
 
-    /// Mac: while another app is in front, lock once the timeout elapses. The timer keeps running.
+    /// Catalyst retains its visible window on loss of focus; its running timer enforces expiry.
     func tick() {
-        guard platform == .mac, !inForeground else { return }
-        if timedOut() {
-            onLock()
-        }
+        guard platform == .mac, phase != .active, !locked, timedOut() else { return }
+        lockOnce()
     }
 
-    /// Monotonic time since the app lost focus. A clock that went backwards counts as expired.
     private func timedOut() -> Bool {
+        guard let resignUptime else { return false }
         let elapsed = clock.uptime() - resignUptime
-        return elapsed < 0 || elapsed > timeout()
+        return elapsed < 0 || elapsed >= timeout()
     }
 
-    private func lostFocus() {
-        resignUptime = clock.uptime()
-        inForeground = false
-    }
-
-    private func hidePlaintext() {
-        resignUptime = clock.uptime()
-        inForeground = false
-        plaintextHidden = true
-        onWipe()
-    }
-
-    private func becameActive() async {
-        inForeground = true
-        if !timedOut() {
-            plaintextHidden = false
-            onRestore()
+    private func becameActive() {
+        guard resignUptime != nil, authenticationID == nil else { return }
+        if authenticatedWhileInactive || !timedOut() {
+            restore()
             return
         }
-        guard biometricsEnabled() else {
-            onLock()
-            return
+        guard biometricsEnabled() else { lockOnce(); return }
+        let id = UUID()
+        authenticationID = id
+        Task { [weak self] in
+            guard let self else { return }
+            let accepted = await reauthenticate()
+            guard authenticationID == id, !locked else { return }
+            authenticationID = nil
+            guard accepted else { lockOnce(); return }
+            // A system authentication dialog can briefly make the scene inactive.
+            if phase == .active { restore() } else { authenticatedWhileInactive = true }
         }
-        if await reauthenticate() {
-            plaintextHidden = false
-            onRestore()
-        } else {
-            onLock()
-        }
+    }
+
+    private func restore() {
+        resignUptime = nil
+        authenticatedWhileInactive = false
+        plaintextHidden = false
+        onRestore()
+    }
+
+    private func lockOnce() {
+        guard !locked else { return }
+        locked = true
+        authenticationID = nil
+        onLock()
     }
 }
 

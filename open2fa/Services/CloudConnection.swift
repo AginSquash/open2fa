@@ -44,8 +44,12 @@ final class CloudConnection {
         self.cloud = cloud
     }
 
-    func invalidate() {
+    func cancelPendingConnection() {
         generation = UUID()
+    }
+
+    func invalidate() {
+        cancelPendingConnection()
         revoked = true
         try? storage.clearCloudBinding()
     }

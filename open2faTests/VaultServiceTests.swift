@@ -8,7 +8,7 @@ final class VaultServiceTests: AppTestCase {
         XCTAssertTrue(isUninitialized(env.vault.state()))
         try TestVault.seedV1Vault(keychain: env.keychain, storage: env.storage, password: TestVault.password, accounts: [])
         if case .v1 = env.vault.state() {} else { XCTFail("expected v1") }
-        env.keychain.reset()
+        try env.keychain.reset()
         _ = try TestVault.fastSession(storage: env.storage)
         if case .v2 = env.vault.state() {} else { XCTFail("expected v2") }
     }
@@ -21,7 +21,7 @@ final class VaultServiceTests: AppTestCase {
         let vault = VaultService(keychain: env.keychain, storage: unreadable, cloud: env.cloud,
                                  biometrics: env.biometrics, cloudEnabled: { true })
         // Old v1 metadata and a saved biometric key must both survive the failed launch.
-        env.keychain.setKVC(kvc: Data([1]))
+        try env.keychain.setKVC(kvc: Data([1]))
         let savedKey = Data(repeating: 3, count: 32)
         try env.keychain.setKey(savedKey)
         guard case .needsRecovery = vault.state() else { return XCTFail("expected recovery") }
@@ -38,19 +38,19 @@ final class VaultServiceTests: AppTestCase {
         }
         XCTAssertEqual(env.biometrics.calls, 0)
         XCTAssertEqual(env.cloud.claimCount, 0)
-        XCTAssertEqual(env.keychain.getKey(context: LAContext()), savedKey)
-        XCTAssertTrue(env.keychain.hasV1Vault)
+        XCTAssertEqual(try env.keychain.getKey(context: LAContext()), savedKey)
+        XCTAssertTrue(try env.keychain.hasV1Vault)
         XCTAssertEqual(try Data(contentsOf: path), contents)
     }
 
     func testCreateSaveKey() async throws {
         let saved = try await env.vault.unlock(password: TestVault.password, saveKey: true, enforcePolicy: true)
-        XCTAssertEqual(env.keychain.getKey(context: LAContext()), saved.dek)
-        env.keychain.reset()
+        XCTAssertEqual(try env.keychain.getKey(context: LAContext()), saved.dek)
+        try env.keychain.reset()
         try env.storage.deleteVaultHeader()
         UserDefaultsService.set(false, forKey: .alreadyInited)
         let skipped = try await env.vault.unlock(password: TestVault.password, saveKey: false, enforcePolicy: true)
-        XCTAssertNil(env.keychain.getKey(context: LAContext()))
+        XCTAssertNil(try env.keychain.getKey(context: LAContext()))
         XCTAssertEqual(skipped.dek.count, 32)
     }
 
@@ -60,7 +60,7 @@ final class VaultServiceTests: AppTestCase {
         try env.keychain.setKey(other)
         UserDefaultsService.set(true, forKey: .biometricKeyStored)
         _ = try await env.vault.unlock(password: TestVault.password, saveKey: true, enforcePolicy: false)
-        XCTAssertEqual(env.keychain.getKey(context: LAContext()), other)
+        XCTAssertEqual(try env.keychain.getKey(context: LAContext()), other)
         XCTAssertNotEqual(other, created.dek)
     }
 
@@ -148,7 +148,7 @@ final class VaultServiceTests: AppTestCase {
             XCTFail("expected recovery")
         } catch VaultUnlockError.needsRecovery {}
         XCTAssertNil(try on.storage.vaultHeader())
-        XCTAssertTrue(on.keychain.hasV1Vault)
+        XCTAssertTrue(try on.keychain.hasV1Vault)
         XCTAssertEqual(on.cloud.header, remote)
     }
 
@@ -234,7 +234,7 @@ final class VaultServiceTests: AppTestCase {
             XCTFail()
         } catch VaultUnlockError.cloudUnavailable {}
         if case .v1 = on.vault.state() {} else { XCTFail("stays v1") }
-        XCTAssertTrue(on.keychain.hasV1Vault)
+        XCTAssertTrue(try on.keychain.hasV1Vault)
     }
 
     func testV1MigrationKeepsBrokenRecordsAndLegacyParams() async throws {
@@ -250,7 +250,7 @@ final class VaultServiceTests: AppTestCase {
         if case .v1 = on.vault.state() {} else { XCTFail("stays v1") }
         XCTAssertEqual(try on.storage.account(id: "bad")?.cipherVersion, 1)
 
-        on.keychain.saveParams(.current)
+        try on.keychain.saveParams(.current)
         do {
             _ = try await on.vault.unlock(password: TestVault.password, saveKey: false, enforcePolicy: false)
             XCTFail()
@@ -260,7 +260,7 @@ final class VaultServiceTests: AppTestCase {
     func testMigrationWithoutSaveKey() async throws {
         _ = try TestVault.seedV1Vault(keychain: env.keychain, storage: env.storage, password: TestVault.password, accounts: [])
         _ = try await env.vault.unlock(password: TestVault.password, saveKey: false, enforcePolicy: false)
-        XCTAssertNil(env.keychain.getKey(context: LAContext()))
+        XCTAssertNil(try env.keychain.getKey(context: LAContext()))
     }
 
     func testSessionUsingKey() async throws {
@@ -273,7 +273,7 @@ final class VaultServiceTests: AppTestCase {
             _ = try env.vault.session(using: LAContext())
             XCTFail()
         } catch VaultUnlockError.needsPassword {}
-        env.keychain.reset()
+        try env.keychain.reset()
         let session = try await env.vault.unlock(password: TestVault.password, saveKey: false, enforcePolicy: true)
         do {
             _ = try env.vault.session(using: LAContext())
@@ -287,7 +287,7 @@ final class VaultServiceTests: AppTestCase {
             _ = try env.vault.session(using: LAContext())
             XCTFail()
         } catch VaultUnlockError.wrongPassword {}
-        XCTAssertNil(env.keychain.getKey(context: LAContext()))
+        XCTAssertNil(try env.keychain.getKey(context: LAContext()))
     }
 
     func testBiometricUnlock() async throws {

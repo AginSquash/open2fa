@@ -4,6 +4,36 @@ import LocalAuthentication
 
 @MainActor
 final class SettingsModelTests: AppTestCase {
+    func testOpenSettingsUsesUpdatedPasswordAndLockRevokesSecretGrant() async throws {
+        let session = try await TestVault.realSession(vault: env.vault)
+        let app = AppModel(dependencies: env.dependencies)
+        app.installPreviewSession(session)
+        let account = Sample.totp()
+        try app.importAccounts([account])
+        let settings = try XCTUnwrap(app.settings)
+        let oldGrant = try await settings.authorizeSecret(id: account.id, password: TestVault.password)
+        XCTAssertThrowsError(try settings.revealSecret(id: "other", authorization: oldGrant))
+
+        let newPassword = "another strong wrapping password"
+        // The cloud/password coordinator accepted a newer wrapping after the settings screen opened.
+        _ = try await env.vault.changePassword(current: TestVault.password, newPassword: newPassword, session: session)
+        XCTAssertThrowsError(try settings.revealSecret(id: account.id, authorization: oldGrant))
+        do {
+            _ = try await settings.exportBackup(password: TestVault.password)
+            XCTFail("backup authorized by superseded password")
+        } catch TransferError.wrongPassword {}
+        let exported = try await settings.exportBackup(password: newPassword)
+        XCTAssertEqual(exported.count, 1)
+        let grant = try await settings.authorizeSecret(id: account.id, password: newPassword)
+        XCTAssertEqual(try settings.revealSecret(id: account.id, authorization: grant), account)
+        app.lock()
+        XCTAssertThrowsError(try settings.revealSecret(id: account.id, authorization: grant))
+        do {
+            _ = try await settings.exportBackup(password: newPassword)
+            XCTFail("settings outlived their session")
+        } catch AccountEditorError.locked {}
+    }
+
     func testInitReadsFlagsAndCloud() async throws {
         UserDefaultsService.set(true, forKey: .storageLocalKeychainEnable)
         UserDefaultsService.set(true, for: .hideCodesUntilTap)
@@ -19,18 +49,29 @@ final class SettingsModelTests: AppTestCase {
     func testKeychainToggleRollsBack() async throws {
         let settings = try await makeSettings()
         settings.onChangeLocalKeychain(true)
-        XCTAssertNotNil(env.keychain.getKey(context: LAContext()))
-        env.keychain.removeKey()
+        XCTAssertNotNil(try env.keychain.getKey(context: LAContext()))
+        try env.keychain.removeKey()
         env.keychain.failWrites = true
         settings.onChangeLocalKeychain(true)
         XCTAssertFalse(settings.isEnableLocalKeychain)
         XCTAssertTrue(settings.showKeychainText)
         settings.onChangeLocalKeychain(true)
-        XCTAssertNil(env.keychain.getKey(context: LAContext()))
+        XCTAssertNil(try env.keychain.getKey(context: LAContext()))
         env.keychain.failWrites = false
         settings.onChangeLocalKeychain(true)
         settings.onChangeLocalKeychain(false)
-        XCTAssertNil(env.keychain.getKey(context: LAContext()))
+        XCTAssertNil(try env.keychain.getKey(context: LAContext()))
+    }
+
+    func testKeychainRemovalFailureIsShownAndDoesNotDisableBiometrics() async throws {
+        let settings = try await makeSettings()
+        settings.onChangeLocalKeychain(true)
+        env.keychain.failRemovals = true
+        settings.onChangeLocalKeychain(false)
+        XCTAssertTrue(settings.isEnableLocalKeychain)
+        XCTAssertNotNil(settings.keychainError)
+        XCTAssertTrue(UserDefaultsService.get(key: .storageLocalKeychainEnable))
+        XCTAssertNotNil(try env.keychain.getKey(context: LAContext()))
     }
 
     func testCloudToggleAndMerge() async throws {
@@ -218,6 +259,28 @@ final class CloudReplacementTests: AppTestCase {
         XCTAssertEqual(env.cloud.header, session.header)
         XCTAssertEqual(try env.storage.vaultHeader(), session.header)
         XCTAssertNil(try env.storage.pendingPasswordChange())
+    }
+
+    func testLockBetweenReservationAndClearPreservesServerCopyUntilUnlock() async throws {
+        let session = try await TestVault.realSession(vault: env.vault)
+        let old = try encrypted(Sample.totp(), session: session)
+        env.cloud.replacementRows[old.id] = old
+        env.cloud.hasAccounts = true
+        let local = try encrypted(Sample.totp(name: "local"), session: session)
+        try env.storage.upsert([local])
+        let preview = try await CloudVaultPreview.read(from: env.cloud)
+        var active: VaultSession? = session
+        env.cloud.replacementHook = { if $0 == .reserve { active = nil } }
+        do {
+            try await env.dependencies.sync.replacement.begin(preview: preview, session: active)
+            XCTFail("Replacement needs the open session to verify its local copy")
+        } catch AccountEditorError.locked {}
+        XCTAssertEqual(try env.storage.cloudReplacement()?.phase, .clear)
+        XCTAssertNotNil(env.cloud.replacementRows[old.id])
+        env.cloud.replacementHook = nil
+        try await env.dependencies.sync.replacement.resume(session: session)
+        XCTAssertNil(env.cloud.replacementRows[old.id])
+        XCTAssertNotNil(env.cloud.replacementRows[local.id])
     }
 
     func testInterruptedReserveResumesOnDisk() async throws { try await checkRestart(after: .reserve) }

@@ -84,17 +84,58 @@ final class LockControllerTests: XCTestCase {
         await waitUntil { probe.locks == 1 }
     }
 
-    func testRepeatedInactiveRestartsTheTimeout() async {
+    func testRepeatedLifecycleEventsUseTheFirstLossOfActivity() async {
         let clock = ManualClock(Date(timeIntervalSince1970: 1_000))
         let probe = Probe()
         let lock = make(clock: clock, platform: .iPhone, probe: probe)
         lock.scenePhaseChanged(.inactive)
         clock.advance(50)
         lock.scenePhaseChanged(.inactive)
+        lock.scenePhaseChanged(.background)
         clock.advance(20)
         lock.scenePhaseChanged(.active)
+        lock.scenePhaseChanged(.active)
+        XCTAssertEqual(probe.locks, 1)
+        XCTAssertEqual(probe.wipes, 1)
+        XCTAssertEqual(probe.restores, 0)
+    }
+
+    func testBackgroundInvalidatesInFlightBiometricsAndDuplicateActiveDoesNotReprompt() async {
+        let clock = ManualClock()
+        let probe = Probe()
+        var pending: CheckedContinuation<Bool, Never>?
+        let lock = LockController(clock: clock, timeout: { 0 }, platform: .iPhone, biometricsEnabled: { true },
+                                  reauthenticate: {
+                                      probe.reauth += 1
+                                      return await withCheckedContinuation { pending = $0 }
+                                  }, onWipe: { probe.wipes += 1 }, onRestore: { probe.restores += 1 }, onLock: { probe.locks += 1 })
+        lock.scenePhaseChanged(.inactive)
+        lock.scenePhaseChanged(.active)
+        lock.scenePhaseChanged(.active)
+        await waitUntil { pending != nil }
+        XCTAssertEqual(probe.reauth, 1)
+        lock.scenePhaseChanged(.background)
+        pending?.resume(returning: true)
+        pending = nil
+        await Task.yield()
+        XCTAssertEqual(probe.restores, 0)
+        lock.scenePhaseChanged(.active)
+        await waitUntil { pending != nil }
+        pending?.resume(returning: true)
         await waitUntil { probe.restores == 1 }
-        XCTAssertEqual(probe.locks, 0)
+        XCTAssertEqual(probe.reauth, 2)
+    }
+
+    func testShieldAccountsForCaptureAtConnectionActivationAndLossOfFocus() {
+        for platform: LockPlatform in [.iPhone, .mac] {
+            for phase: ScenePhaseShim in [.active, .inactive, .background] {
+                XCTAssertTrue(SceneDelegate.needsPrivacyShield(phase: phase, captured: true, platform: platform))
+            }
+            XCTAssertFalse(SceneDelegate.needsPrivacyShield(phase: .active, captured: false, platform: platform))
+            XCTAssertTrue(SceneDelegate.needsPrivacyShield(phase: .background, captured: false, platform: platform))
+        }
+        XCTAssertTrue(SceneDelegate.needsPrivacyShield(phase: .inactive, captured: false, platform: .iPhone))
+        XCTAssertFalse(SceneDelegate.needsPrivacyShield(phase: .inactive, captured: false, platform: .mac))
     }
 
     func testWallClockMovedBackDoesNotExtendTheTimeout() async {

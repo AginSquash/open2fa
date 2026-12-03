@@ -6,80 +6,109 @@ final class AccountRepository {
     private let onReadFailure: @MainActor () -> Void
     private let storage: VaultStore
     private var crypto: CryptoService?
-    private var dek: Data?
-    private var legacyKey: Data?
+    private var retainedSession: VaultSession?
+    private var expiryTask: Task<Void, Never>?
     private var observer: NSObjectProtocol?
-    private var publishing = false
+    private var refreshingGeneration: UUID?
     private var onChange: (@MainActor () -> Void)?
+    private let afterDecryption: @MainActor () async -> Void
 
+    private(set) var generation = UUID()
     private(set) var undecryptableCount = 0
     private(set) var lastAccounts: [AccountData] = []
-    private var continuation: AsyncStream<[AccountData]>.Continuation?
-    let accounts: AsyncStream<[AccountData]>
+    var activeSession: VaultSession? { crypto == nil ? nil : retainedSession }
 
-    init(storage: VaultStore, onReadFailure: @escaping @MainActor () -> Void = {}) {
+    init(storage: VaultStore, afterDecryption: @escaping @MainActor () async -> Void = {},
+         onReadFailure: @escaping @MainActor () -> Void = {}) {
         self.onReadFailure = onReadFailure
         self.storage = storage
-        var built: AsyncStream<[AccountData]>.Continuation?
-        accounts = AsyncStream { built = $0 }
-        continuation = built
+        self.afterDecryption = afterDecryption
+    }
+
+    /// The repository owns the session shared by the app and its screens. Re-read the current
+    /// wrapping before sensitive operations, including from settings opened before a password change.
+    func currentSession() throws -> VaultSession {
+        guard var session = activeSession else { throw AccountEditorError.locked }
+        guard let header = try storage.vaultHeader() else { throw VaultUnlockError.needsRecovery }
+        if header != session.header {
+            guard header.isAuthentic(dek: session.dek) else { throw VaultUnlockError.needsRecovery }
+            try header.validate(dek: session.dek)
+            session.header = header
+            session.legacyKey = header.unwrapLegacyKey(dek: session.dek)
+            resume(session)
+        }
+        return session
+    }
+
+    func check(_ expected: UUID) throws {
+        _ = try currentSession()
+        guard generation == expected else { throw AccountEditorError.locked }
     }
 
     func bind(_ session: VaultSession, onChange: @escaping @MainActor () -> Void) {
-        crypto?.wipe()
-        dek = session.dek
-        legacyKey = session.legacyKey
-        crypto = CryptoService(key: session.dek, legacyKey: session.legacyKey)
+        resume(session)
         self.onChange = onChange
         if let observer { NotificationCenter.default.removeObserver(observer) }
         observer = NotificationCenter.default.addObserver(forName: .vaultStoreDidChange, object: storage, queue: .main) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
+                let generation = self.generation
                 do { try await self.refresh() } catch { return }
-                self.onChange?()
+                if self.generation == generation, self.activeSession != nil { self.onChange?() }
             }
         }
     }
 
-    func suspendCrypto() {
+    func suspendCrypto(retainFor grace: TimeInterval = 0) {
+        generation = UUID()
         crypto?.wipe()
         crypto = nil
+        lastAccounts.removeAll()
+        undecryptableCount = 0
+        expiryTask?.cancel()
+        expiryTask = nil
+        guard grace.isFinite, grace > 0 else { retainedSession = nil; return }
+        let suspended = generation
+        expiryTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(grace)) } catch { return }
+            if self?.generation == suspended { self?.retainedSession = nil }
+        }
+    }
+
+    @discardableResult
+    func restoreAfterGrace() -> Bool {
+        guard let retainedSession else { return false }
+        if crypto == nil { resume(retainedSession) }
+        return true
     }
 
     func resume(_ session: VaultSession) {
-        dek = session.dek
-        legacyKey = session.legacyKey
-        if crypto == nil {
-            crypto = CryptoService(key: session.dek, legacyKey: session.legacyKey)
-        }
+        if let activeSession, activeSession.header == session.header,
+           activeSession.dek == session.dek, activeSession.legacyKey == session.legacyKey { return }
+        expiryTask?.cancel()
+        expiryTask = nil
+        generation = UUID()
+        retainedSession = session
+        crypto?.wipe()
+        crypto = CryptoService(key: session.dek, legacyKey: session.legacyKey)
     }
 
     func close() {
         if let observer { NotificationCenter.default.removeObserver(observer) }
         observer = nil
         onChange = nil
-        crypto?.wipe()
-        crypto = nil
-        dek = nil
-        legacyKey = nil
-        undecryptableCount = 0
-        continuation?.finish()
-        continuation = nil
+        suspendCrypto()
     }
 
     /// Only a complete, decrypted snapshot can authorize cleanup of the legacy file.
     @discardableResult
     func refresh() async throws -> [AccountRecord]? {
-        guard !publishing else { return nil }
-        publishing = true
-        defer { publishing = false }
-        guard let crypto, let dek else {
-            undecryptableCount = 0
-            lastAccounts = []
-            continuation?.yield([])
-            return nil
-        }
-        let legacy = legacyKey
+        let operation = generation
+        guard refreshingGeneration != operation, let session = activeSession else { return nil }
+        refreshingGeneration = operation
+        defer { if refreshingGeneration == operation { refreshingGeneration = nil } }
+        let dek = session.dek
+        let legacy = session.legacyKey
         while true {
             let generation = storage.accountGeneration
             let copies: [AccountRecord]
@@ -92,12 +121,12 @@ final class AccountRepository {
             let snapshot = await Task.detached {
                 Self.decrypt(copies, dek: dek, legacy: legacy)
             }.value
-            guard self.crypto === crypto else { return nil }
+            await afterDecryption()
+            guard self.generation == operation, activeSession != nil else { return nil }
             // An edit may have committed while decryption was running.
             guard storage.accountGeneration == generation else { continue }
             undecryptableCount = snapshot.failed
             lastAccounts = snapshot.accounts
-            continuation?.yield(snapshot.accounts)
             upgradeLegacy(copies, accounts: snapshot.accounts)
             return snapshot.failed == 0 ? copies : nil
         }
@@ -118,6 +147,7 @@ final class AccountRepository {
     }
 
     func delete(id: String) throws {
+        guard activeSession != nil else { throw AccountEditorError.locked }
         guard var record = try storage.account(id: id) else { return }
         record.accountData = Data()
         record.iv = Data()
@@ -150,12 +180,19 @@ final class AccountRepository {
     }
 
     func liveAccounts() async throws -> [AccountData] {
-        let copies = try liveCopies()
-        guard let dek else { throw VaultUnlockError.cryptoFailure }
-        let legacy = legacyKey
-        let snapshot = await Task.detached { Self.decrypt(copies, dek: dek, legacy: legacy) }.value
-        guard snapshot.failed == 0 else { throw VaultUnlockError.incompleteVault }
-        return snapshot.accounts
+        guard activeSession != nil else { throw VaultUnlockError.cryptoFailure }
+        let session = try currentSession()
+        let operation = generation
+        while true {
+            let version = storage.accountGeneration
+            let copies = try liveCopies()
+            let snapshot = await Task.detached { Self.decrypt(copies, dek: session.dek, legacy: session.legacyKey) }.value
+            await afterDecryption()
+            try check(operation)
+            guard version == storage.accountGeneration else { continue }
+            guard snapshot.failed == 0 else { throw VaultUnlockError.incompleteVault }
+            return snapshot.accounts
+        }
     }
 
     private func sealed(_ account: AccountData) throws -> AccountRecord {
@@ -177,7 +214,8 @@ final class AccountRepository {
             try? VaultService.reencrypted(account, crypto: crypto)
         }
         guard !updates.isEmpty else { return }
-        try? storage.applyUpdates(updates)
+        let originals = Dictionary(uniqueKeysWithValues: copies.filter { staleIDs.contains($0.id) }.map { ($0.id, $0) })
+        try? storage.applyUpdates(updates, replacing: originals)
     }
 
     nonisolated private static func decrypt(_ copies: [AccountRecord], dek: Data, legacy: Data?) -> (accounts: [AccountData], failed: Int) {

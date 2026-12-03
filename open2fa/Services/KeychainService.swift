@@ -1,157 +1,170 @@
-//
-//  KeychainWrapper.swift
-//  open2fa
-//
-//  Created by Vlad Vrublevsky on 26.06.2020.
-//  Copyright © 2020 Vlad Vrublevsky. All rights reserved.
-//
-
 import Foundation
 import KeychainAccess
 import LocalAuthentication
 
+enum KeychainOperationError: LocalizedError {
+    case read(Error)
+    case write(Error)
+    case remove(Error)
+
+    var errorDescription: String? {
+        switch self {
+        case .read(let error): return String(format: String(localized: "Could not read the Keychain. %@"), error.localizedDescription)
+        case .write(let error): return String(format: String(localized: "Could not save the key in the Keychain. %@"), error.localizedDescription)
+        case .remove(let error): return String(format: String(localized: "Could not remove the key from the Keychain. %@"), error.localizedDescription)
+        }
+    }
+}
+
 @MainActor
-class KeychainService {
-    enum KTag: String {
-        case key = "key"
-        case salt = "salt"
-        case iv_kvc = "iv_kvc"
-        case kvc = "kvc"
-        case cryptoParams = "cryptoParams"
-    }
+final class KeychainService {
+    enum KTag: String { case key, salt, iv_kvc, kvc, cryptoParams }
 
-    private let keychainLocal: Keychain
+    private let keychainLocal = Keychain(service: "com.vladvrublevsky.open2fa.local")
+        .synchronizable(false)
+        .accessibility(.whenUnlockedThisDeviceOnly)
     private let keychainBiometric: Keychain
-    /// Non-nil only in tests (the unsigned test host has no Keychain entitlement).
     private var memory: [String: Data]?
+    private var biometricMemory: Data?
+    #if DEBUG
+    var failReads = false
+    var failWrites = false
+    var failRemovals = false
+    #endif
 
-    // MARK: v1 vault material (salt, check value, params). Removed once the vault is upgraded.
-
-    func getIV_KVC() -> [UInt8]? {
-        readLocal(KTag.iv_kvc).map { [UInt8]($0) }
+    static func biometricStore() -> Keychain {
+        Keychain(service: "com.vladvrublevsky.open2fa.biometric")
+            .synchronizable(false)
+            .accessibility(.whenUnlockedThisDeviceOnly, authenticationPolicy: .biometryCurrentSet)
     }
 
-    func setIV_KVC(iv: [UInt8]) {
-        writeLocal(KTag.iv_kvc, Data(iv))
+    init(inMemory: Bool = false) {
+        memory = inMemory ? [:] : nil
+        keychainBiometric = Self.biometricStore()
     }
 
-    func getSalt() -> String? {
-        readLocal(KTag.salt).flatMap { String(data: $0, encoding: .utf8) }
+    func getIV_KVC() throws -> [UInt8]? { try readLocal(.iv_kvc).map { Array($0) } }
+    func setIV_KVC(iv: [UInt8]) throws { try writeLocal(.iv_kvc, Data(iv)) }
+    func getKVC() throws -> Data? { try readLocal(.kvc) }
+    func setKVC(kvc: Data) throws { try writeLocal(.kvc, kvc) }
+    func setSalt(salt: String) throws { try writeLocal(.salt, Data(salt.utf8)) }
+
+    func getSalt() throws -> String? {
+        guard let bytes = try readLocal(.salt) else { return nil }
+        guard let salt = String(data: bytes, encoding: .utf8) else { throw VaultUnlockError.needsRecovery }
+        return salt
     }
 
-    func setSalt(salt: String) {
-        writeLocal(KTag.salt, Data(salt.utf8))
-    }
-
-    func getKVC() -> Data? {
-        readLocal(KTag.kvc)
-    }
-
-    func setKVC(kvc: Data) {
-        writeLocal(KTag.kvc, kvc)
-    }
-
-    func loadParams() -> KDFParams {
-        guard let data = readLocal(KTag.cryptoParams),
-              let params = try? JSONDecoder().decode(KDFParams.self, from: data),
-              KDFParams.isAllowed(params) else {
-            return .legacy
+    func loadParams() throws -> KDFParams {
+        guard let data = try readLocal(.cryptoParams) else { return .legacy }
+        guard let params = try? JSONDecoder().decode(KDFParams.self, from: data), KDFParams.isAllowed(params) else {
+            throw VaultUnlockError.needsRecovery
         }
         return params
     }
 
-    func saveParams(_ params: KDFParams) {
-        guard let data = try? JSONEncoder().encode(params) else { return }
-        writeLocal(KTag.cryptoParams, data)
+    func saveParams(_ params: KDFParams) throws {
+        try writeLocal(.cryptoParams, JSONEncoder().encode(params))
     }
 
-    /// v1 vault restored from a v1 iCloud record.
-    func apply(_ publicData: PublicEncryptData) {
-        setSalt(salt: publicData.salt)
-        setIV_KVC(iv: publicData.iv_kvc)
-        setKVC(kvc: publicData.kvc)
-        saveParams(publicData.kdfParams)
+    func apply(_ data: PublicEncryptData) throws {
+        // KVC is the presence marker. Publish it only after the remaining items are on disk.
+        try setSalt(salt: data.salt)
+        try setIV_KVC(iv: data.iv_kvc)
+        try saveParams(data.kdfParams)
+        try setKVC(kvc: data.kvc)
     }
 
-    var hasV1Vault: Bool { getKVC() != nil }
+    var hasV1Vault: Bool { get throws { try getKVC() != nil } }
 
-    func removeV1Items() {
-        for tag in [KTag.iv_kvc, .kvc, .salt, .cryptoParams, .key] { writeLocal(tag, nil) }
+    func removeV1Items() throws {
+        for tag in [KTag.key, .iv_kvc, .salt, .cryptoParams, .kvc] { try removeLocal(tag) }
     }
 
-    // MARK: Vault data key (DEK), readable only after biometrics
-
-    func getKey(context: LAContext) -> Data? {
-        if let memory { return memory[KTag.key.rawValue] }
-        let biometric = keychainBiometric.authenticationContext(context)
-        guard let data = try? biometric.getData(KTag.key.rawValue), !data.isEmpty else { return nil }
-        return data
+    func getKey(context: LAContext) throws -> Data? {
+        do {
+            if memory != nil {
+                #if DEBUG
+                if failReads { throw CocoaError(.fileReadNoPermission) }
+                #endif
+                return biometricMemory
+            }
+            // KeychainAccess returns nil only for errSecItemNotFound and throws all other OSStatus values.
+            return try keychainBiometric.authenticationContext(context).getData(KTag.key.rawValue)
+        } catch { throw KeychainOperationError.read(error) }
     }
-
-    #if DEBUG
-    /// In-memory only. Tests use this to force the keychain toggle to roll back.
-    var failWrites = false
-    #endif
 
     func setKey(_ key: Data, context: LAContext? = nil) throws {
-        if memory != nil {
-            #if DEBUG
-            if failWrites { throw CocoaError(.fileWriteUnknown) }
-            #endif
-            memory?[KTag.key.rawValue] = key
-            UserDefaultsService.set(true, forKey: .biometricKeyStored)
-            return
-        }
-        var writer = keychainBiometric
-        if let context {
-            writer = writer.authenticationContext(context)
-        }
-        try writer.set(key, key: KTag.key.rawValue)
-        try? keychainLocal.remove(KTag.key.rawValue)
+        do {
+            if memory != nil {
+                #if DEBUG
+                if failWrites { throw CocoaError(.fileWriteNoPermission) }
+                #endif
+                biometricMemory = key
+            } else {
+                let writer = context.map { keychainBiometric.authenticationContext($0) } ?? keychainBiometric
+                try writer.set(key, key: KTag.key.rawValue)
+            }
+        } catch { throw KeychainOperationError.write(error) }
+        try removeLocal(.key)
         UserDefaultsService.set(true, forKey: .biometricKeyStored)
     }
 
-    func removeKey() {
-        if memory != nil {
-            memory?[KTag.key.rawValue] = nil
-        } else {
-            try? keychainLocal.remove(KTag.key.rawValue)
-            try? keychainBiometric.remove(KTag.key.rawValue)
-        }
+    func removeKey() throws {
+        try removeLocal(.key)
+        do {
+            if memory != nil {
+                #if DEBUG
+                if failRemovals { throw CocoaError(.fileWriteNoPermission) }
+                #endif
+                biometricMemory = nil
+            } else {
+                try keychainBiometric.remove(KTag.key.rawValue)
+            }
+        } catch { throw KeychainOperationError.remove(error) }
         UserDefaultsService.set(false, forKey: .biometricKeyStored)
     }
 
-    func reset() {
-        removeV1Items()
-        removeKey()
+    func reset() throws {
+        try removeV1Items()
+        try removeKey()
     }
 
-    // MARK: Storage
-
-    private func readLocal(_ tag: KTag) -> Data? {
-        if let memory { return memory[tag.rawValue] }
-        return try? keychainLocal.getData(tag.rawValue)
+    private func readLocal(_ tag: KTag) throws -> Data? {
+        do {
+            if let memory {
+                #if DEBUG
+                if failReads { throw CocoaError(.fileReadNoPermission) }
+                #endif
+                return memory[tag.rawValue]
+            }
+            return try keychainLocal.getData(tag.rawValue)
+        } catch { throw KeychainOperationError.read(error) }
     }
 
-    private func writeLocal(_ tag: KTag, _ value: Data?) {
-        if memory != nil {
-            memory?[tag.rawValue] = value
-            return
-        }
-        if let value {
-            keychainLocal[data: tag.rawValue] = value
-        } else {
-            try? keychainLocal.remove(tag.rawValue)
-        }
+    private func writeLocal(_ tag: KTag, _ value: Data) throws {
+        do {
+            if memory != nil {
+                #if DEBUG
+                if failWrites { throw CocoaError(.fileWriteNoPermission) }
+                #endif
+                memory?[tag.rawValue] = value
+            } else {
+                try keychainLocal.set(value, key: tag.rawValue)
+            }
+        } catch { throw KeychainOperationError.write(error) }
     }
 
-    init(inMemory: Bool = false) {
-        self.memory = inMemory ? [:] : nil
-        self.keychainLocal = Keychain(service: "com.vladvrublevsky.open2fa.local")
-            .synchronizable(false)
-            .accessibility(.whenUnlockedThisDeviceOnly)
-        self.keychainBiometric = Keychain(service: "com.vladvrublevsky.open2fa.biometric")
-            .synchronizable(false)
-            .accessibility(.whenUnlockedThisDeviceOnly, authenticationPolicy: .biometryCurrentSet)
+    private func removeLocal(_ tag: KTag) throws {
+        do {
+            if memory != nil {
+                #if DEBUG
+                if failRemovals { throw CocoaError(.fileWriteNoPermission) }
+                #endif
+                memory?[tag.rawValue] = nil
+            } else {
+                try keychainLocal.remove(tag.rawValue)
+            }
+        } catch { throw KeychainOperationError.remove(error) }
     }
 }

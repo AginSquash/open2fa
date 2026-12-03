@@ -8,6 +8,7 @@ struct RootView: View {
         Group {
             if app.phase == .unlocked {
                 ContentView()
+                    .id(app.presentationGeneration)
                     .transition(.opacity)
             } else {
                 LoginView(app: app)

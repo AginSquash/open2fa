@@ -45,8 +45,8 @@ private struct PreferencesForm: View {
                         Text("Change password")
                     }
                     .accessibilityIdentifier("prefs.changePassword")
-                    if settings.showKeychainText {
-                        Text("Please, restart app and enter password to appear change")
+                    if let error = settings.keychainError {
+                        Text(error)
                             .foregroundColor(.secondary)
                     }
                     

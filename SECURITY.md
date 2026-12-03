@@ -6,12 +6,17 @@ Open2FA is a local TOTP vault for iOS 17+ and Mac Catalyst. Secrets stay on the 
 
 - A stolen `.o2fa` backup
 - A copy of the local database
-- A RAM dump after the app has been backgrounded
 - The app-switcher snapshot and screen recording
 - Offline guessing of the password from the salt and the wrapped key
 - Moving an encrypted account payload to a different account ID
 
 It does not protect an unlocked session on a jailbroken device (the data key is in memory until the lock timeout), and it does not hide ciphertext from the owner of the Apple ID.
+
+## Session memory
+
+On iPhone, losing activity immediately clears the displayed codes, the repository's decrypted list and screen state for secret disclosure. On Mac Catalyst, entering the background clears them. The repository retains the session key during the configured lock timeout so the user can return. Expiry releases the retained key when the process can run. When the OS resumes a suspended process, the lock controller checks elapsed monotonic time before granting access. Manual lock releases the session immediately.
+
+Suspension, lock and an accepted header change revoke outstanding authorizations. Password checks for backup export and secret display use the current on-disk header. A decryption already running may retain its own copies until the task exits. Generation checks discard its result after revocation. Swift value types, copy-on-write storage, system cryptography and OS snapshots can retain additional copies. Clearing the app's references and overwriting a mutable buffer cannot guarantee erasure of every byte from RAM.
 
 ## Keys
 

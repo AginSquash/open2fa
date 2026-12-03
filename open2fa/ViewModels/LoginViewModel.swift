@@ -50,6 +50,9 @@ class LoginViewModel: ObservableObject {
         case .needsRecovery:
             self.isFirstRun = false
             self.needsRecovery = true
+        case .keychainUnavailable(let error):
+            self.isFirstRun = false
+            self.errorDiscription = .init(error: .vault, message: error.localizedDescription)
         case .uninitialized:
             self.isFirstRun = true
         case .v1:
@@ -66,7 +69,14 @@ class LoginViewModel: ObservableObject {
         
         if isFirstRun {
             // Leftovers from a previous install survive in the Keychain; Realm is gone with the app.
-            app.dependencies.keychain.reset()
+            do {
+                try app.dependencies.keychain.reset()
+            } catch {
+                needsRecovery = true
+                isFirstRun = false
+                errorDiscription = .init(error: .vault, message: error.localizedDescription)
+                return
+            }
             Task { await getSavedFromCloud() }
         } else {
             self.isEnablelocalKeychain = UserDefaultsService.get(key: .storageLocalKeychainEnable)
@@ -102,6 +112,14 @@ class LoginViewModel: ObservableObject {
                         app.cloudConnectionMessage = CloudVaultPreview.message(for: error)
                     }
                 }
+            } catch let error as KeychainOperationError {
+                // A password vault may already have committed before saving its biometric key failed.
+                if case .v2 = app.dependencies.vault.state() {
+                    isFirstRun = false
+                    isLoadedFromCloud = false
+                    isEnablelocalKeychain = false
+                }
+                errorDiscription = .init(error: .vault, message: error.localizedDescription)
             } catch let error as VaultUnlockError {
                 self.present(error)
             } catch {
@@ -173,8 +191,8 @@ class LoginViewModel: ObservableObject {
         let vault = app.dependencies.vault
         switch vault.state() {
         case .uninitialized:
-            app.dependencies.keychain.apply(verified)
-        case .v1 where app.dependencies.keychain.getKVC() == verified.kvc:
+            try app.dependencies.keychain.apply(verified)
+        case .v1 where try app.dependencies.keychain.getKVC() == verified.kvc:
             break
         default:
             throw VaultUnlockError.needsRecovery
@@ -216,6 +234,8 @@ class LoginViewModel: ObservableObject {
         Task { @MainActor in
             do {
                 try await app.unlockWithBiometrics()
+            } catch let error as KeychainOperationError {
+                self.errorDiscription = .init(error: .vault, message: error.localizedDescription)
             } catch VaultUnlockError.needsPassword {
                 self.isLegacyVault = true
             } catch let error as VaultUnlockError {

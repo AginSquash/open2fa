@@ -13,6 +13,7 @@ struct ExportServiceView: View {
     @Environment(\.dismiss) private var dismiss
     
     var serviceUUID: String
+    var authorization: SettingsModel.SecretAuthorization?
     
     @State private var secret: String = ""
     @State private var QRImage: Image?
@@ -40,7 +41,8 @@ struct ExportServiceView: View {
                             }
                             Spacer()
                             Button(action: {
-                                SensitivePasteboard.copy(secret)
+                                guard let account = try? authorizedAccount() else { return }
+                                SensitivePasteboard.copy(account.secret.base32EncodedString)
                             }, label: {
                                 Image(systemName: "doc.on.doc")
                                     .resizable()
@@ -82,11 +84,14 @@ struct ExportServiceView: View {
         }
     }
     
+    private func authorizedAccount() throws -> AccountData {
+        guard let settings = app.settings, let authorization else { throw AccountEditorError.locked }
+        return try settings.revealSecret(id: serviceUUID, authorization: authorization)
+    }
+
     func startup() {
         do {
-            guard let account = try app.editor?.accountForExport(id: serviceUUID) else {
-                throw AccountEditorError.notFound
-            }
+            let account = try authorizedAccount()
             readFailed = false
             secret = account.secret.base32EncodedString
             getQRCode(cs: account)

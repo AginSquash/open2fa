@@ -18,6 +18,7 @@ struct VaultSession {
 enum VaultState {
     case uninitialized
     case needsRecovery
+    case keychainUnavailable(KeychainOperationError)
     case v1
     case v2(VaultHeader)
 }
@@ -50,9 +51,11 @@ final class VaultService {
             let header = try storage.vaultHeader()
             let accounts = try storage.accounts()
             if let header { return .v2(header) }
-            if keychain.hasV1Vault { return .v1 }
+            if try keychain.hasV1Vault { return .v1 }
             if !accounts.isEmpty || UserDefaultsService.get(key: .alreadyInited) { return .needsRecovery }
             return .uninitialized
+        } catch let error as KeychainOperationError {
+            return .keychainUnavailable(error)
         } catch {
             return .needsRecovery
         }
@@ -60,16 +63,20 @@ final class VaultService {
 
     func unlock(password: String, saveKey: Bool, enforcePolicy: Bool, restoringLegacyAccount: String? = nil) async throws -> VaultSession {
         let localState = state()
+        if case .keychainUnavailable(let error) = localState { throw error }
         if case .needsRecovery = localState { throw VaultUnlockError.needsRecovery }
         if enforcePolicy, let reason = PasswordPolicy.rejectionReason(password) {
             throw VaultUnlockError.weakPassword(reason)
         }
         switch localState {
+        case .keychainUnavailable(let error): throw error
         case .needsRecovery:
             throw VaultUnlockError.needsRecovery
         case .v2(let header):
             let effective = try await recoverPasswordChange(password: password, local: header)
             let session = try await unlockV2(password: password, header: effective, saveKey: saveKey)
+            // Retry an interrupted legacy cleanup after a verified v2 unlock.
+            if session.legacyKey != nil, try keychain.hasV1Vault { try keychain.removeV1Items() }
             maintainCloudHeader(for: session)
             return session
         case .v1:
@@ -82,7 +89,11 @@ final class VaultService {
     }
 
     func unlockWithBiometrics() async throws -> VaultSession {
-        if case .needsRecovery = state() { throw VaultUnlockError.needsRecovery }
+        switch state() {
+        case .needsRecovery: throw VaultUnlockError.needsRecovery
+        case .keychainUnavailable(let error): throw error
+        default: break
+        }
         let context = try await biometrics.authenticatedContext()
         var session = try session(using: context)
         if let change = try storage.pendingPasswordChange(), !changingPassword, cloudEnabled() {
@@ -96,12 +107,13 @@ final class VaultService {
         let header: VaultHeader
         switch state() {
         case .v2(let stored): header = stored
+        case .keychainUnavailable(let error): throw error
         case .v1: throw VaultUnlockError.needsPassword
         case .needsRecovery, .uninitialized: throw VaultUnlockError.needsRecovery
         }
-        guard let dek = keychain.getKey(context: context) else { throw VaultUnlockError.keyNotSaved }
+        guard let dek = try keychain.getKey(context: context) else { throw VaultUnlockError.keyNotSaved }
         guard header.dekMatches(dek) else {
-            keychain.removeKey()
+            try keychain.removeKey()
             throw VaultUnlockError.wrongPassword
         }
         try header.validate(dek: dek)
@@ -122,7 +134,7 @@ final class VaultService {
         header.authenticate(dek: dek)
         guard case .uninitialized = state() else { throw VaultUnlockError.needsRecovery }
         try storage.saveVaultHeader(header)
-        if saveKey { try? keychain.setKey(dek) }
+        if saveKey { try keychain.setKey(dek) }
         return VaultSession(dek: dek, legacyKey: nil, header: header)
     }
 
@@ -164,18 +176,18 @@ final class VaultService {
             try storage.saveVaultHeader(opened, replacing: local)
         }
         if saveKey && !UserDefaultsService.get(key: .biometricKeyStored) {
-            try? keychain.setKey(dek)
+            try keychain.setKey(dek)
         }
         return VaultSession(dek: dek, legacyKey: opened.unwrapLegacyKey(dek: dek), header: opened)
     }
 
     private func migrateV1(password: String, saveKey: Bool, restoringLegacyAccount: String?) async throws -> VaultSession {
-        let params = keychain.loadParams()
+        let params = try keychain.loadParams()
         guard params == .legacy,
-              let saltString = keychain.getSalt(),
+              let saltString = try keychain.getSalt(),
               let v1Salt = CryptoService.saltData(stored: saltString, isBase64: false),
-              let iv = keychain.getIV_KVC(),
-              let kvc = keychain.getKVC() else {
+              let iv = try keychain.getIV_KVC(),
+              let kvc = try keychain.getKVC() else {
             throw VaultUnlockError.needsRecovery
         }
         let v1Key = try await CryptoService.deriveKey(password: password, salt: v1Salt, iterations: params.iterations)
@@ -251,8 +263,8 @@ final class VaultService {
             updates.append(try Self.reencrypted(account, crypto: crypto))
         }
         try storage.commitMigration(updates: updates, header: header)
-        keychain.removeV1Items()
-        if saveKey { try? keychain.setKey(dek) } else { keychain.removeKey() }
+        try keychain.removeV1Items()
+        if saveKey { try keychain.setKey(dek) } else { try keychain.removeKey() }
         return VaultSession(dek: dek, legacyKey: v1Key, header: header)
     }
 
@@ -268,7 +280,8 @@ final class VaultService {
         return CryptoService.constantTimeEqual(dek, session.dek)
     }
 
-    func changePassword(current: String, newPassword: String, session: VaultSession) async throws -> VaultSession {
+    func changePassword(current: String, newPassword: String, session: VaultSession,
+                        isCurrent: @MainActor () -> Bool = { true }) async throws -> VaultSession {
         guard try storage.cloudReplacement() == nil else { throw VaultUnlockError.headerConflict }
         guard !changingPassword, try storage.pendingPasswordChange() == nil else { throw VaultUnlockError.passwordChangePending }
         changingPassword = true
@@ -278,6 +291,7 @@ final class VaultService {
         }
         guard await verifyPassword(current, session: session) else { throw VaultUnlockError.wrongPassword }
 
+        guard isCurrent() else { throw AccountEditorError.locked }
         try session.header.validate(dek: session.dek)
         guard session.header.revision < Int.max else { throw VaultUnlockError.needsRecovery }
         var header = session.header
@@ -310,6 +324,7 @@ final class VaultService {
             } catch {
                 throw VaultUnlockError.cloudUnavailable
             }
+            guard isCurrent() else { throw AccountEditorError.locked }
             try storage.beginPasswordChange(change)
             do {
                 try await cloud.pushVaultHeader(header, replacing: change.previous, binding: binding)
@@ -322,11 +337,13 @@ final class VaultService {
             }
             do {
                 guard try await cloud.accountIdentifier() == accountID else { throw VaultUnlockError.passwordChangePending }
+                guard isCurrent() else { throw VaultUnlockError.passwordChangePending }
                 try storage.resolvePasswordChange(change, committed: true)
             } catch {
                 throw VaultUnlockError.passwordChangePending
             }
         } else {
+            guard isCurrent() else { throw AccountEditorError.locked }
             try storage.saveVaultHeader(header, replacing: session.header)
         }
         var updated = session

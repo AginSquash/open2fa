@@ -134,16 +134,17 @@ final class CloudReplacementService {
         self.sync = sync
     }
 
-    func begin(preview: CloudVaultPreview, session: VaultSession?) async throws {
+    func begin(preview: CloudVaultPreview, session currentSession: @autoclosure @escaping @MainActor () throws -> VaultSession?) async throws {
         guard operation == nil else { throw VaultUnlockError.headerConflict }
         if let pending = try storage.cloudReplacement() {
-            guard pending.target == session?.header, preview.account == pending.preview.account else { throw VaultUnlockError.headerConflict }
-            try await resume(session: session)
+            guard pending.target == (try currentSession())?.header, preview.account == pending.preview.account else { throw VaultUnlockError.headerConflict }
+            try await resume(session: try currentSession())
             return
         }
         try await preview.checkCurrent(in: cloud)
         let rows = try storage.accounts()
         let id = UUID()
+        let session = try currentSession()
         let binding = try session.map { try CloudBinding(accountID: preview.account, dek: $0.dek, header: $0.header, generation: id) }
         if let session {
             guard try storage.vaultHeader() == session.header else { throw VaultUnlockError.headerConflict }
@@ -152,23 +153,23 @@ final class CloudReplacementService {
         let manifest = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0.localRevision) })
         let job = CloudReplacement(id: id, preview: preview, target: session?.header, binding: binding, manifest: manifest)
         try storage.beginReplacement(job, verified: rows)
-        try await resume(session: session)
+        try await resume(session: try currentSession())
     }
 
-    func resume(session: VaultSession?) async throws {
+    func resume(session currentSession: @autoclosure @escaping @MainActor () throws -> VaultSession?) async throws {
         if let operation { try await operation.value; return }
         guard let initial = try storage.cloudReplacement() else { return }
         if let target = initial.target {
-            guard let session else { return }
+            guard let session = try currentSession() else { return }
             guard try storage.vaultHeader() == target, target.isAuthentic(dek: session.dek) else { throw VaultUnlockError.headerConflict }
         }
-        let task = Task { try await self.run(initial, session: session) }
+        let task = Task { try await self.run(initial, currentSession: currentSession) }
         operation = task
         defer { operation = nil }
         try await task.value
     }
 
-    private func run(_ initial: CloudReplacement, session: VaultSession?) async throws {
+    private func run(_ initial: CloudReplacement, currentSession: @MainActor () throws -> VaultSession?) async throws {
         await sync?.stopAndWait()
         while let job = try storage.cloudReplacement() {
             guard job.id == initial.id, try await cloud.accountIdentifier() == job.preview.account else {
@@ -179,7 +180,8 @@ final class CloudReplacementService {
                 try await cloud.reserve(job)
                 try storage.advanceReplacement(job, to: .clear)
             case .clear:
-                if job.target != nil, let session {
+                if job.target != nil {
+                    guard let session = try currentSession() else { throw AccountEditorError.locked }
                     let rows = try storage.accounts()
                     guard Set(job.manifest.keys).isSubset(of: Set(rows.map(\.id))) else { throw VaultUnlockError.incompleteVault }
                     try validate(rows, using: session)
@@ -187,7 +189,8 @@ final class CloudReplacementService {
                 try await cloud.clearRows(job)
                 try storage.advanceReplacement(job, to: .upload)
             case .upload, .publish:
-                if job.target != nil, let session {
+                if job.target != nil {
+                    guard let session = try currentSession() else { throw AccountEditorError.locked }
                     let pending = try storage.accounts().filter(\.needsSync)
                     if !pending.isEmpty {
                         let batch = Array(pending.prefix(100))

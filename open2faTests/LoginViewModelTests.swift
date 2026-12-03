@@ -4,25 +4,25 @@ import LocalAuthentication
 
 @MainActor
 final class LoginViewModelTests: AppTestCase {
-    func testInitStates() {
-        env.keychain.setSalt(salt: "leftover")
+    func testInitStates() throws {
+        try env.keychain.setSalt(salt: "leftover")
         let fresh = LoginViewModel(app: AppModel(dependencies: env.dependencies))
         XCTAssertTrue(fresh.isFirstRun)
-        XCTAssertNil(env.keychain.getSalt())
+        XCTAssertNil(try env.keychain.getSalt())
 
-        env.keychain.setSalt(salt: "keep")
+        try env.keychain.setSalt(salt: "keep")
         try? env.storage.upsert([AccountRecord(id: "c", iv: Data([1]), accountData: Data([2]), cipherVersion: 2, isDeleted: false)])
         let occupied = LoginViewModel(app: AppModel(dependencies: env.dependencies))
-        XCTAssertEqual(env.keychain.getSalt(), "keep")
+        XCTAssertEqual(try env.keychain.getSalt(), "keep")
         XCTAssertTrue(occupied.needsRecovery)
         XCTAssertFalse(occupied.isFirstRun)
 
-        env.keychain.reset()
+        try env.keychain.reset()
         try? TestVault.seedV1Vault(keychain: env.keychain, storage: env.storage, password: TestVault.password, accounts: [])
         let legacy = LoginViewModel(app: AppModel(dependencies: env.dependencies))
         XCTAssertTrue(legacy.isLegacyVault)
 
-        env.keychain.reset()
+        try env.keychain.reset()
         _ = try? TestVault.fastSession(storage: env.storage)
         let v2 = LoginViewModel(app: AppModel(dependencies: env.dependencies))
         XCTAssertFalse(v2.isFirstRun)
@@ -113,19 +113,19 @@ final class LoginViewModelTests: AppTestCase {
         let v1 = try TestVault.seedV1Vault(keychain: env.keychain, storage: env.storage, password: TestVault.password, accounts: [])
         let legacy = PublicEncryptData(salt: try XCTUnwrap(env.keychain.getSalt()), iv_kvc: try XCTUnwrap(env.keychain.getIV_KVC()),
                                        kvc: try XCTUnwrap(env.keychain.getKVC()), params: .legacy)
-        env.keychain.reset()
+        try env.keychain.reset()
         env.cloud.publicData = [legacy]
         let app = AppModel(dependencies: env.dependencies)
         let login = LoginViewModel(app: app)
         await waitUntil { login.showCloudLoadedAlert }
         login.restoreCloudData()
         XCTAssertTrue(login.isLegacyVault)
-        XCTAssertNil(env.keychain.getSalt())
+        XCTAssertNil(try env.keychain.getSalt())
         login.enteredPassword = "wrong password"
         login.loginButtonAction()
         await waitUntil { !login.isUnlocking }
         XCTAssertEqual(login.errorDiscription?.error, .passwordIncorrect)
-        XCTAssertNil(env.keychain.getKVC())
+        XCTAssertNil(try env.keychain.getKVC())
         XCTAssertNil(try env.storage.cloudBinding())
         XCTAssertEqual(env.cloud.claimCount, 0)
         login.errorDiscription = nil
@@ -188,12 +188,12 @@ final class LoginViewModelTests: AppTestCase {
         await waitUntil { app.phase == .unlocked }
         XCTAssertEqual(env.biometrics.calls, 1)
 
-        env.keychain.removeKey()
+        try env.keychain.removeKey()
         let missing = LoginViewModel(app: AppModel(dependencies: env.dependencies))
         missing.tryBiometricAuth()
         await waitUntil { missing.errorDiscription?.error == .keyNotSaved }
 
-        env.keychain.reset()
+        try env.keychain.reset()
         try env.storage.deleteVaultHeader()
         try TestVault.seedV1Vault(keychain: env.keychain, storage: env.storage, password: TestVault.password, accounts: [])
         let calls = env.biometrics.calls

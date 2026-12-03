@@ -17,6 +17,7 @@ struct AuthView: View {
     
     @State private var enteredPassword: String = ""
     @State private var isUnlocked: Bool = false
+    @State private var authorization: SettingsModel.SecretAuthorization?
     @State private var showPasswordError: Bool = false
     @State private var isCloseExport: Bool = false
     @State private var isChecking = false
@@ -26,9 +27,10 @@ struct AuthView: View {
         isChecking = true
         let password = enteredPassword
         Task {
-            let isValid = await app.settings?.verifyPassword(password) ?? false
+            authorization = try? await app.settings?.authorizeSecret(id: serviceUUID, password: password)
             isChecking = false
-            if isValid {
+            if authorization != nil {
+                enteredPassword = ""
                 isUnlocked = true
             } else {
                 enteredPassword = ""
@@ -51,7 +53,7 @@ struct AuthView: View {
                 )
                 NavigationLink(
                     destination:
-                        ExportServiceView(serviceUUID: serviceUUID, isCloseExport: $isCloseExport)
+                        ExportServiceView(serviceUUID: serviceUUID, authorization: authorization, isCloseExport: $isCloseExport)
                         .navigationBarTitle("")
                         .navigationBarHidden(true),
                     isActive: $isUnlocked,
@@ -90,11 +92,12 @@ struct AuthView: View {
     }
     
     func auth() {
+        guard isEnableLocalKeyChain, !isChecking else { return }
+        isChecking = true
         Task {
-            guard (try? await app.dependencies.biometrics.authenticatedContext()) != nil else {
-                return _debugPrint("Error on Auth");
-            }
-            self.isUnlocked = true
+            defer { isChecking = false }
+            authorization = try? await app.settings?.authorizeSecret(id: serviceUUID, biometrics: app.dependencies.biometrics)
+            isUnlocked = authorization != nil
         }
     }
 }

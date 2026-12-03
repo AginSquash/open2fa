@@ -63,14 +63,14 @@ final class GoldenTests: AppTestCase {
         let storage = env.storage
         let keychain = env.keychain
         let vault = env.vault
-        keychain.reset()
+        try keychain.reset()
         UserDefaultsService.set(false, forKey: .alreadyInited)
         UserDefaultsService.set(false, forKey: .cloudSync)
 
-        keychain.setSalt(salt: fixture.salt)
-        keychain.setIV_KVC(iv: [UInt8](Data(base64Encoded: fixture.kvcIV) ?? Data()))
-        keychain.setKVC(kvc: Data(base64Encoded: fixture.kvc) ?? Data())
-        keychain.saveParams(.legacy)
+        try keychain.setSalt(salt: fixture.salt)
+        try keychain.setIV_KVC(iv: [UInt8](Data(base64Encoded: fixture.kvcIV) ?? Data()))
+        try keychain.setKVC(kvc: Data(base64Encoded: fixture.kvc) ?? Data())
+        try keychain.saveParams(.legacy)
         let object = AccountRecord(id: fixture.accountID, iv: Data(base64Encoded: fixture.accountIV) ?? Data(),
                                    accountData: Data(base64Encoded: fixture.accountData) ?? Data(), cipherVersion: 1, isDeleted: false)
         try storage.upsert([object])

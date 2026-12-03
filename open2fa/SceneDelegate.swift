@@ -13,7 +13,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     var window: UIWindow?
     private var privacyShield: UIView?
-    private var isSceneActive = false
+    private var phase = ScenePhaseShim.background
 
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
@@ -45,22 +45,19 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                     launch.applyStandardDefaults()
                     UIView.setAnimationsEnabled(false)
                     window.rootViewController = UIViewController()
-                    self.window = window
-                    window.makeKeyAndVisible()
+                    install(window, in: windowScene)
                     let (dependencies, cloud, _) = UITestLaunch.dependencies(for: launch)
                     Task { @MainActor in
                         await UITestLaunch.seed(dependencies, cloud: cloud, launch: launch)
                         window.rootViewController = UIHostingController(rootView: RootView(app: AppModel(dependencies: dependencies)))
+                        self.updatePrivacyShield()
                     }
                     return
                 }
 #endif
                 window.rootViewController = UIHostingController(rootView: RootView(app: AppModel(dependencies: .live)))
             }
-            self.window = window
-            window.makeKeyAndVisible()
-            NotificationCenter.default.addObserver(self, selector: #selector(captureChanged),
-                                                   name: UIScreen.capturedDidChangeNotification, object: nil)
+            install(window, in: windowScene)
             if !connectionOptions.urlContexts.isEmpty {
                 open(connectionOptions.urlContexts)
             }
@@ -76,55 +73,66 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         NotificationCenter.default.post(name: .openBackupRequested, object: url)
     }
 
-    func sceneDidDisconnect(_ scene: UIScene) {
-        // Called as the scene is being released by the system.
-        // This occurs shortly after the scene enters the background, or when its session is discarded.
-        // Release any resources associated with this scene that can be re-created the next time the scene connects.
-        // The scene may re-connect later, as its session was not neccessarily discarded (see `application:didDiscardSceneSessions` instead).
-    }
-
-    func sceneDidBecomeActive(_ scene: UIScene) {
-        isSceneActive = true
-        NotificationCenter.default.post(name: .scenePhaseDidChange, object: ScenePhase.active)
-        if window?.windowScene?.screen.isCaptured == true { return }
-        hidePrivacyShield()
-    }
-
-    /// Screen recording / mirroring: keep codes off the recording.
-    @objc private func captureChanged() {
-        if window?.windowScene?.screen.isCaptured == true {
-            showPrivacyShield()
-        } else if isSceneActive {
-            hidePrivacyShield()
+    private func install(_ window: UIWindow, in scene: UIWindowScene) {
+        self.window = window
+        switch scene.activationState {
+        case .foregroundActive: phase = .active
+        case .foregroundInactive: phase = .inactive
+        default: phase = .background
         }
+        NotificationCenter.default.addObserver(self, selector: #selector(updatePrivacyShield),
+                                               name: UIScreen.capturedDidChangeNotification, object: nil)
+        updatePrivacyShield()
+        window.makeKeyAndVisible()
+        updatePrivacyShield()
     }
 
-    func sceneWillResignActive(_ scene: UIScene) {
-        NotificationCenter.default.post(name: .scenePhaseDidChange, object: ScenePhase.inactive)
-        #if !targetEnvironment(macCatalyst)
-        // On the Mac, focus moving to another app must not blank the window (the user is copying a code).
-        // The shield goes up when the window is hidden or minimised instead.
-        showPrivacyShield()
-        #endif
+    func sceneDidDisconnect(_ scene: UIScene) {
+        NotificationCenter.default.removeObserver(self, name: UIScreen.capturedDidChangeNotification, object: nil)
+        phase = .background
+        updatePrivacyShield()
     }
 
-    func sceneWillEnterForeground(_ scene: UIScene) {
-        // Called as the scene transitions from the background to the foreground.
-        // Use this method to undo the changes made on entering the background.
+    func sceneDidBecomeActive(_ scene: UIScene) { apply(.active) }
+
+    func sceneWillResignActive(_ scene: UIScene) { apply(.inactive) }
+
+    func sceneDidEnterBackground(_ scene: UIScene) { apply(.background) }
+
+    private func apply(_ phase: ScenePhaseShim) {
+        self.phase = phase
+        updatePrivacyShield()
+        let swiftUIPhase: ScenePhase
+        switch phase {
+        case .active: swiftUIPhase = .active
+        case .inactive: swiftUIPhase = .inactive
+        case .background: swiftUIPhase = .background
+        }
+        NotificationCenter.default.post(name: .scenePhaseDidChange, object: swiftUIPhase)
     }
 
-    func sceneDidEnterBackground(_ scene: UIScene) {
-        isSceneActive = false
-        NotificationCenter.default.post(name: .scenePhaseDidChange, object: ScenePhase.background)
-        showPrivacyShield()
+    static func needsPrivacyShield(phase: ScenePhaseShim, captured: Bool, platform: LockPlatform) -> Bool {
+        captured || phase == .background || (phase == .inactive && platform == .iPhone)
+    }
+
+    @objc private func updatePrivacyShield() {
+        guard let window, let screen = window.windowScene?.screen else { return }
+        let hidden = Self.needsPrivacyShield(phase: phase, captured: screen.isCaptured, platform: .current)
+        window.rootViewController?.viewIfLoaded?.accessibilityElementsHidden = hidden
+        if hidden { showPrivacyShield() } else { hidePrivacyShield() }
     }
 
     private func showPrivacyShield() {
-        guard privacyShield == nil, let window else { return }
+        guard let window else { return }
+        if let privacyShield {
+            window.bringSubviewToFront(privacyShield)
+            return
+        }
         let shield = UIView(frame: window.bounds)
         shield.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         shield.backgroundColor = .systemBackground
         shield.isUserInteractionEnabled = true
+        shield.accessibilityViewIsModal = true
         window.addSubview(shield)
         privacyShield = shield
     }

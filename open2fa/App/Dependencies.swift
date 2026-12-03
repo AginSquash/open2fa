@@ -56,7 +56,10 @@ final class Dependencies {
     }
 
     func bootstrap() {
-        if case .needsRecovery = vault.state() { return }
+        switch vault.state() {
+        case .needsRecovery, .keychainUnavailable: return
+        default: break
+        }
         if (try? storage.cloudReplacement()) != nil {
             Task {
                 do { try await sync.replacement.resume(session: nil) }

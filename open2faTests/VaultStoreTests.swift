@@ -56,11 +56,11 @@ final class VaultStoreTests: AppTestCase {
         var tomb = live
         tomb.isDeleted = true
         try store.upsert([tomb])
-        try store.applyUpdates([AccountBlobUpdate(id: "live", iv: Data([1]), accountData: Data([3]), cipherVersion: 2)])
+        try store.applyUpdates([AccountBlobUpdate(id: "live", iv: Data([1]), accountData: Data([3]), cipherVersion: 2)], replacing: ["live": live])
         XCTAssertEqual(try store.account(id: "live")?.accountData, Data([2, 3]))
         let fresh = sample("fresh")
         try store.upsert([fresh])
-        try store.applyUpdates([AccountBlobUpdate(id: "fresh", iv: Data([4]), accountData: Data([5]), cipherVersion: 2)])
+        try store.applyUpdates([AccountBlobUpdate(id: "fresh", iv: Data([4]), accountData: Data([5]), cipherVersion: 2)], replacing: ["fresh": fresh])
         XCTAssertEqual(try store.account(id: "fresh")?.accountData, Data([5]))
         XCTAssertTrue(try store.account(id: "fresh")?.needsSync ?? false)
     }
@@ -195,6 +195,28 @@ final class VaultStoreTests: AppTestCase {
         XCTAssertEqual(try completed.account(id: v1.id)?.cipherVersion, 2)
         XCTAssertEqual(try completed.account(id: dead.id)?.accountData, Data())
         XCTAssertEqual(try completed.vaultHeader(), header)
+    }
+
+    func testDelayedLegacyUpgradePreservesEditedAndDeletedRowsAcrossRestart() throws {
+        let url = env.folder.appendingPathComponent("legacy-cas.store")
+        let realm = env.folder.appendingPathComponent("absent.realm")
+        let store = VaultStore(inMemory: false, url: url, legacyRealmURL: realm, defaults: env.defaults)
+        var first = sample("edited")
+        first.cipherVersion = 1
+        var second = sample("deleted")
+        second.cipherVersion = 1
+        try store.upsert([first, second])
+        let originals = [first.id: first, second.id: second]
+        first.iv = Data([91])
+        first.accountData = Data([92])
+        second.isDeleted = true
+        second.accountData = Data()
+        try store.upsert([first, second])
+        let delayed = originals.keys.map { AccountBlobUpdate(id: $0, iv: Data([3]), accountData: Data([4]), cipherVersion: 2) }
+        try store.applyUpdates(delayed, replacing: originals)
+        let restarted = VaultStore(inMemory: false, url: url, legacyRealmURL: realm, defaults: env.defaults)
+        XCTAssertEqual(try restarted.account(id: first.id), first)
+        XCTAssertEqual(try restarted.account(id: second.id), second)
     }
 
     private func sample(_ id: String) -> AccountRecord {

@@ -12,13 +12,13 @@ final class VaultTests: AppTestCase {
 
     override func setUp() async throws {
         try await super.setUp()
-        keychain.reset()
+        try keychain.reset()
         UserDefaultsService.set(false, forKey: .alreadyInited)
         UserDefaultsService.set(false, forKey: .cloudSync)
     }
 
     override func tearDown() async throws {
-        keychain.reset()
+        try keychain.reset()
         try await super.tearDown()
     }
 
@@ -144,8 +144,8 @@ final class VaultTests: AppTestCase {
 
         let session = try await vault.unlock(password: password, saveKey: false, enforcePolicy: false)
         guard case .v2 = vault.state() else { return XCTFail("expected v2") }
-        XCTAssertFalse(keychain.hasV1Vault)
-        XCTAssertNil(keychain.getSalt())
+        XCTAssertFalse(try keychain.hasV1Vault)
+        XCTAssertNil(try keychain.getSalt())
 
         let cm = crypto(session)
         let objects = try storage.accounts().filter { !$0.isDeleted }

@@ -432,17 +432,20 @@ final class VaultStore {
         try saveChanges(in: context, pendingIDs: ids)
     }
 
-    func applyUpdates(_ updates: [AccountBlobUpdate]) throws {
+    func applyUpdates(_ updates: [AccountBlobUpdate], replacing originals: [String: AccountRecord]) throws {
         let context = try context()
         guard !updates.isEmpty else { return }
-        let ids = try updateBlobs(updates, in: context)
+        let ids = try updateBlobs(updates, in: context, replacing: originals)
+        guard !ids.isEmpty else { return }
         try saveChanges(in: context, pendingIDs: ids)
     }
 
-    private func updateBlobs(_ updates: [AccountBlobUpdate], in context: ModelContext) throws -> [String] {
+    private func updateBlobs(_ updates: [AccountBlobUpdate], in context: ModelContext,
+                             replacing originals: [String: AccountRecord]? = nil) throws -> [String] {
         var ids: [String] = []
         for update in updates {
             guard let object = try fetchAccount(update.id, in: context), !object.tombstone else { continue }
+            if let originals, originals[update.id] != object.record { continue }
             object.iv = update.iv
             object.accountData = update.accountData
             object.cipherVersion = update.cipherVersion

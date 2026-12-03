@@ -5,7 +5,8 @@ import CloudKit
 @Observable
 final class SettingsModel {
     var isEnableLocalKeychain = false
-    var showKeychainText = false
+    private(set) var keychainError: String?
+    var showKeychainText: Bool { keychainError != nil }
     var isEnableCloudSync = false
     var isCloudAlreadyUsed = false
     var cloudSyncAvailable = true
@@ -24,25 +25,21 @@ final class SettingsModel {
 
     private var isRollbackKeychain = false
     private var preview: CloudVaultPreview?
-    private var session: VaultSession
     private let vault: VaultService
     private let keychain: KeychainService
     private let sync: SyncCoordinator
     private let cloud: any CloudGateway
     private let repository: AccountRepository
     private let extensionFolder: URL
-    private let onSession: (VaultSession) -> Void
 
-    init(session: VaultSession, vault: VaultService, keychain: KeychainService, sync: SyncCoordinator,
-         cloud: any CloudGateway, repository: AccountRepository, extensionFolder: URL, onSession: @escaping (VaultSession) -> Void) {
-        self.session = session
+    init(vault: VaultService, keychain: KeychainService, sync: SyncCoordinator,
+         cloud: any CloudGateway, repository: AccountRepository, extensionFolder: URL) {
         self.vault = vault
         self.keychain = keychain
         self.sync = sync
         self.cloud = cloud
         self.repository = repository
         self.extensionFolder = extensionFolder
-        self.onSession = onSession
         isEnableLocalKeychain = UserDefaultsService.get(key: .storageLocalKeychainEnable)
         isEnableCloudSync = UserDefaultsService.get(key: .cloudSync) && (try? vault.storage.cloudBinding()) != nil
         hideCodesUntilTap = UserDefaultsService.bool(.hideCodesUntilTap)
@@ -72,26 +69,21 @@ final class SettingsModel {
     }
 
     func onChangeLocalKeychain(_ value: Bool) {
+        guard let session = try? repository.currentSession() else { return }
         guard !isRollbackKeychain else { isRollbackKeychain = false; return }
-        if value {
-            do {
-                try keychain.setKey(session.dek)
-                UserDefaultsService.set(true, forKey: .storageLocalKeychainEnable)
-                showKeychainText = false
-            } catch {
-                isRollbackKeychain = true
-                isEnableLocalKeychain = false
-                showKeychainText = true
-            }
-        } else {
-            keychain.removeKey()
-            UserDefaultsService.set(false, forKey: .storageLocalKeychainEnable)
-            showKeychainText = false
+        do {
+            if value { try keychain.setKey(session.dek) } else { try keychain.removeKey() }
+            UserDefaultsService.set(value, forKey: .storageLocalKeychainEnable)
+            keychainError = nil
+        } catch {
+            isRollbackKeychain = true
+            isEnableLocalKeychain = !value
+            keychainError = error.localizedDescription
         }
     }
 
     func onChangeCloudSync(_ value: Bool) {
-        guard !cloudBusy else { return }
+        guard !cloudBusy, repository.activeSession != nil else { return }
         if (try? vault.storage.cloudReplacement()) != nil {
             changeRemoteData(replacing: false)
             return
@@ -101,7 +93,10 @@ final class SettingsModel {
         Task {
             defer { cloudBusy = false }
             do {
+                let operation = repository.generation
                 let found = try await CloudVaultPreview.read(from: cloud)
+                try repository.check(operation)
+                let session = try repository.currentSession()
                 preview = found
                 isCloudAlreadyUsed = found.hasVault
                 if found.hasVault {
@@ -126,6 +121,7 @@ final class SettingsModel {
     }
 
     func stopCloudSync() {
+        guard repository.activeSession != nil else { return }
         sync.stop()
         UserDefaultsService.set(false, forKey: .cloudSync)
         isEnableCloudSync = false
@@ -150,15 +146,18 @@ final class SettingsModel {
     }
 
     private func connect(password: String?) async throws {
-        let updated = try await sync.connection.connect(session: session, password: password, account: preview?.account)
+        let current = try repository.currentSession()
+        let operation = repository.generation
+        let updated = try await sync.connection.connect(session: current, password: password, account: preview?.account)
+        guard repository.generation == operation, repository.activeSession != nil else { throw AccountEditorError.locked }
         adopt(updated)
-        onSession(updated)
         UserDefaultsService.set(true, forKey: .cloudSync)
         await sync.startVerified(pull: true)
     }
 
     func adopt(_ updated: VaultSession) {
-        session = updated
+        guard repository.activeSession != nil else { return }
+        repository.resume(updated)
         if let binding = try? vault.storage.cloudBinding() {
             preview = CloudVaultPreview(account: binding.accountID, header: updated.header, legacy: [])
         }
@@ -196,16 +195,16 @@ final class SettingsModel {
     }
 
     private func changeRemoteData(replacing: Bool) {
-        guard !cloudBusy else { return }
+        guard !cloudBusy, repository.activeSession != nil else { return }
         cloudBusy = true
         Task {
             defer { cloudBusy = false }
             do {
                 if try vault.storage.cloudReplacement() != nil {
-                    try await sync.replacement.resume(session: session)
+                    try await sync.replacement.resume(session: try self.repository.currentSession())
                 } else {
                     guard let preview else { throw VaultUnlockError.headerConflict }
-                    try await sync.replacement.begin(preview: preview, session: replacing ? session : nil)
+                    try await sync.replacement.begin(preview: preview, session: replacing ? try self.repository.currentSession() : nil)
                 }
                 isEnableCloudSync = UserDefaultsService.get(key: .cloudSync)
                 isCloudAlreadyUsed = isEnableCloudSync
@@ -216,23 +215,64 @@ final class SettingsModel {
         }
     }
 
-    func verifyPassword(_ password: String) async -> Bool {
-        await vault.verifyPassword(password, session: session)
+    private func passwordAuthorization(_ password: String) async throws -> UUID {
+        let session = try repository.currentSession()
+        let operation = repository.generation
+        guard await vault.verifyPassword(password, session: session) else { throw TransferError.wrongPassword }
+        try repository.check(operation)
+        return operation
+    }
+
+    func checkExportAuthorization(_ generation: UUID) throws {
+        try repository.check(generation)
+    }
+
+    struct SecretAuthorization {
+        fileprivate let generation: UUID
+        fileprivate let id: String
+    }
+
+    func authorizeSecret(id: String, password: String) async throws -> SecretAuthorization {
+        let generation = try await passwordAuthorization(password)
+        return SecretAuthorization(generation: generation, id: id)
+    }
+
+    func authorizeSecret(id: String, biometrics: any BiometricAuthenticating) async throws -> SecretAuthorization {
+        let current = try repository.currentSession()
+        let generation = repository.generation
+        guard UserDefaultsService.get(key: .storageLocalKeychainEnable) else { throw VaultUnlockError.keyNotSaved }
+        let context = try await biometrics.authenticatedContext()
+        try repository.check(generation)
+        let authenticated = try vault.session(using: context)
+        guard authenticated.header == current.header, authenticated.dek == current.dek else { throw AccountEditorError.locked }
+        return SecretAuthorization(generation: generation, id: id)
+    }
+
+    func revealSecret(id: String, authorization: SecretAuthorization) throws -> AccountData {
+        try repository.check(authorization.generation)
+        guard id == authorization.id, let account = try repository.account(id: id) else { throw AccountEditorError.notFound }
+        return account
     }
 
     func changePassword(current: String, newPassword: String) async throws {
-        session = try await vault.changePassword(current: current, newPassword: newPassword, session: session)
-        onSession(session)
+        let session = try repository.currentSession()
+        let operation = repository.generation
+        let updated = try await vault.changePassword(current: current, newPassword: newPassword, session: session) {
+            self.repository.activeSession != nil && self.repository.generation == operation
+        }
+        guard repository.generation == operation, repository.activeSession != nil else { throw AccountEditorError.locked }
+        repository.resume(updated)
     }
 
-    func exportBackup(password: String) async throws -> (file: AccountsFileStruct, count: Int) {
-        guard try vault.storage.vaultHeader() != nil else { throw VaultUnlockError.needsRecovery }
-        guard await verifyPassword(password) else { throw TransferError.wrongPassword }
+    func exportBackup(password: String) async throws -> (file: AccountsFileStruct, count: Int, generation: UUID) {
+        let operation = try await passwordAuthorization(password)
         let accounts = try await repository.liveAccounts()
+        try repository.check(operation)
         let file = try await VaultService.sealBackup(accounts: accounts, password: password)
+        try repository.check(operation)
         UserDefaultsService.set(Date(), for: .lastBackup)
         backupReminder = false
-        return (file, accounts.count)
+        return (file, accounts.count, operation)
     }
 
     func setHideCodes(_ value: Bool) {
