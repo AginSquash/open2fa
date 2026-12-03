@@ -25,6 +25,9 @@ class ExportViewModel: ObservableObject {
     
     func exportButtonAction() {
         guard !isExporting, let settings = app.settings else { return }
+        encryptedFile = nil
+        showExportView = false
+        exportResult = nil
         isExporting = true
         let password = passwordEntered
         Task {
@@ -36,8 +39,10 @@ class ExportViewModel: ObservableObject {
                 self.showExportView = true
             } catch TransferError.wrongPassword {
                 showError(.wrongPassword)
+            } catch let error as VaultUnlockError {
+                exportResult = ExportResult(title: String(localized: "Error"), message: error.userFacingMessage)
             } catch {
-                showError(.cannotEncode)
+                exportResult = ExportResult(title: String(localized: "Error"), message: error.localizedDescription)
             }
         }
     }

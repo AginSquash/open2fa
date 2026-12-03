@@ -231,3 +231,7 @@
 "Invalid parameter: %@" = "Invalid parameter: %@";
 "Could not update iCloud. Sync was not changed." = "Could not update iCloud. Sync was not changed.";
 
+
+"Vault needs recovery" = "Vault needs recovery";
+
+"Open2FA could not read this vault. Reopen the app to retry. You can also restore a backup on another device." = "Open2FA could not read this vault. Reopen the app to retry. You can also restore a backup on another device.";

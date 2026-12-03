@@ -17,6 +17,7 @@ struct VaultSession {
 
 enum VaultState {
     case uninitialized
+    case needsRecovery
     case v1
     case v2(VaultHeader)
 }
@@ -43,23 +44,28 @@ final class VaultService {
     }
 
     func state() -> VaultState {
-        if storage.migrationFailed || (storage.tracksLegacyFile && RealmMigrator.hasUnmigratedFile()) {
-            if let header = storage.vaultHeader() { return .v2(header) }
+        guard !storage.migrationFailed else { return .needsRecovery }
+        do {
+            let header = try storage.vaultHeader()
+            let accounts = try storage.accounts()
+            if let header { return .v2(header) }
+            if keychain.hasV1Vault { return .v1 }
+            if !accounts.isEmpty || UserDefaultsService.get(key: .alreadyInited) { return .needsRecovery }
             return .uninitialized
+        } catch {
+            return .needsRecovery
         }
-        if let header = storage.vaultHeader() { return .v2(header) }
-        if keychain.hasV1Vault { return .v1 }
-        return .uninitialized
     }
 
     func unlock(password: String, saveKey: Bool, enforcePolicy: Bool) async throws -> VaultSession {
-        if storage.migrationFailed || (storage.tracksLegacyFile && RealmMigrator.hasUnmigratedFile()) {
-            throw VaultUnlockError.needsRecovery
-        }
+        let localState = state()
+        if case .needsRecovery = localState { throw VaultUnlockError.needsRecovery }
         if enforcePolicy, let reason = PasswordPolicy.rejectionReason(password) {
             throw VaultUnlockError.weakPassword(reason)
         }
-        switch state() {
+        switch localState {
+        case .needsRecovery:
+            throw VaultUnlockError.needsRecovery
         case .v2(let header):
             let session = try await unlockV2(password: password, header: header, saveKey: saveKey)
             maintainCloudHeader(for: session)
@@ -69,14 +75,12 @@ final class VaultService {
             maintainCloudHeader(for: session)
             return session
         case .uninitialized:
-            if UserDefaultsService.get(key: .alreadyInited) || storage.hasLiveCiphertext() {
-                throw VaultUnlockError.needsRecovery
-            }
             return try await create(password: password, saveKey: saveKey)
         }
     }
 
     func unlockWithBiometrics() async throws -> VaultSession {
+        if case .needsRecovery = state() { throw VaultUnlockError.needsRecovery }
         let context = try await biometrics.authenticatedContext()
         let session = try session(using: context)
         maintainCloudHeader(for: session)
@@ -84,8 +88,11 @@ final class VaultService {
     }
 
     func session(using context: LAContext) throws -> VaultSession {
-        guard case .v2(let header) = state() else {
-            throw keychain.hasV1Vault ? VaultUnlockError.needsPassword : VaultUnlockError.needsRecovery
+        let header: VaultHeader
+        switch state() {
+        case .v2(let stored): header = stored
+        case .v1: throw VaultUnlockError.needsPassword
+        case .needsRecovery, .uninitialized: throw VaultUnlockError.needsRecovery
         }
         guard let dek = keychain.getKey(context: context) else { throw VaultUnlockError.keyNotSaved }
         guard header.dekMatches(dek) else {
@@ -108,6 +115,7 @@ final class VaultService {
             dekCheck: try VaultHeader.makeCheck(dek: dek)
         )
         header.authenticate(dek: dek)
+        guard case .uninitialized = state() else { throw VaultUnlockError.needsRecovery }
         try storage.saveVaultHeader(header)
         if saveKey { try? keychain.setKey(dek) }
         return VaultSession(dek: dek, legacyKey: nil, header: header)
@@ -137,7 +145,8 @@ final class VaultService {
         }
         try opened.validate(dek: dek)
         if opened.authenticator == nil { opened.authenticate(dek: dek) }
-        guard storage.vaultHeader() == local else { throw VaultUnlockError.headerConflict }
+        guard case .v2(let current) = state() else { throw VaultUnlockError.needsRecovery }
+        guard current == local else { throw VaultUnlockError.headerConflict }
         if opened != local { try storage.saveVaultHeader(opened) }
         if saveKey && !UserDefaultsService.get(key: .biometricKeyStored) {
             try? keychain.setKey(dek)
@@ -201,7 +210,7 @@ final class VaultService {
 
         let crypto = CryptoService(key: dek, legacyKey: v1Key)
         defer { crypto.wipe() }
-        let live = storage.accounts().filter(\.isLive)
+        let live = try storage.accounts().filter(\.isLive)
         var updates: [AccountBlobUpdate] = []
         for record in live {
             guard let account = AccountData(record: record, cm: crypto) else { throw VaultUnlockError.incompleteVault }
@@ -261,7 +270,7 @@ final class VaultService {
     func refreshHeaderFromCloud(session: VaultSession) async -> VaultHeader? {
         guard cloudEnabled(),
               let remote = try? await cloud.fetchVaultHeader(),
-              let local = storage.vaultHeader(),
+              let local = try? storage.vaultHeader(),
               remote.revision > max(session.header.revision, local.revision),
               remote.isAuthentic(dek: session.dek), local.dekMatches(session.dek) else { return nil }
         guard (try? storage.saveVaultHeader(remote)) != nil else { return nil }

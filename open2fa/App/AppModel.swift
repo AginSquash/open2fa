@@ -35,16 +35,26 @@ final class AppModel {
 
     func unlock(password: String, saveKey: Bool, enforcePolicy: Bool) async throws {
         let session = try await dependencies.vault.unlock(password: password, saveKey: saveKey, enforcePolicy: enforcePolicy)
-        open(session)
-        await reload()
-        RealmMigrator.deleteLegacyFileIfPending()
+        try await finishUnlock(session)
     }
 
     func unlockWithBiometrics() async throws {
         let session = try await dependencies.vault.unlockWithBiometrics()
+        try await finishUnlock(session)
+    }
+
+    private func finishUnlock(_ session: VaultSession) async throws {
         open(session)
-        await reload()
-        RealmMigrator.deleteLegacyFileIfPending()
+        let verifiedRows = try await reload()
+        if phase == .unlocked, let verifiedRows {
+            // A changed snapshot or a filesystem error leaves cleanup pending.
+            try? dependencies.storage.deleteLegacyFileIfPending(verifiedLiveRows: verifiedRows, header: session.header)
+        }
+    }
+
+    private func recoverFromReadFailure() {
+        dependencies.sync.stop()
+        lock()
     }
 
     func lock() {
@@ -80,7 +90,9 @@ final class AppModel {
 
     private func open(_ session: VaultSession) {
         self.session = session
-        let repository = AccountRepository(storage: dependencies.storage)
+        let repository = AccountRepository(storage: dependencies.storage) { [weak self] in
+            self?.recoverFromReadFailure()
+        }
         self.repository = repository
         let editor = AccountEditorModel(repository: repository, codes: codes)
         self.editor = editor
@@ -106,10 +118,17 @@ final class AppModel {
         }
     }
 
-    private func reload() async {
-        await repository?.refresh()
+    @discardableResult
+    private func reload() async throws -> [AccountRecord]? {
+        let rows: [AccountRecord]?
+        do {
+            rows = try await repository?.refresh()
+        } catch {
+            throw VaultUnlockError.needsRecovery
+        }
         codes.apply(repository?.lastAccounts ?? [], failed: repository?.undecryptableCount ?? 0)
         publishExtensions()
+        return rows
     }
 
     private func installLock() {
@@ -148,7 +167,7 @@ final class AppModel {
         guard let session else { return }
         repository?.resume(session)
         codes.setActive(true)
-        Task { await reload() }
+        Task { try? await reload() }
         dependencies.sync.pull()
         startTimer()
     }
@@ -171,7 +190,11 @@ final class AppModel {
         let autofill = UserDefaultsService.bool(.autofill)
         ExtensionBridge.writeWidget(codes: accounts, enabled: names, folder: dependencies.extensionFolder)
         let labels = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, (issuer: $0.issuer, name: $0.name)) })
-        ExtensionBridge.writeAutofill(records: dependencies.storage.accounts(), labels: labels, enabled: autofill, folder: dependencies.extensionFolder)
+        guard let records = try? autofill ? dependencies.storage.accounts() : [] else {
+            recoverFromReadFailure()
+            return
+        }
+        ExtensionBridge.writeAutofill(records: records, labels: labels, enabled: autofill, folder: dependencies.extensionFolder)
     }
 
     /// Preview and tests: a session that is already unwrapped.

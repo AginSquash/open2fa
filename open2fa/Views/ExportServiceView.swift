@@ -16,6 +16,7 @@ struct ExportServiceView: View {
     
     @State private var secret: String = ""
     @State private var QRImage: Image?
+    @State private var readFailed = false
     @State private var qrFailed = false
     @Binding var isCloseExport: Bool
     
@@ -32,7 +33,11 @@ struct ExportServiceView: View {
                 Form {
                     Section(header: Text("Your secret code").font(.callout)) {
                         HStack {
-                            Text(secret)
+                            if readFailed {
+                                Text(VaultUnlockError.needsRecovery.userFacingMessage)
+                            } else {
+                                Text(secret)
+                            }
                             Spacer()
                             Button(action: {
                                 SensitivePasteboard.copy(secret)
@@ -78,13 +83,18 @@ struct ExportServiceView: View {
     }
     
     func startup() {
-        guard let code_secure = app.editor?.accountForExport(id: serviceUUID) else {
+        do {
+            guard let account = try app.editor?.accountForExport(id: serviceUUID) else {
+                throw AccountEditorError.notFound
+            }
+            readFailed = false
+            secret = account.secret.base32EncodedString
+            getQRCode(cs: account)
+        } catch {
             secret = ""
-            return
+            QRImage = nil
+            readFailed = true
         }
-        
-        self.secret = code_secure.secret.base32EncodedString
-        getQRCode(cs: code_secure)
     }
     
     func getQRCode(cs: AccountData) {

@@ -28,7 +28,26 @@ struct LoginView: View {
         
     var body: some View {
         NavigationStack {
-            GeometryReader { geo in
+            if vm.needsRecovery {
+                ContentUnavailableView(
+                    "Vault needs recovery",
+                    systemImage: "lock.trianglebadge.exclamationmark",
+                    description: Text("Open2FA could not read this vault. Reopen the app to retry. You can also restore a backup on another device.")
+                )
+                .accessibilityIdentifier("login.recovery")
+            } else {
+                loginForm
+            }
+        }
+        .onAppear { vm.onAppear() }
+        .alert(item: $vm.errorDiscription, content: getErrorAlert)
+        .sheet(isPresented: $vm.showCloudLoadedAlert) {
+            CloudImportView(deleteAction: vm.deleteCloudData, restoreAction: vm.restoreCloudData, disableAction: vm.disableCloud)
+        }
+    }
+
+    private var loginForm: some View {
+        GeometryReader { geo in
                 VStack {
                         VStack(alignment: .trailing, spacing: 0) {
                              HStack {
@@ -144,21 +163,13 @@ struct LoginView: View {
                         }
                     }
                     .toolbar(.hidden, for: .navigationBar)
-            }
         }
         .autofocus($focus, .password)
-        .onAppear {
-            vm.onAppear()
-        }
         .onChange(of: vm.errorDiscription == nil) { _, isClear in
             if isClear { focus = .password }
         }
-        .alert(item: $vm.errorDiscription, content: getErrorAlert)
-        .sheet(isPresented: $vm.showCloudLoadedAlert, content: {
-            CloudImportView(deleteAction: vm.deleteCloudData, restoreAction: vm.restoreCloudData, disableAction: vm.disableCloud)
-        })
     }
-    
+
     func getErrorAlert(_ error: LoginViewModel.errorType) -> Alert {
         let message: String
         let action: ()->()

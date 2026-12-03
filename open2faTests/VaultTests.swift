@@ -148,7 +148,7 @@ final class VaultTests: AppTestCase {
         XCTAssertNil(keychain.getSalt())
 
         let cm = crypto(session)
-        let objects = storage.accounts().filter { !$0.isDeleted }
+        let objects = try storage.accounts().filter { !$0.isDeleted }
         XCTAssertEqual(objects.count, 3)
         for object in objects {
             XCTAssertEqual(object.cipherVersion, 2)
@@ -239,7 +239,7 @@ final class VaultTests: AppTestCase {
         XCTAssertTrue(object.isDeleted)
         XCTAssertEqual(object.accountData, Data())
         XCTAssertEqual(object.iv, Data())
-        await repo.refresh()
+        try await repo.refresh()
         XCTAssertTrue(repo.lastAccounts.isEmpty)
     }
 
@@ -254,7 +254,7 @@ final class VaultTests: AppTestCase {
         try await app.unlock(password: password, saveKey: false, enforcePolicy: false)
         XCTAssertEqual(app.codes.undecryptableCount, 1)
         XCTAssertTrue(app.codes.codes.isEmpty)
-        XCTAssertEqual(storage.accounts().filter { !$0.isDeleted }.count, 1)
+        XCTAssertEqual(try storage.accounts().filter { !$0.isDeleted }.count, 1)
     }
 
     // MARK: Backup

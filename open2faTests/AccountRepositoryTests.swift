@@ -29,7 +29,7 @@ final class AccountRepositoryTests: AppTestCase {
         row.systemFields = fields
         try env.storage.upsert([row])
         try repo.update(edited)
-        XCTAssertEqual(env.storage.account(id: first.id)?.systemFields, fields)
+        XCTAssertEqual(try env.storage.account(id: first.id)?.systemFields, fields)
 
         try repo.delete(id: first.id)
         let tomb = try XCTUnwrap(env.storage.account(id: first.id))
@@ -37,10 +37,10 @@ final class AccountRepositoryTests: AppTestCase {
         XCTAssertEqual(tomb.accountData, Data())
         XCTAssertEqual(tomb.iv, Data())
         try repo.delete(id: "missing")
-        XCTAssertEqual(repo.account(id: second.id)?.name, "a")
+        XCTAssertEqual(try repo.account(id: second.id)?.name, "a")
 
         repo.suspendCrypto()
-        XCTAssertNil(repo.account(id: second.id))
+        XCTAssertNil(try repo.account(id: second.id))
         XCTAssertThrowsError(try repo.add(Sample.totp())) { if case VaultUnlockError.cryptoFailure = $0 {} else { XCTFail("\($0)") } }
         XCTAssertThrowsError(try repo.update(second)) { if case VaultUnlockError.cryptoFailure = $0 {} else { XCTFail("\($0)") } }
         XCTAssertThrowsError(try repo.importAll([Sample.hotp()])) { if case VaultUnlockError.cryptoFailure = $0 {} else { XCTFail("\($0)") } }
@@ -68,6 +68,22 @@ final class AccountRepositoryTests: AppTestCase {
         XCTAssertEqual(repo.lastAccounts.map(\.name), ["ok"])
     }
 
+    func testDecryptedAccountWithDifferentIDPreventsVerifiedSnapshot() async throws {
+        let session = try TestVault.fastSession(storage: env.storage)
+        let repository = AccountRepository(storage: env.storage)
+        repository.bind(session) {}
+        let crypto = CryptoService(key: session.dek)
+        let payload = try JSONEncoder().encode(Sample.totp())
+        let rowID = "different-id"
+        let sealed = try crypto.encrypt(plaintext: payload, aad: Data(rowID.utf8))
+        try env.storage.upsert([AccountRecord(id: rowID, iv: sealed.iv, accountData: sealed.ciphertext,
+                                               cipherVersion: 2, isDeleted: false)])
+        let verified = try await repository.refresh()
+        XCTAssertNil(verified)
+        XCTAssertEqual(repository.undecryptableCount, 1)
+        XCTAssertTrue(repository.lastAccounts.isEmpty)
+    }
+
     func testRefreshUpgradesV1() async throws {
         var session = try TestVault.fastSession(storage: env.storage)
         let legacy = Data(repeating: 0x5A, count: 32)
@@ -80,8 +96,8 @@ final class AccountRepositoryTests: AppTestCase {
         try env.storage.upsert([record])
         let repo = AccountRepository(storage: env.storage)
         repo.bind(session) {}
-        await repo.refresh()
-        XCTAssertEqual(env.storage.account(id: account.id)?.cipherVersion, KDFParams.current.cipherVersion)
+        try await repo.refresh()
+        XCTAssertEqual(try env.storage.account(id: account.id)?.cipherVersion, KDFParams.current.cipherVersion)
         XCTAssertEqual(repo.lastAccounts.first?.name, "old")
     }
 
@@ -93,7 +109,7 @@ final class AccountRepositoryTests: AppTestCase {
         try env.storage.upsert([AccountRecord(id: "x", iv: Data([1]), accountData: Data(repeating: 2, count: 32), cipherVersion: 2, isDeleted: false)])
         await waitUntil { calls == 1 }
         let stream = repo.accounts
-        await repo.refresh()
+        try await repo.refresh()
         repo.close()
         try env.storage.upsert([AccountRecord(id: "y", iv: Data([1]), accountData: Data(repeating: 3, count: 32), cipherVersion: 2, isDeleted: false)])
         XCTAssertEqual(calls, 1)

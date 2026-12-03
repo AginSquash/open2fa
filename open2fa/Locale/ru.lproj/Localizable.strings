@@ -235,3 +235,7 @@
 "Invalid parameter: %@" = "Неверный параметр: %@";
 "Could not update iCloud. Sync was not changed." = "Не удалось обновить iCloud. Синхронизация не изменена.";
 
+
+"Vault needs recovery" = "Требуется восстановление хранилища";
+
+"Open2FA could not read this vault. Reopen the app to retry. You can also restore a backup on another device." = "Open2FA не удалось прочитать хранилище. Откройте приложение заново, чтобы повторить попытку. Резервную копию можно восстановить на другом устройстве.";

@@ -82,7 +82,7 @@ final class GoldenTests: AppTestCase {
 
         let session = try await vault.unlock(password: password, saveKey: false, enforcePolicy: false)
         let cm = CryptoService(key: session.dek, legacyKey: session.legacyKey)
-        let read = storage.accounts().compactMap { AccountData(record: $0, cm: cm) }
+        let read = try storage.accounts().compactMap { AccountData(record: $0, cm: cm) }
         XCTAssertEqual(read.map(\.name), ["golden"])
         XCTAssertEqual(read.first?.secret, totp.secret)
     }

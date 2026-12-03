@@ -56,43 +56,81 @@ final class StoredVaultHeader {
     static let singletonID = "header"
 }
 
-/// SwiftData store. CloudKit sync is explicit (`CKSyncEngine`), not SwiftData's mirroring.
+/// Kept in the same store as the migrated rows. Old UserDefaults flags cannot attest to a copy.
+@Model
+final class StoredRealmMigration {
+    @Attribute(.unique) var id: String
+    var sourceDigest: Data
+
+    init(sourceDigest: Data) {
+        self.id = "realm"
+        self.sourceDigest = sourceDigest
+    }
+}
+
+enum VaultStoreError: Error {
+    case unavailable
+    case unsupportedHeader
+    case unsupportedCipherVersion(Int)
+    case emptyCiphertext
+}
+
 @MainActor
 final class VaultStore {
-    private let container: ModelContainer?
-    private var context: ModelContext? { container?.mainContext }
-    let tracksLegacyFile: Bool
-    /// Set when the Realm file was present but could not be copied, or the store file would not open.
-    private(set) var migrationFailed = false
+    enum Checkpoint: Equatable {
+        case readAccounts, readAccount, readHeader
+        case copyRows, copyHeader, verifyCopy, deleteSource, commitCipherMigration
+    }
 
-    init(inMemory: Bool, url: URL? = nil, legacyRealmURL: URL? = nil) {
-        self.tracksLegacyFile = !inMemory
-        let schema = Schema([StoredAccount.self, StoredVaultHeader.self])
-        let configuration: ModelConfiguration
-        let storeURL = url ?? Self.storeURL()
-        if inMemory {
-            configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
-        } else {
-            try? FileManager.default.createDirectory(at: storeURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            configuration = ModelConfiguration(schema: schema, url: storeURL, cloudKitDatabase: .none)
-        }
-        if let opened = try? ModelContainer(for: schema, configurations: [configuration]) {
-            container = opened
-        } else {
-            // A broken file must not be replaced: unlock reports needsRecovery instead of a new vault.
-            migrationFailed = true
-            let memory = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
-            container = try? ModelContainer(for: schema, configurations: [memory])
-        }
-        if !inMemory {
-            Self.protect(storeURL)
-            do {
-                try RealmMigrator.migrateIfNeeded(into: self, fileURL: legacyRealmURL ?? RealmMigrator.legacyFileURL)
-            } catch {
-                migrationFailed = true
-                _debugPrint("realm migration failed")
+    static var schema: Schema { Schema([StoredAccount.self, StoredVaultHeader.self, StoredRealmMigration.self]) }
+
+    private(set) var accountGeneration: UInt64 = 0
+    private var container: ModelContainer?
+    private var startupError: Error?
+    var migrationFailed: Bool { startupError != nil }
+    private let diskURL: URL?
+    private let legacyURL: URL
+    private let defaults: UserDefaults
+    private let checkpoint: (Checkpoint) throws -> Void
+
+    init(inMemory: Bool, url: URL? = nil, legacyRealmURL: URL? = nil,
+         defaults: UserDefaults = UserDefaultsService.defaults, checkpoint: @escaping (Checkpoint) throws -> Void = { _ in }) {
+        diskURL = inMemory ? nil : (url ?? Self.storeURL())
+        legacyURL = legacyRealmURL ?? RealmMigrator.legacyFileURL
+        self.defaults = defaults
+        self.checkpoint = checkpoint
+        do {
+            if let diskURL {
+                try FileManager.default.createDirectory(at: diskURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             }
+            container = try Self.open(at: diskURL)
+            if let diskURL {
+                Self.protect(diskURL)
+                try RealmMigrator.migrateIfNeeded(into: self, fileURL: legacyURL, defaults: defaults)
+            }
+        } catch {
+            startupError = error
         }
+    }
+
+    private static func open(at url: URL?) throws -> ModelContainer {
+        let schema = Self.schema
+        let config: ModelConfiguration
+        if let url {
+            config = ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)
+        } else {
+            config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+        }
+        return try ModelContainer(for: schema, configurations: [config])
+    }
+
+    /// Use a fresh context for each operation. Throwing before save discards the entire operation.
+    private func context() throws -> ModelContext {
+        if let startupError { throw startupError }
+        guard let container else { throw VaultStoreError.unavailable }
+        let context = ModelContext(container)
+        context.autosaveEnabled = false
+        return context
     }
 
     nonisolated static func storeURL() -> URL {
@@ -120,111 +158,226 @@ final class VaultStore {
 
     // MARK: Accounts
 
-    func accounts() -> [AccountRecord] {
-        guard let context else { return [] }
-        return (try? context.fetch(FetchDescriptor<StoredAccount>()))?.map(\.record) ?? []
+    private func records(in context: ModelContext) throws -> [AccountRecord] {
+        try checkpoint(.readAccounts)
+        return try context.fetch(FetchDescriptor<StoredAccount>()).map { try Self.checkedRecord($0.record) }
     }
 
-    func account(id: String) -> AccountRecord? {
-        fetchAccount(id)?.record
+    static func checkedRecord(_ record: AccountRecord) throws -> AccountRecord {
+        guard record.cipherVersion == 1 || record.cipherVersion == KDFParams.current.cipherVersion else {
+            throw VaultStoreError.unsupportedCipherVersion(record.cipherVersion)
+        }
+        guard record.isDeleted || !record.accountData.isEmpty else { throw VaultStoreError.emptyCiphertext }
+        return record
     }
 
-    func hasLiveCiphertext() -> Bool {
-        accounts().contains(where: \.isLive)
+    func accounts() throws -> [AccountRecord] {
+        try records(in: context())
+    }
+
+    func account(id: String) throws -> AccountRecord? {
+        try checkpoint(.readAccount)
+        return try fetchAccount(id, in: context()).map { try Self.checkedRecord($0.record) }
+    }
+
+    func hasLiveCiphertext() throws -> Bool {
+        try accounts().contains(where: \.isLive)
     }
 
     func upsert(_ records: [AccountRecord]) throws {
-        guard let context, !records.isEmpty else { return }
+        let context = try context()
+        guard !records.isEmpty else { return }
         for record in records {
-            if let existing = fetchAccount(record.id) {
+            if let existing = try fetchAccount(record.id, in: context) {
                 existing.fill(record)
             } else {
                 context.insert(StoredAccount(record))
             }
         }
-        try context.save()
-        NotificationCenter.default.post(name: .vaultStoreDidChange, object: self)
+        try saveChanges(in: context)
     }
 
     // MARK: Header
 
-    func vaultHeader() -> VaultHeader? {
-        guard let object = fetchHeader(),
-              let header = try? JSONDecoder().decode(VaultHeader.self, from: object.payload),
-              header.isSupported else { return nil }
+    static func decodeHeader(_ payload: Data) throws -> VaultHeader {
+        let header = try JSONDecoder().decode(VaultHeader.self, from: payload)
+        guard header.isSupported, header.formatVersion == VaultHeader.currentFormat, header.minReaderVersion > 0 else {
+            throw VaultStoreError.unsupportedHeader
+        }
         return header
     }
 
+    private func header(in context: ModelContext) throws -> VaultHeader? {
+        try checkpoint(.readHeader)
+        guard let stored = try fetchHeader(in: context) else { return nil }
+        return try Self.decodeHeader(stored.payload)
+    }
+
+    func vaultHeader() throws -> VaultHeader? {
+        try header(in: context())
+    }
+
     func saveVaultHeader(_ header: VaultHeader) throws {
-        guard let context else { throw VaultUnlockError.cryptoFailure }
-        let payload = try JSONEncoder().encode(header)
-        if let existing = fetchHeader() {
-            existing.payload = payload
-        } else {
-            context.insert(StoredVaultHeader(payload: payload))
-        }
+        let context = try context()
+        try writeHeader(header, in: context)
         try context.save()
     }
 
+    private func writeHeader(_ header: VaultHeader, in context: ModelContext) throws {
+        let payload = try JSONEncoder().encode(header)
+        if let stored = try fetchHeader(in: context) {
+            stored.payload = payload
+        } else {
+            context.insert(StoredVaultHeader(payload: payload))
+        }
+    }
+
     func deleteVaultHeader() throws {
-        guard let context, let existing = fetchHeader() else { return }
+        let context = try context()
+        guard let existing = try fetchHeader(in: context) else { return }
         context.delete(existing)
         try context.save()
     }
 
     /// Records and header in one save, so a crash cannot leave them out of step.
     func commitMigration(updates: [AccountBlobUpdate], header: VaultHeader) throws {
-        guard let context else { throw VaultUnlockError.cryptoFailure }
-        let payload = try JSONEncoder().encode(header)
-        for update in updates {
-            guard let object = fetchAccount(update.id) else { continue }
-            object.iv = update.iv
-            object.accountData = update.accountData
-            object.cipherVersion = update.cipherVersion
-            object.modifiedAt = Date()
-            object.needsSync = true
-        }
-        let stored = (try? context.fetch(FetchDescriptor<StoredAccount>())) ?? []
-        for object in stored where object.tombstone {
+        let context = try context()
+        try updateBlobs(updates, in: context)
+        let tombstones = try context.fetch(FetchDescriptor<StoredAccount>(predicate: #Predicate { $0.tombstone }))
+        for object in tombstones {
             object.accountData = Data()
             object.iv = Data()
         }
-        if let existing = fetchHeader() {
-            existing.payload = payload
-        } else {
-            context.insert(StoredVaultHeader(payload: payload))
-        }
-        try context.save()
-        NotificationCenter.default.post(name: .vaultStoreDidChange, object: self)
+        try writeHeader(header, in: context)
+        try checkpoint(.commitCipherMigration)
+        try saveChanges(in: context)
     }
 
     func applyUpdates(_ updates: [AccountBlobUpdate]) throws {
-        guard let context, !updates.isEmpty else { return }
+        let context = try context()
+        guard !updates.isEmpty else { return }
+        try updateBlobs(updates, in: context)
+        try saveChanges(in: context)
+    }
+
+    private func updateBlobs(_ updates: [AccountBlobUpdate], in context: ModelContext) throws {
         for update in updates {
-            guard let object = fetchAccount(update.id), !object.tombstone else { continue }
+            guard let object = try fetchAccount(update.id, in: context), !object.tombstone else { continue }
             object.iv = update.iv
             object.accountData = update.accountData
             object.cipherVersion = update.cipherVersion
             object.modifiedAt = Date()
             object.needsSync = true
         }
+    }
+
+    private func saveChanges(in context: ModelContext) throws {
         try context.save()
+        accountGeneration &+= 1
         NotificationCenter.default.post(name: .vaultStoreDidChange, object: self)
     }
 
-    private func fetchAccount(_ id: String) -> StoredAccount? {
-        guard let context else { return nil }
+    private func fetchAccount(_ id: String, in context: ModelContext) throws -> StoredAccount? {
         var descriptor = FetchDescriptor<StoredAccount>(predicate: #Predicate { $0.id == id })
         descriptor.fetchLimit = 1
-        return try? context.fetch(descriptor).first
+        return try context.fetch(descriptor).first
     }
 
-    private func fetchHeader() -> StoredVaultHeader? {
-        guard let context else { return nil }
-        let id = StoredVaultHeader.singletonID
-        var descriptor = FetchDescriptor<StoredVaultHeader>(predicate: #Predicate { $0.id == id })
-        descriptor.fetchLimit = 1
-        return try? context.fetch(descriptor).first
+    private func fetchHeader(in context: ModelContext) throws -> StoredVaultHeader? {
+        var descriptor = FetchDescriptor<StoredVaultHeader>()
+        descriptor.fetchLimit = 2
+        let rows = try context.fetch(descriptor)
+        guard let stored = rows.first else { return nil }
+        guard rows.count == 1, stored.id == StoredVaultHeader.singletonID else { throw VaultStoreError.unsupportedHeader }
+        return stored
+    }
+
+    // MARK: Realm migration
+
+    func importLegacy(_ source: LegacyVaultSnapshot) throws {
+        guard let diskURL else { throw VaultStoreError.unavailable }
+        let context = try context()
+        if try hasReceipt(for: source, in: context) {
+            _ = try readMigratedVault(for: source, in: context)
+            return
+        }
+
+        // Old releases may have copied just some rows, or set both flags against an in-memory store.
+        // Never overwrite a divergent row/header or mix an unrelated SwiftData vault into this one.
+        let existing = try records(in: context)
+        let expected = Dictionary(source.rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        guard expected.count == source.rows.count else { throw RealmMigrationError.invalidSource }
+        guard existing.allSatisfy({ row in expected[row.id].map { LegacyVaultSnapshot.matches($0, row) } == true }) else {
+            throw RealmMigrationError.destinationConflict
+        }
+        let existingHeader = try header(in: context)
+        guard existingHeader == nil || existingHeader == source.header else { throw RealmMigrationError.destinationConflict }
+
+        let existingIDs = Set(existing.map(\.id))
+        for row in source.rows where !existingIDs.contains(row.id) {
+            context.insert(StoredAccount(row))
+        }
+        try checkpoint(.copyRows)
+        if let header = source.header, existingHeader == nil { try writeHeader(header, in: context) }
+        try checkpoint(.copyHeader)
+        try context.save()
+
+        let reopened = try Self.open(at: diskURL)
+        let verification = ModelContext(reopened)
+        try checkpoint(.verifyCopy)
+        let actual = try records(in: verification)
+        guard actual.count == source.rows.count, Set(actual.map(\.id)) == Set(expected.keys),
+              actual.allSatisfy({ row in expected[row.id].map { LegacyVaultSnapshot.matches($0, row) } == true }),
+              try header(in: verification) == source.header else { throw RealmMigrationError.verificationFailed }
+        verification.insert(StoredRealmMigration(sourceDigest: source.digest))
+        try verification.save()
+        container = reopened
+    }
+
+    private func hasReceipt(for source: LegacyVaultSnapshot, in context: ModelContext) throws -> Bool {
+        let receipts = try context.fetch(FetchDescriptor<StoredRealmMigration>())
+        guard let receipt = receipts.first else { return false }
+        guard receipts.count == 1, receipt.sourceDigest == source.digest else { throw RealmMigrationError.destinationConflict }
+        return true
+    }
+
+    /// After verification, the app may rewrap the header, reencrypt v1 records or edit accounts.
+    private func readMigratedVault(for source: LegacyVaultSnapshot, in context: ModelContext) throws -> (rows: [AccountRecord], header: VaultHeader?) {
+        let rows = try records(in: context)
+        let ids = Set(rows.map(\.id))
+        let currentHeader = try header(in: context)
+        guard source.rows.allSatisfy({ ids.contains($0.id) }), source.header == nil || currentHeader != nil else {
+            throw RealmMigrationError.verificationFailed
+        }
+        return (rows, currentHeader)
+    }
+
+    /// Decryption runs asynchronously. A sync update may have replaced its input before it finished.
+    /// Require the same ciphertext and session header on disk immediately before unlinking the source.
+    func deleteLegacyFileIfPending(verifiedLiveRows: [AccountRecord], header: VaultHeader) throws {
+        guard let diskURL, defaults.bool(forKey: RealmMigrator.pendingDeleteKey) else { return }
+        if let startupError { throw startupError }
+        let disk = try Self.open(at: diskURL)
+        let verification = ModelContext(disk)
+        if let source = try RealmMigrator.snapshot(at: legacyURL) {
+            guard try hasReceipt(for: source, in: verification) else { throw RealmMigrationError.verificationFailed }
+            try checkpoint(.deleteSource)
+            let current = try readMigratedVault(for: source, in: verification)
+            let live = current.rows.filter(\.isLive).sorted { $0.id < $1.id }
+            let verified = verifiedLiveRows.sorted { $0.id < $1.id }
+            guard current.header == header, live.elementsEqual(verified, by: LegacyVaultSnapshot.matches) else {
+                throw RealmMigrationError.verificationFailed
+            }
+            try FileManager.default.removeItem(at: legacyURL)
+        } else {
+            // A previous attempt can have removed the primary file and failed on a sidecar.
+            guard try verification.fetchCount(FetchDescriptor<StoredRealmMigration>()) == 1 else { return }
+        }
+        for suffix in [".lock", ".note", ".management"] {
+            let sidecar = URL(fileURLWithPath: legacyURL.path + suffix)
+            if try RealmMigrator.fileExists(at: sidecar) { try FileManager.default.removeItem(at: sidecar) }
+        }
+        defaults.set(false, forKey: RealmMigrator.pendingDeleteKey)
     }
 }
 

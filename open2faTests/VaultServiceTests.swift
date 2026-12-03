@@ -13,6 +13,36 @@ final class VaultServiceTests: AppTestCase {
         if case .v2 = env.vault.state() {} else { XCTFail("expected v2") }
     }
 
+    func testUnreadablePersistentStoreRequiresRecoveryForEveryUnlockPath() async throws {
+        let path = env.folder.appendingPathComponent("vault.store")
+        let contents = Data("corrupt store".utf8)
+        try contents.write(to: path)
+        let unreadable = VaultStore(inMemory: false, url: path, legacyRealmURL: env.folder.appendingPathComponent("missing.realm"))
+        let vault = VaultService(keychain: env.keychain, storage: unreadable, cloud: env.cloud,
+                                 biometrics: env.biometrics, cloudEnabled: { true })
+        // Old v1 metadata and a saved biometric key must both survive the failed launch.
+        env.keychain.setKVC(kvc: Data([1]))
+        let savedKey = Data(repeating: 3, count: 32)
+        try env.keychain.setKey(savedKey)
+        guard case .needsRecovery = vault.state() else { return XCTFail("expected recovery") }
+        do {
+            _ = try await vault.unlock(password: "short", saveKey: true, enforcePolicy: true)
+            XCTFail("password unlock succeeded")
+        } catch VaultUnlockError.needsRecovery {}
+        do {
+            _ = try await vault.unlockWithBiometrics()
+            XCTFail("biometric unlock succeeded")
+        } catch VaultUnlockError.needsRecovery {}
+        XCTAssertThrowsError(try vault.session(using: LAContext())) { error in
+            guard case VaultUnlockError.needsRecovery = error else { return XCTFail("\(error)") }
+        }
+        XCTAssertEqual(env.biometrics.calls, 0)
+        XCTAssertEqual(env.cloud.claimCount, 0)
+        XCTAssertEqual(env.keychain.getKey(context: LAContext()), savedKey)
+        XCTAssertTrue(env.keychain.hasV1Vault)
+        XCTAssertEqual(try Data(contentsOf: path), contents)
+    }
+
     func testCreateSaveKey() async throws {
         let saved = try await env.vault.unlock(password: TestVault.password, saveKey: true, enforcePolicy: true)
         XCTAssertEqual(env.keychain.getKey(context: LAContext()), saved.dek)
@@ -42,7 +72,7 @@ final class VaultServiceTests: AppTestCase {
         on.cloud.header = remote
         let opened = try await on.vault.unlock(password: "another password", saveKey: false, enforcePolicy: false)
         XCTAssertEqual(opened.dek, created.dek)
-        XCTAssertEqual(on.storage.vaultHeader()?.revision, remote.revision)
+        XCTAssertEqual(try on.storage.vaultHeader()?.revision, remote.revision)
 
         XCTAssertTrue(opened.header.isAuthentic(dek: created.dek))
         await on.vault.legacyCleanupTask?.value
@@ -78,7 +108,7 @@ final class VaultServiceTests: AppTestCase {
             _ = try await on.vault.unlockWithBiometrics()
             XCTFail("expected recovery")
         } catch VaultUnlockError.needsRecovery {}
-        XCTAssertEqual(on.storage.vaultHeader(), damaged)
+        XCTAssertEqual(try on.storage.vaultHeader(), damaged)
         XCTAssertEqual(on.cloud.pushCount, 0)
         XCTAssertNil(on.vault.legacyCleanupTask)
     }
@@ -109,7 +139,7 @@ final class VaultServiceTests: AppTestCase {
             _ = try await on.vault.unlock(password: "new remote password", saveKey: false, enforcePolicy: false)
             XCTFail("expected recovery")
         } catch VaultUnlockError.needsRecovery {}
-        XCTAssertEqual(on.storage.vaultHeader(), session.header)
+        XCTAssertEqual(try on.storage.vaultHeader(), session.header)
 
         try on.storage.deleteVaultHeader()
         try TestVault.seedV1Vault(keychain: on.keychain, storage: on.storage, password: "new remote password", accounts: [])
@@ -117,7 +147,7 @@ final class VaultServiceTests: AppTestCase {
             _ = try await on.vault.unlock(password: "new remote password", saveKey: false, enforcePolicy: false)
             XCTFail("expected recovery")
         } catch VaultUnlockError.needsRecovery {}
-        XCTAssertNil(on.storage.vaultHeader())
+        XCTAssertNil(try on.storage.vaultHeader())
         XCTAssertTrue(on.keychain.hasV1Vault)
         XCTAssertEqual(on.cloud.header, remote)
     }
@@ -218,7 +248,7 @@ final class VaultServiceTests: AppTestCase {
             XCTFail()
         } catch VaultUnlockError.incompleteVault {}
         if case .v1 = on.vault.state() {} else { XCTFail("stays v1") }
-        XCTAssertEqual(on.storage.account(id: "bad")?.cipherVersion, 1)
+        XCTAssertEqual(try on.storage.account(id: "bad")?.cipherVersion, 1)
 
         on.keychain.saveParams(.current)
         do {
@@ -280,13 +310,13 @@ final class VaultServiceTests: AppTestCase {
         XCTAssertTrue(matches)
         XCTAssertFalse(mismatches)
 
-        let before = on.storage.vaultHeader()
+        let before = try on.storage.vaultHeader()
         on.cloud.header = try await header(dek: session.dek, password: "other", revision: 99)
         do {
             _ = try await on.vault.changePassword(current: TestVault.password, newPassword: "correct horse battery", session: session)
             XCTFail()
         } catch VaultUnlockError.headerConflict {}
-        XCTAssertEqual(on.storage.vaultHeader(), before)
+        XCTAssertEqual(try on.storage.vaultHeader(), before)
 
         on.cloud.header = nil
         on.cloud.error = URLError(.notConnectedToInternet)
@@ -294,7 +324,7 @@ final class VaultServiceTests: AppTestCase {
             _ = try await on.vault.changePassword(current: TestVault.password, newPassword: "correct horse battery", session: session)
             XCTFail()
         } catch VaultUnlockError.cloudUnavailable {}
-        XCTAssertEqual(on.storage.vaultHeader(), before)
+        XCTAssertEqual(try on.storage.vaultHeader(), before)
     }
 
     func testRefreshHeader() async throws {
@@ -312,12 +342,12 @@ final class VaultServiceTests: AppTestCase {
         on.cloud.header = newer
         let unsigned = await on.vault.refreshHeaderFromCloud(session: live)
         XCTAssertNil(unsigned)
-        XCTAssertEqual(on.storage.vaultHeader(), live.header)
+        XCTAssertEqual(try on.storage.vaultHeader(), live.header)
         newer.authenticate(dek: live.dek)
         on.cloud.header = newer
         let refreshed = await on.vault.refreshHeaderFromCloud(session: live)
         XCTAssertEqual(refreshed?.revision, newer.revision)
-        XCTAssertEqual(on.storage.vaultHeader()?.revision, newer.revision)
+        XCTAssertEqual(try on.storage.vaultHeader()?.revision, newer.revision)
         var foreign = newer
         foreign.revision += 1
         foreign.dekCheck = try VaultHeader.makeCheck(dek: Data(repeating: 0x9, count: 32))

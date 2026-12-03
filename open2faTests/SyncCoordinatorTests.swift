@@ -18,7 +18,7 @@ final class SyncCoordinatorTests: AppTestCase {
         try env.storage.upsert([quiet, pending])
         let sync = SyncCoordinator(storage: env.storage, cloud: env.cloud, syncingEnabled: false)
         sync.pushAll()
-        XCTAssertTrue(env.storage.accounts().allSatisfy(\.needsSync))
+        XCTAssertTrue(try env.storage.accounts().allSatisfy(\.needsSync))
     }
 
     func testRemoteDeleteAndStatus() async {

@@ -1,4 +1,5 @@
 import XCTest
+import SwiftData
 @testable import open2fa
 
 @MainActor
@@ -17,28 +18,24 @@ final class VaultStoreTests: AppTestCase {
         var changed = record
         changed.accountData = Data([9])
         try store.upsert([changed])
-        XCTAssertEqual(store.accounts().count, 1)
-        XCTAssertEqual(store.account(id: "a")?.accountData, Data([9]))
-        XCTAssertNil(store.account(id: "missing"))
+        XCTAssertEqual(try store.accounts().count, 1)
+        XCTAssertEqual(try store.account(id: "a")?.accountData, Data([9]))
+        XCTAssertNil(try store.account(id: "missing"))
     }
 
     func testHeaderAndLiveCiphertext() throws {
         let store = env.storage
         let tombstone = AccountRecord(id: "t", iv: Data(), accountData: Data(), cipherVersion: 2, isDeleted: true)
         try store.upsert([tombstone])
-        XCTAssertFalse(store.hasLiveCiphertext())
+        XCTAssertFalse(try store.hasLiveCiphertext())
         let session = try TestVault.fastSession(storage: store)
-        XCTAssertEqual(store.vaultHeader(), session.header)
+        XCTAssertEqual(try store.vaultHeader(), session.header)
         var next = session.header
         next.revision = 2
         try store.saveVaultHeader(next)
-        XCTAssertEqual(store.vaultHeader()?.revision, 2)
-        var unsupported = next
-        unsupported.formatVersion = 3
-        try store.saveVaultHeader(unsupported)
-        XCTAssertNil(store.vaultHeader())
+        XCTAssertEqual(try store.vaultHeader()?.revision, 2)
         try store.deleteVaultHeader()
-        XCTAssertNil(store.vaultHeader())
+        XCTAssertNil(try store.vaultHeader())
     }
 
     func testCommitAndApply() throws {
@@ -49,23 +46,23 @@ final class VaultStoreTests: AppTestCase {
         let header = try TestVault.fastSession(storage: store).header
         let update = AccountBlobUpdate(id: "live", iv: Data([7]), accountData: Data([8]), cipherVersion: 2)
         let posted = XCTNSNotificationExpectation(name: .vaultStoreDidChange, object: store)
-        try store.commitMigration(updates: [update, AccountBlobUpdate(id: "nope", iv: Data(), accountData: Data(), cipherVersion: 2)], header: header)
+        try store.commitMigration(updates: [update], header: header)
         wait(for: [posted], timeout: 1)
-        XCTAssertEqual(store.account(id: "live")?.cipherVersion, 2)
-        XCTAssertTrue(store.account(id: "live")?.needsSync ?? false)
-        XCTAssertEqual(store.account(id: "dead")?.accountData, Data())
-        XCTAssertEqual(store.vaultHeader()?.revision, header.revision)
+        XCTAssertEqual(try store.account(id: "live")?.cipherVersion, 2)
+        XCTAssertTrue(try store.account(id: "live")?.needsSync ?? false)
+        XCTAssertEqual(try store.account(id: "dead")?.accountData, Data())
+        XCTAssertEqual(try store.vaultHeader()?.revision, header.revision)
 
         var tomb = live
         tomb.isDeleted = true
         try store.upsert([tomb])
         try store.applyUpdates([AccountBlobUpdate(id: "live", iv: Data([1]), accountData: Data([3]), cipherVersion: 2)])
-        XCTAssertEqual(store.account(id: "live")?.accountData, Data([2, 3]))
+        XCTAssertEqual(try store.account(id: "live")?.accountData, Data([2, 3]))
         let fresh = sample("fresh")
         try store.upsert([fresh])
         try store.applyUpdates([AccountBlobUpdate(id: "fresh", iv: Data([4]), accountData: Data([5]), cipherVersion: 2)])
-        XCTAssertEqual(store.account(id: "fresh")?.accountData, Data([5]))
-        XCTAssertTrue(store.account(id: "fresh")?.needsSync ?? false)
+        XCTAssertEqual(try store.account(id: "fresh")?.accountData, Data([5]))
+        XCTAssertTrue(try store.account(id: "fresh")?.needsSync ?? false)
     }
 
     func testDiskStoreSurvivesAndGarbageNeedsRecovery() async throws {
@@ -80,7 +77,7 @@ final class VaultStoreTests: AppTestCase {
             try store.upsert([record])
         }
         let reopened = VaultStore(inMemory: false, url: url, legacyRealmURL: missing)
-        XCTAssertEqual(reopened.account(id: "disk")?.accountData, record.accountData)
+        XCTAssertEqual(try reopened.account(id: "disk")?.accountData, record.accountData)
 
         let brokenURL = folder.appendingPathComponent("broken.store")
         try Data("not a database".utf8).write(to: brokenURL)
@@ -91,6 +88,113 @@ final class VaultStoreTests: AppTestCase {
             _ = try await vault.unlock(password: TestVault.password, saveKey: false, enforcePolicy: false)
             XCTFail("expected needsRecovery")
         } catch VaultUnlockError.needsRecovery {} catch { XCTFail("\(error)") }
+    }
+
+    func testExistingTwoModelSwiftDataStoreRetainsHeaderAndAccount() throws {
+        let url = env.folder.appendingPathComponent("previous-release.store")
+        let record = sample("previous-account")
+        let header = try TestVault.fastSession(storage: env.storage).header
+        try autoreleasepool {
+            let previousSchema = Schema([StoredAccount.self, StoredVaultHeader.self])
+            let config = ModelConfiguration(schema: previousSchema, url: url, cloudKitDatabase: .none)
+            let previous = try ModelContainer(for: previousSchema, configurations: [config])
+            let context = ModelContext(previous)
+            context.insert(StoredAccount(record))
+            context.insert(StoredVaultHeader(payload: try JSONEncoder().encode(header)))
+            try context.save()
+        }
+        let absent = env.folder.appendingPathComponent("absent.realm")
+        let reopened = VaultStore(inMemory: false, url: url, legacyRealmURL: absent)
+        XCTAssertFalse(reopened.migrationFailed)
+        XCTAssertEqual(try reopened.accounts(), [record])
+        XCTAssertEqual(try reopened.vaultHeader(), header)
+    }
+
+    func testReadErrorsAreDistinctFromMissingAccountsAndHeaders() throws {
+        var fail: VaultStore.Checkpoint?
+        let store = VaultStore(inMemory: true, checkpoint: { step in
+            if step == fail { throw CocoaError(.fileReadUnknown) }
+        })
+        XCTAssertNil(try store.vaultHeader())
+        XCTAssertNil(try store.account(id: "absent"))
+        try store.upsert([sample("present")])
+        _ = try TestVault.fastSession(storage: store)
+        fail = .readAccounts
+        XCTAssertThrowsError(try store.accounts())
+        fail = .readAccount
+        XCTAssertThrowsError(try store.account(id: "present"))
+        fail = .readHeader
+        XCTAssertThrowsError(try store.vaultHeader())
+    }
+
+    func testUnsupportedAndMalformedPersistedHeadersRequireRecovery() throws {
+        let session = try TestVault.fastSession(storage: env.storage)
+        var future = session.header
+        future.minReaderVersion = VaultHeader.currentFormat + 1
+        let absent = env.folder.appendingPathComponent("absent.realm")
+        for (index, payload) in [try JSONEncoder().encode(future), Data([0x00])].enumerated() {
+            let url = env.folder.appendingPathComponent("header-\(index).store")
+            try autoreleasepool {
+                let schema = VaultStore.schema
+                let config = ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)
+                let container = try ModelContainer(for: schema, configurations: [config])
+                let context = ModelContext(container)
+                context.insert(StoredVaultHeader(payload: payload))
+                try context.save()
+            }
+            let store = VaultStore(inMemory: false, url: url, legacyRealmURL: absent, defaults: env.defaults)
+            XCTAssertThrowsError(try store.vaultHeader())
+        }
+    }
+
+    func testUnreadablePersistedAccountsThrowOnIndividualAndListRead() throws {
+        var future = sample("future")
+        future.cipherVersion = 3
+        var empty = sample("empty-ciphertext")
+        empty.accountData = Data()
+        let absent = env.folder.appendingPathComponent("absent.realm")
+        for record in [future, empty] {
+            let url = env.folder.appendingPathComponent(record.id + ".store")
+            let schema = VaultStore.schema
+            let config = ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)
+            try autoreleasepool {
+                let disk = try ModelContainer(for: schema, configurations: [config])
+                let context = ModelContext(disk)
+                context.insert(StoredAccount(record))
+                try context.save()
+            }
+            let store = VaultStore(inMemory: false, url: url, legacyRealmURL: absent)
+            XCTAssertThrowsError(try store.account(id: record.id))
+            XCTAssertThrowsError(try store.accounts())
+        }
+    }
+
+    func testCipherMigrationFailurePreservesRowsAndHeaderAcrossRestart() throws {
+        let absent = env.folder.appendingPathComponent("absent.realm")
+        let url = env.folder.appendingPathComponent("cipher-migration.store")
+        let store = VaultStore(inMemory: false, url: url, legacyRealmURL: absent, defaults: env.defaults, checkpoint: {
+            if $0 == .commitCipherMigration { throw CocoaError(.fileWriteUnknown) }
+        })
+        let v1 = AccountRecord(id: "live", iv: Data([1]), accountData: Data([2]), cipherVersion: 1, isDeleted: false)
+        let dead = AccountRecord(id: "dead", iv: Data([3]), accountData: Data([4]), cipherVersion: 1, isDeleted: true)
+        try store.upsert([v1, dead])
+        let header = try TestVault.fastSession(storage: env.storage).header
+        let update = AccountBlobUpdate(id: v1.id, iv: Data([5]), accountData: Data([6]), cipherVersion: 2)
+        XCTAssertThrowsError(try store.commitMigration(updates: [update], header: header))
+        XCTAssertEqual(try store.account(id: v1.id), v1)
+        XCTAssertEqual(try store.account(id: dead.id), dead)
+        XCTAssertNil(try store.vaultHeader())
+
+        let retry = VaultStore(inMemory: false, url: url, legacyRealmURL: absent, defaults: env.defaults)
+        XCTAssertEqual(try retry.account(id: v1.id), v1)
+        XCTAssertEqual(try retry.account(id: dead.id), dead)
+        XCTAssertNil(try retry.vaultHeader())
+        try retry.commitMigration(updates: [update], header: header)
+        let completed = VaultStore(inMemory: false, url: url, legacyRealmURL: absent, defaults: env.defaults)
+        XCTAssertEqual(try completed.account(id: v1.id)?.accountData, update.accountData)
+        XCTAssertEqual(try completed.account(id: v1.id)?.cipherVersion, 2)
+        XCTAssertEqual(try completed.account(id: dead.id)?.accountData, Data())
+        XCTAssertEqual(try completed.vaultHeader(), header)
     }
 
     private func sample(_ id: String) -> AccountRecord {

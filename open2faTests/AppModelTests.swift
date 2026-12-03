@@ -82,6 +82,6 @@ final class AppModelTests: XCTestCase {
         env.cloud.header = newer
         let reopened = AppModel(dependencies: env.dependencies)
         reopened.installPreviewSession(VaultSession(dek: Data(repeating: 0x11, count: 32), legacyKey: nil, header: header))
-        await waitUntil { env.storage.vaultHeader()?.revision == newer.revision }
+        await waitUntil { (try? env.storage.vaultHeader()?.revision) == newer.revision }
     }
 }

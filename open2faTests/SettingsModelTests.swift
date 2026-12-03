@@ -60,7 +60,7 @@ final class SettingsModelTests: AppTestCase {
         await waitUntil { merge.showCloudChoiceAlert }
         XCTAssertTrue(merge.cloudMergeAllowed)
         merge.mergeWithCloud()
-        await waitUntil { on.storage.vaultHeader()?.revision == newer.revision }
+        await waitUntil { (try? on.storage.vaultHeader()?.revision) == newer.revision }
 
         var older = same
         older.revision = 1

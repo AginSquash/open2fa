@@ -74,7 +74,7 @@ class ImportViewModel: ObservableObject {
             }
             return
         }
-        if !UserDefaultsService.get(key: .alreadyInited), app.dependencies.storage.vaultHeader() == nil {
+        if case .uninitialized = app.dependencies.vault.state(), !UserDefaultsService.get(key: .alreadyInited) {
             app.dependencies.keychain.reset()
         }
         do {
@@ -87,8 +87,10 @@ class ImportViewModel: ObservableObject {
                 message += "\n" + String(localized: "This backup used obsolete MD5 encryption and was re-encrypted.")
             }
             self.alertObject = AlertObject(title: String(localized: "Imported"), message: message, isSuccessful: true)
+        } catch let error as VaultUnlockError {
+            alertObject = AlertObject(title: String(localized: "Error"), message: error.userFacingMessage)
         } catch {
-            showError(.wrongPassword)
+            showError(.readFailed)
         }
     }
     

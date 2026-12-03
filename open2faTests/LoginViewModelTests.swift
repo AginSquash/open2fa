@@ -14,7 +14,8 @@ final class LoginViewModelTests: AppTestCase {
         try? env.storage.upsert([AccountRecord(id: "c", iv: Data([1]), accountData: Data([2]), cipherVersion: 2, isDeleted: false)])
         let occupied = LoginViewModel(app: AppModel(dependencies: env.dependencies))
         XCTAssertEqual(env.keychain.getSalt(), "keep")
-        _ = occupied
+        XCTAssertTrue(occupied.needsRecovery)
+        XCTAssertFalse(occupied.isFirstRun)
 
         env.keychain.reset()
         try? TestVault.seedV1Vault(keychain: env.keychain, storage: env.storage, password: TestVault.password, accounts: [])
@@ -88,7 +89,7 @@ final class LoginViewModelTests: AppTestCase {
         cloud.restoreCloudData()
         XCTAssertFalse(cloud.isFirstRun)
         XCTAssertTrue(UserDefaultsService.get(key: .cloudSync))
-        XCTAssertNotNil(env.storage.vaultHeader())
+        XCTAssertNotNil(try env.storage.vaultHeader())
 
         env.cloud.header = nil
         env.cloud.publicData = [PublicEncryptData(salt: "s", iv_kvc: [1], kvc: Data([2]), params: .legacy)]
@@ -102,6 +103,27 @@ final class LoginViewModelTests: AppTestCase {
         legacy.disableCloud()
         XCTAssertFalse(legacy.isEnableCloudSync)
         XCTAssertFalse(legacy.cloudSyncAvailable)
+    }
+
+    func testStaleCloudRestoreCannotReplaceInaccessibleLocalVault() async throws {
+        let candidate = try TestVault.fastSession(storage: VaultStore(inMemory: true)).header
+        env.cloud.header = candidate
+        let app = AppModel(dependencies: env.dependencies)
+        let login = LoginViewModel(app: app)
+        await waitUntil { login.showCloudLoadedAlert }
+        let existing = AccountRecord(id: "existing", iv: Data([1]), accountData: Data([2]),
+                                     cipherVersion: 2, isDeleted: false)
+        try env.storage.upsert([existing])
+
+        login.restoreCloudData()
+        XCTAssertTrue(login.needsRecovery)
+        XCTAssertFalse(login.isFirstRun)
+        XCTAssertFalse(login.isLoadedFromCloud)
+        XCTAssertFalse(UserDefaultsService.get(key: .cloudSync))
+        XCTAssertNil(try env.storage.vaultHeader())
+        XCTAssertEqual(try env.storage.account(id: existing.id), existing)
+        XCTAssertEqual(env.biometrics.calls, 0)
+        XCTAssertEqual(AppModel(dependencies: env.dependencies).phase, .locked)
     }
 
     func testBiometricLoginAndImport() async throws {

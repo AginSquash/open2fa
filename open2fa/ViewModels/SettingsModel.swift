@@ -168,6 +168,7 @@ final class SettingsModel {
     }
 
     func exportBackup(password: String) async throws -> (file: AccountsFileStruct, count: Int) {
+        guard try vault.storage.vaultHeader() != nil else { throw VaultUnlockError.needsRecovery }
         guard await verifyPassword(password) else { throw TransferError.wrongPassword }
         let accounts = try await repository.liveAccounts()
         let file = try await VaultService.sealBackup(accounts: accounts, password: password)
@@ -188,10 +189,17 @@ final class SettingsModel {
     }
 
     func setAutofill(_ value: Bool) {
+        let records: [AccountRecord]
+        do {
+            records = try value ? vault.storage.accounts() : []
+        } catch {
+            cloudErrorMessage = VaultUnlockError.needsRecovery.userFacingMessage
+            return
+        }
         autofillEnabled = value
         UserDefaultsService.set(value, for: .autofill)
         let labels = Dictionary(uniqueKeysWithValues: repository.lastAccounts.map { ($0.id, (issuer: $0.issuer, name: $0.name)) })
-        ExtensionBridge.writeAutofill(records: vault.storage.accounts(), labels: labels, enabled: value, folder: extensionFolder)
+        ExtensionBridge.writeAutofill(records: records, labels: labels, enabled: value, folder: extensionFolder)
     }
 
     func dismissBackupReminder() {

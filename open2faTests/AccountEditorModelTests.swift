@@ -14,7 +14,7 @@ final class AccountEditorModelTests: AppTestCase {
         let header = try XCTUnwrap(env.storage.vaultHeader())
         let reader = AccountRepository(storage: env.storage)
         reader.bind(VaultSession(dek: Data(repeating: 0x11, count: 32), legacyKey: nil, header: header)) {}
-        await reader.refresh()
+        try await reader.refresh()
         XCTAssertEqual(reader.lastAccounts.first { $0.name == "one" }?.period, 1)
         try editor.add(name: "two", issuer: "", secret: Sample.secretBase32)
         await editor.pendingReload?.value
@@ -39,7 +39,7 @@ final class AccountEditorModelTests: AppTestCase {
         let reader = AccountRepository(storage: env.storage)
         let header = try XCTUnwrap(env.storage.vaultHeader())
         reader.bind(VaultSession(dek: Data(repeating: 0x11, count: 32), legacyKey: nil, header: header)) {}
-        await reader.refresh()
+        try await reader.refresh()
         let updated = try XCTUnwrap(reader.account(id: account.id))
         XCTAssertEqual(updated.name, "renamed")
         XCTAssertGreaterThan(updated.modified_date, .distantPast)

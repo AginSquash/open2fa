@@ -55,6 +55,7 @@ final class Dependencies {
     }
 
     func bootstrap() {
+        if case .needsRecovery = vault.state() { return }
         sync.startIfEnabled()
     }
 }

@@ -1,8 +1,9 @@
 import Foundation
 
-/// Realm plus the DEK. Heavy decrypt runs off the main actor; the facade stays on it.
+/// SwiftData plus the DEK. Heavy decrypt runs off the main actor; the facade stays on it.
 @MainActor
 final class AccountRepository {
+    private let onReadFailure: @MainActor () -> Void
     private let storage: VaultStore
     private var crypto: CryptoService?
     private var dek: Data?
@@ -16,7 +17,8 @@ final class AccountRepository {
     private var continuation: AsyncStream<[AccountData]>.Continuation?
     let accounts: AsyncStream<[AccountData]>
 
-    init(storage: VaultStore) {
+    init(storage: VaultStore, onReadFailure: @escaping @MainActor () -> Void = {}) {
+        self.onReadFailure = onReadFailure
         self.storage = storage
         var built: AsyncStream<[AccountData]>.Continuation?
         accounts = AsyncStream { built = $0 }
@@ -32,8 +34,9 @@ final class AccountRepository {
         if let observer { NotificationCenter.default.removeObserver(observer) }
         observer = NotificationCenter.default.addObserver(forName: .vaultStoreDidChange, object: storage, queue: .main) { [weak self] _ in
             Task { @MainActor in
-                await self?.refresh()
-                self?.onChange?()
+                guard let self else { return }
+                do { try await self.refresh() } catch { return }
+                self.onChange?()
             }
         }
     }
@@ -64,25 +67,40 @@ final class AccountRepository {
         continuation = nil
     }
 
-    func refresh() async {
-        guard !publishing else { return }
+    /// Only a complete, decrypted snapshot can authorize cleanup of the legacy file.
+    @discardableResult
+    func refresh() async throws -> [AccountRecord]? {
+        guard !publishing else { return nil }
         publishing = true
         defer { publishing = false }
-        let copies = liveCopies()
-        guard let dek else {
+        guard let crypto, let dek else {
             undecryptableCount = 0
             lastAccounts = []
             continuation?.yield([])
-            return
+            return nil
         }
         let legacy = legacyKey
-        let snapshot = await Task.detached { () -> (accounts: [AccountData], failed: Int) in
-            Self.decrypt(copies, dek: dek, legacy: legacy)
-        }.value
-        undecryptableCount = snapshot.failed
-        lastAccounts = snapshot.accounts
-        continuation?.yield(snapshot.accounts)
-        upgradeLegacy(copies, accounts: snapshot.accounts)
+        while true {
+            let generation = storage.accountGeneration
+            let copies: [AccountRecord]
+            do {
+                copies = try liveCopies()
+            } catch {
+                onReadFailure()
+                throw error
+            }
+            let snapshot = await Task.detached {
+                Self.decrypt(copies, dek: dek, legacy: legacy)
+            }.value
+            guard self.crypto === crypto else { return nil }
+            // An edit may have committed while decryption was running.
+            guard storage.accountGeneration == generation else { continue }
+            undecryptableCount = snapshot.failed
+            lastAccounts = snapshot.accounts
+            continuation?.yield(snapshot.accounts)
+            upgradeLegacy(copies, accounts: snapshot.accounts)
+            return snapshot.failed == 0 ? copies : nil
+        }
     }
 
     func add(_ account: AccountData) throws {
@@ -96,7 +114,7 @@ final class AccountRepository {
 
     func update(_ account: AccountData) throws {
         var record = try sealed(account)
-        if let existing = storage.account(id: account.id) {
+        if let existing = try storage.account(id: account.id) {
             record.systemFields = existing.systemFields
         }
         try storage.upsert([record])
@@ -104,7 +122,7 @@ final class AccountRepository {
     }
 
     func delete(id: String) throws {
-        guard var record = storage.account(id: id) else { return }
+        guard var record = try storage.account(id: id) else { return }
         record.accountData = Data()
         record.iv = Data()
         record.isDeleted = true
@@ -130,13 +148,13 @@ final class AccountRepository {
         lastAccounts.sort()
     }
 
-    func account(id: String) -> AccountData? {
-        guard let crypto, let record = storage.account(id: id) else { return nil }
+    func account(id: String) throws -> AccountData? {
+        guard let crypto, let record = try storage.account(id: id) else { return nil }
         return AccountData(record: record, cm: crypto)
     }
 
     func liveAccounts() async throws -> [AccountData] {
-        let copies = liveCopies()
+        let copies = try liveCopies()
         guard let dek else { throw VaultUnlockError.cryptoFailure }
         let legacy = legacyKey
         let snapshot = await Task.detached { Self.decrypt(copies, dek: dek, legacy: legacy) }.value
@@ -151,8 +169,8 @@ final class AccountRepository {
                              cipherVersion: update.cipherVersion, isDeleted: false, modifiedAt: Date(), needsSync: true)
     }
 
-    private func liveCopies() -> [AccountRecord] {
-        storage.accounts().filter(\.isLive)
+    private func liveCopies() throws -> [AccountRecord] {
+        try storage.accounts().filter(\.isLive)
     }
 
     private func upgradeLegacy(_ copies: [AccountRecord], accounts: [AccountData]) {

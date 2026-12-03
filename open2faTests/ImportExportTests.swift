@@ -60,6 +60,33 @@ final class ImportExportTests: AppTestCase {
         await waitUntil { importer.alertObject?.isSuccessful == true }
     }
 
+    func testFailedStoreReadReportsErrorWithoutOfferingAnEmptyBackup() async throws {
+        var failReads = false
+        let store = VaultStore(inMemory: true) { point in
+            if failReads, point == .readAccounts { throw CocoaError(.fileReadNoPermission) }
+        }
+        let vault = VaultService(keychain: env.keychain, storage: store, cloud: env.cloud,
+                                 biometrics: env.biometrics, cloudEnabled: { false })
+        let dependencies = Dependencies(vault: vault, storage: store, keychain: env.keychain,
+                                        sync: SyncCoordinator(storage: store, cloud: env.cloud, syncingEnabled: false),
+                                        clock: env.dependencies.clock, cloud: env.cloud, biometrics: env.biometrics,
+                                        extensionFolder: env.folder)
+        let app = AppModel(dependencies: dependencies)
+        try await app.unlock(password: TestVault.password, saveKey: false, enforcePolicy: true)
+        try app.editor?.add(name: "one", issuer: "", secret: Sample.secretBase32)
+        await app.editor?.pendingReload?.value
+
+        failReads = true
+        let exporter = ExportViewModel(app: app)
+        exporter.passwordEntered = TestVault.password
+        exporter.exportButtonAction()
+        await waitUntil { exporter.exportResult != nil }
+        XCTAssertEqual(exporter.exportResult?.isSuccessful, false)
+        XCTAssertFalse(exporter.showExportView)
+        XCTAssertNil(exporter.encryptedFile)
+        XCTAssertNil(UserDefaultsService.date(.lastBackup))
+    }
+
     func testExport() async throws {
         let locked = ExportViewModel(app: AppModel(dependencies: env.dependencies))
         locked.passwordEntered = TestVault.password
