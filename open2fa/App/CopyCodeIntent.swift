@@ -1,35 +1,58 @@
 import AppIntents
 import Foundation
 
-/// Copies one code after biometrics. The code goes to the pasteboard, not the dialog.
+struct ShortcutAccount: AppEntity {
+    let id: String
+    static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Account ID")
+    static let defaultQuery = ShortcutAccountQuery()
+    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(id)") }
+}
+
+struct ShortcutAccountQuery: EntityQuery {
+    @MainActor
+    func entities(for identifiers: [String]) async throws -> [ShortcutAccount] {
+        let available = Set(try Dependencies.live.storage.liveAccountIDs())
+        return identifiers.filter(available.contains).map(ShortcutAccount.init)
+    }
+
+    @MainActor
+    func suggestedEntities() async throws -> [ShortcutAccount] {
+        try Dependencies.live.storage.liveAccountIDs().sorted().map(ShortcutAccount.init)
+    }
+}
+
 struct CopyCodeIntent: AppIntent {
     static var title: LocalizedStringResource { "Copy code" }
-    static var description: IntentDescription { IntentDescription("Copy a one-time code after you authenticate.") }
+    static var description: IntentDescription { IntentDescription("Choose the account ID shown in the account editor. Authenticate to copy its code.") }
 
-    @Parameter(title: "Account")
-    var accountName: String
+    @Parameter(title: "Account ID")
+    var account: ShortcutAccount
 
+    @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        guard let code = try await AccountReader.code(named: accountName, dependencies: .live, biometrics: LiveBiometrics()) else {
+        guard let value = try await AccountReader.code(id: account.id, dependencies: .live, biometrics: LiveBiometrics()) else {
             throw AccountEditorError.notFound
         }
-        SensitivePasteboard.copy(code, lifetime: 30)
+        SensitivePasteboard.copy(value.code, expires: value.expires)
         return .result(dialog: "Copied")
     }
 }
 
 enum AccountReader {
     @MainActor
-    static func code(named accountName: String, dependencies: Dependencies, biometrics: any BiometricAuthenticating) async throws -> String? {
+    static func code(id: String, dependencies: Dependencies, biometrics: any BiometricAuthenticating) async throws
+        -> (code: String, expires: Date)? {
         let context = try await biometrics.authenticatedContext()
         let session = try dependencies.vault.session(using: context)
-        let repository = AccountRepository(storage: dependencies.storage)
-        repository.resume(session)
-        defer { repository.close() }
-        let accounts = try await repository.liveAccounts()
-        return accounts.first {
-            $0.name.localizedStandardContains(accountName) || $0.issuer.localizedStandardContains(accountName)
-        }?.code(at: Date())
+        guard let row = try dependencies.storage.account(id: id), row.isLive else { return nil }
+        let crypto = CryptoService(key: session.dek, legacyKey: session.legacyKey)
+        defer { crypto.wipe() }
+        guard let account = AccountData(record: row, cm: crypto) else { throw VaultUnlockError.incompleteVault }
+        let now = dependencies.clock.now()
+        guard let code = account.code(at: now) else { throw AccountEditorError.incorrectSecret }
+        guard let expiry = SensitivePasteboard.expiration(for: account.type, step: account.counter(at: now),
+                                                           period: account.effectivePeriod, at: now) else { return nil }
+        return (code, expiry)
     }
 }
 

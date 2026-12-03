@@ -41,7 +41,7 @@ final class MoreUITests: XCTestCase {
 
     func testU7FavoriteAndDelete() {
         let app = unlocked(accounts: [SeedAccount(name: "alice", issuer: "GitHub", secret: "JBSWY3DPEHPK3PXP")])
-        let row = app.otherElements[A11y.row("GitHub", "alice")]
+        let row = id(A11y.row("GitHub", "alice"), in: app)
         row.press(forDuration: 1)
         app.buttons[A11y.menuFavorite].tap()
         row.press(forDuration: 1)
@@ -56,7 +56,7 @@ final class MoreUITests: XCTestCase {
 
     func testU8Edit() {
         let app = unlocked(accounts: [SeedAccount(name: "alice", issuer: "GitHub", secret: "JBSWY3DPEHPK3PXP")])
-        app.otherElements[A11y.row("GitHub", "alice")].press(forDuration: 1)
+        id(A11y.row("GitHub", "alice"), in: app).press(forDuration: 1)
         app.buttons[A11y.menuEdit].tap()
         let name = app.textFields[A11y.editName]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
@@ -68,38 +68,75 @@ final class MoreUITests: XCTestCase {
         let save = id(A11y.editSave, in: app)
         scrollTo(save, in: app)
         save.tap()
-        let renamed = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "alice2")).firstMatch
+        let renamed = id(A11y.row("GitHub", "alice2"), in: app)
         XCTAssertTrue(renamed.waitForExistence(timeout: 5))
     }
 
-    func testU9CopyAndU10Hide() {
+    func testTagOnlyEditSurvivesReopeningEditor() {
         let app = unlocked(accounts: [SeedAccount(name: "alice", issuer: "GitHub", secret: "JBSWY3DPEHPK3PXP")])
-        let code = app.buttons[A11y.row("GitHub", "alice")]
-        XCTAssertTrue(code.waitForExistence(timeout: 5))
-        code.tap()
-        let copied = app.staticTexts["Copied!"]
-        XCTAssertTrue(copied.waitForExistence(timeout: 2))
-        XCTAssertTrue(copied.isHittable)
+        let row = id(A11y.row("GitHub", "alice"), in: app)
+        row.press(forDuration: 1)
+        id(A11y.menuEdit, in: app).tap()
+        let tags = app.textFields[A11y.editTags]
+        scrollTo(tags, in: app)
+        typeSecure("tag-only", into: tags)
+        let save = id(A11y.editSave, in: app)
+        scrollTo(save, in: app)
+        save.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.press(forDuration: 1)
+        id(A11y.menuEdit, in: app).tap()
+        scrollTo(tags, in: app)
+        XCTAssertEqual(tags.value as? String, "tag-only")
+    }
+
+    func testExhaustedHOTPCounterShowsError() {
+        let app = unlocked(accounts: [SeedAccount(name: "counter", issuer: "Test", secret: "JBSWY3DPEHPK3PXP",
+                                                  type: "hotp", counter: .max)])
+        let row = id(A11y.row("Test", "counter"), in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.press(forDuration: 1)
+        id(A11y.menuNext, in: app).tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.exists)
+    }
+
+    func testU9CopyAndU10Hide() {
+        let app = unlocked(accounts: [SeedAccount(name: "alice", issuer: "GitHub", secret: "JBSWY3DPEHPK3PXP",
+                                                  type: "hotp", counter: 1)])
+        let code = app.buttons.matching(NSPredicate(format: "identifier IN %@",
+                                                     ["code.GitHub.alice", A11y.row("GitHub", "alice")])).firstMatch
+        XCTAssertTrue(code.waitForExistence(timeout: 10))
+        let digits = (code.value as? String)?.replacingOccurrences(of: " ", with: "")
+        XCTAssertEqual(digits?.count, 6)
         id(A11y.listPreferences, in: app).tap()
         tapSwitch(A11y.prefsHide, in: app)
-        app.buttons["BackButton"].tap()
-        let hidden = app.buttons[A11y.row("GitHub", "alice")]
-        XCTAssertTrue(hidden.waitForExistence(timeout: 5))
-        XCTAssertEqual(hidden.value as? String, "Hidden")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(code.waitForExistence(timeout: 5))
+        XCTAssertEqual(code.value as? String, "Hidden")
+        code.press(forDuration: 1)
+        id(A11y.menuCopy, in: app).tap()
+        let search = app.searchFields.firstMatch
+        search.tap()
+        search.press(forDuration: 1)
+        let paste = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Paste'")).firstMatch
+        XCTAssertTrue(paste.waitForExistence(timeout: 5))
+        paste.tap()
+        let pasted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", digits ?? ""), object: search)
+        XCTAssertEqual(XCTWaiter.wait(for: [pasted], timeout: 5), .completed)
     }
 
     func testU11LockTimeout() {
-        let quick = launchApp(seedPassword: "correct horse battery", lockTimeout: 0)
-        unlock(quick)
-        XCUIDevice.shared.press(.home)
-        wait(1)
-        quick.activate()
+        // This scenario measures the scene transition after unlocking an existing test vault.
+        let password = "7"
+        let quick = launchApp(seedPassword: password, lockTimeout: 0)
+        unlock(quick, password: password)
+        leaveAndReturn(quick)
         XCTAssertTrue(quick.secureTextFields[A11y.loginPassword].waitForExistence(timeout: 10))
         quick.terminate()
-        let slow = launchApp(seedPassword: "correct horse battery", lockTimeout: 60)
-        unlock(slow)
-        XCUIDevice.shared.press(.home)
-        slow.activate()
+        let slow = launchApp(seedPassword: password, lockTimeout: 60)
+        unlock(slow, password: password)
+        leaveAndReturn(slow)
         XCTAssertTrue(id(A11y.listAdd, in: slow).waitForExistence(timeout: 10))
     }
 
@@ -121,7 +158,43 @@ final class MoreUITests: XCTestCase {
         id(A11y.prefsExport, in: app).tap()
         typeSecure("wrong password!!", into: app.secureTextFields[A11y.exportPassword])
         app.buttons[A11y.exportSubmit].tap()
-        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.alerts["Error"].waitForExistence(timeout: 10))
+        dismissAlert(button: "OK", in: app)
+        let field = app.secureTextFields[A11y.exportPassword]
+        deleteText(in: field, count: "wrong password!!".count)
+        typeSecure("correct horse battery", into: field)
+        app.buttons[A11y.exportSubmit].tap()
+        saveToLocalFiles(in: app, name: "Open2FA-Export-" + UUID().uuidString)
+        XCTAssertTrue(app.alerts["Exported!"].waitForExistence(timeout: 10))
+    }
+
+    func testSelectTwoFASBackupInFiles() {
+        let fixture = UUID()
+        let app = launchApp(seedPassword: "correct horse battery", twoFASFixture: fixture)
+        saveToLocalFiles(in: app)
+        let local = app.descendants(matching: .any)["On My iPhone"].firstMatch
+
+        unlock(app)
+        id(A11y.listPreferences, in: app).tap()
+        id("prefs.import", in: app).tap()
+        id("import.submit", in: app).tap()
+
+        let name = "Open2FATest-" + fixture.uuidString
+        let file = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+        if !file.waitForExistence(timeout: 3) {
+            let browse = app.buttons["Browse"].firstMatch
+            if browse.exists { browse.tap() }
+            if local.waitForExistence(timeout: 3) { local.tap() }
+        }
+        XCTAssertTrue(file.waitForExistence(timeout: 10))
+        file.tap()
+        let confirm = app.buttons["import.confirm"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["UI fixture (Picker account)"].exists)
+        confirm.tap()
+        dismissAlert(button: "OK", in: app)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(id(A11y.row("UI fixture", "Picker account"), in: app).waitForExistence(timeout: 10))
     }
 
     func testU14CloudOnboarding() {
@@ -158,16 +231,45 @@ final class MoreUITests: XCTestCase {
         return app
     }
 
-    private func unlock(_ app: XCUIApplication) {
-        let password = app.secureTextFields[A11y.loginPassword]
-        XCTAssertTrue(password.waitForExistence(timeout: 10))
-        typeSecure("correct horse battery", into: password)
+    private func unlock(_ app: XCUIApplication, password: String = "correct horse battery") {
+        let field = app.secureTextFields[A11y.loginPassword]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        typeSecure(password, into: field)
+        XCTAssertEqual((field.value as? String)?.count, password.count)
         app.buttons[A11y.loginSubmit].tap()
         XCTAssertTrue(app.buttons[A11y.listAdd].firstMatch.waitForExistence(timeout: 20))
     }
 
-    private func wait(_ seconds: TimeInterval) {
-        let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(value: false), object: nil)
-        _ = XCTWaiter.wait(for: [expectation], timeout: seconds)
+    private func saveToLocalFiles(in app: XCUIApplication, name: String? = nil) {
+        let save = app.buttons["Save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 20))
+        if !app.navigationBars["On My iPhone"].exists {
+            let local = app.descendants(matching: .any)["On My iPhone"].firstMatch
+            if !local.exists { app.navigationBars.buttons.element(boundBy: 0).tap() }
+            XCTAssertTrue(local.waitForExistence(timeout: 5))
+            local.tap()
+        }
+        let filename = app.textFields.firstMatch
+        if let name, filename.exists, filename.isHittable {
+            filename.tap()
+            filename.typeKey("a", modifierFlags: .command)
+            filename.typeText(name)
+        }
+        XCTAssertTrue(save.waitForExistence(timeout: 10))
+        save.tap()
+        if name != nil {
+            let keepBoth = app.buttons["Keep Both"]
+            if keepBoth.waitForExistence(timeout: 5) { keepBoth.tap() }
+        }
+    }
+
+    private func leaveAndReturn(_ app: XCUIApplication) {
+        XCUIDevice.shared.press(.home)
+        let background = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            app.state == .runningBackground || app.state == .runningBackgroundSuspended
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [background], timeout: 10), .completed)
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
     }
 }

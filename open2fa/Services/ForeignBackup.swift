@@ -1,8 +1,12 @@
 import Foundation
 import AuthenticationServices
+import UniformTypeIdentifiers
+import CoreFoundation
 
 /// Importers for other authenticators. Encrypted exports are rejected; the user exports them in the clear first.
 enum ForeignBackup {
+    static let fileTypes: [UTType] = [.json, .plainText] + [UTType(filenameExtension: "2fas", conformingTo: .data)].compactMap { $0 }
+
     static func accounts(from data: Data) throws -> [AccountData] {
         if let text = String(data: data, encoding: .utf8) {
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -30,16 +34,10 @@ enum ForeignBackup {
         var accounts: [AccountData] = []
         for line in lines where line.contains("otpauth://") {
             let url = try OTPAuthURL(string: line)
-            accounts.append(account(from: url))
+            accounts.append(try url.account())
         }
         guard !accounts.isEmpty else { throw TransferError.nothingToImport }
         return accounts
-    }
-
-    private static func account(from url: OTPAuthURL) -> AccountData {
-        let secret = url.secret.base32DecodedData ?? Data()
-        return AccountData(type: url.type, name: url.name, issuer: url.issuer, secret: secret,
-                           counter: url.counter, digits: url.digits, period: url.period, algorithm: url.algorithm, steam: url.steam)
     }
 
     private static func aegis(_ object: [String: Any]) throws -> [AccountData] {
@@ -52,15 +50,14 @@ enum ForeignBackup {
         return try entries.map { entry in
             let info = entry["info"] as? [String: Any] ?? [:]
             let secret = (info["secret"] as? String) ?? ""
-            let type = ((entry["type"] as? String) ?? "totp").lowercased() == "hotp" ? OTP_Type.HOTP : OTP_Type.TOTP
             return try make(name: entry["name"] as? String ?? "",
                             issuer: entry["issuer"] as? String ?? "",
                             secret: secret,
-                            digits: info["digits"] as? Int ?? 6,
-                            period: info["period"] as? Int ?? 30,
-                            algorithm: info["algo"] as? String,
-                            type: type,
-                            counter: info["counter"] as? UInt ?? 0)
+                            digits: info["digits"],
+                            period: info["period"],
+                            algorithm: info["algo"],
+                            type: entry["type"],
+                            counter: info["counter"])
         }
     }
 
@@ -68,43 +65,40 @@ enum ForeignBackup {
         guard let services = object["services"] as? [[String: Any]] else { throw TransferError.wrongFormat }
         return try services.compactMap { service in
             guard let otp = service["otp"] as? [String: Any] else { return nil }
-            let token = ((otp["tokenType"] as? String) ?? "TOTP").uppercased()
             return try make(name: (otp["account"] as? String) ?? (service["name"] as? String) ?? "",
                             issuer: (otp["issuer"] as? String) ?? "",
                             secret: service["secret"] as? String ?? "",
-                            digits: otp["digits"] as? Int ?? 6,
-                            period: otp["period"] as? Int ?? 30,
-                            algorithm: otp["algorithm"] as? String,
-                            type: token == "HOTP" ? .HOTP : .TOTP,
-                            counter: otp["counter"] as? UInt ?? 0)
+                            digits: otp["digits"],
+                            period: otp["period"],
+                            algorithm: otp["algorithm"],
+                            type: otp["tokenType"],
+                            counter: otp["counter"])
         }
     }
 
     private static func raivo(_ array: [[String: Any]]) throws -> [AccountData] {
         try array.map { item in
-            let kind = ((item["kind"] as? String) ?? "totp").lowercased()
             return try make(name: item["account"] as? String ?? "",
                             issuer: item["issuer"] as? String ?? "",
                             secret: item["secret"] as? String ?? "",
-                            digits: int(item["digits"]) ?? 6,
-                            period: int(item["timer"]) ?? int(item["period"]) ?? 30,
-                            algorithm: item["algorithm"] as? String,
-                            type: kind == "hotp" ? .HOTP : .TOTP,
-                            counter: UInt(int(item["counter"]) ?? 0))
+                            digits: item["digits"],
+                            period: item["timer"] ?? item["period"],
+                            algorithm: item["algorithm"],
+                            type: item["kind"],
+                            counter: item["counter"])
         }
     }
 
     private static func andOTP(_ array: [[String: Any]]) throws -> [AccountData] {
         try array.map { item in
-            let type = ((item["type"] as? String) ?? "TOTP").uppercased() == "HOTP" ? OTP_Type.HOTP : OTP_Type.TOTP
             return try make(name: item["label"] as? String ?? "",
                             issuer: item["issuer"] as? String ?? "",
                             secret: item["secret"] as? String ?? "",
-                            digits: item["digits"] as? Int ?? 6,
-                            period: item["period"] as? Int ?? 30,
-                            algorithm: item["algorithm"] as? String,
-                            type: type,
-                            counter: UInt(item["counter"] as? Int ?? 0))
+                            digits: item["digits"],
+                            period: item["period"],
+                            algorithm: item["algorithm"],
+                            type: item["type"],
+                            counter: item["counter"])
         }
     }
 
@@ -114,9 +108,9 @@ enum ForeignBackup {
         for item in items {
             guard let login = item["login"] as? [String: Any], let totp = login["totp"] as? String, !totp.isEmpty else { continue }
             if totp.contains("otpauth://") {
-                accounts.append(account(from: try OTPAuthURL(string: totp)))
-            } else if let data = totp.base32DecodedData {
-                accounts.append(AccountData(name: item["name"] as? String ?? "", issuer: "", secret: data))
+                accounts.append(try OTPAuthURL(string: totp).account())
+            } else {
+                accounts.append(try OTPAuthURL(name: item["name"] as? String ?? "", issuer: "", secret: totp).account())
             }
         }
         guard !accounts.isEmpty else { throw TransferError.nothingToImport }
@@ -128,25 +122,39 @@ enum ForeignBackup {
             return try array.compactMap { item in
                 let raw = (item["otpauth"] as? String) ?? (item["uri"] as? String) ?? ""
                 guard raw.contains("otpauth://") else { return nil }
-                return account(from: try OTPAuthURL(string: raw))
+                return try OTPAuthURL(string: raw).account()
             }
         }
         throw TransferError.wrongFormat
     }
 
-    private static func make(name: String, issuer: String, secret: String, digits: Int, period: Int,
-                             algorithm: String?, type: OTP_Type, counter: UInt) throws -> AccountData {
-        guard let data = secret.filter({ !$0.isWhitespace }).base32DecodedData else { throw TransferError.wrongFormat }
-        let hash = OTPHashAlgorithm(rawValue: (algorithm ?? "sha1").lowercased()) ?? .sha1
-        let steam = issuer.lowercased() == "steam"
-        return AccountData(type: type, name: name.isEmpty ? issuer : name, issuer: issuer, secret: data,
-                           counter: counter, digits: digits, period: period, algorithm: hash, steam: steam)
+    private static func make(name: String, issuer: String, secret: String, digits: Any?, period: Any?,
+                             algorithm: Any?, type: Any?, counter: Any?) throws -> AccountData {
+        let kind = try text(type, default: "totp").lowercased()
+        guard ["totp", "hotp", "steam"].contains(kind),
+              let hash = OTPHashAlgorithm(rawValue: try text(algorithm, default: "sha1").lowercased()),
+              let secretData = secret.base32DecodedData else { throw TransferError.wrongFormat }
+        let steam = kind == "steam" || (kind == "totp" && issuer.lowercased() == "steam")
+        let account = AccountData(type: kind == "hotp" ? .HOTP : .TOTP, name: name.isEmpty ? issuer : name,
+                                  issuer: issuer, secret: secretData, counter: try integer(counter, default: 0),
+                                  digits: try integer(digits, default: 6), period: try integer(period, default: 30),
+                                  algorithm: hash, steam: steam)
+        try account.validateOTP()
+        return account
     }
 
-    private static func int(_ value: Any?) -> Int? {
-        if let value = value as? Int { return value }
-        if let value = value as? String { return Int(value) }
-        return nil
+    private static func text(_ value: Any?, default defaultValue: String) throws -> String {
+        guard let value else { return defaultValue }
+        guard let string = value as? String else { throw TransferError.wrongFormat }
+        return string
+    }
+
+    private static func integer<T: FixedWidthInteger>(_ value: Any?, default defaultValue: T) throws -> T {
+        guard let value else { return defaultValue }
+        if let string = value as? String, let number = T(string) { return number }
+        if let raw = value as? NSNumber, CFGetTypeID(raw) != CFBooleanGetTypeID(),
+           let number = T(raw.stringValue) { return number }
+        throw TransferError.wrongFormat
     }
 }
 
@@ -167,80 +175,19 @@ enum IssuerIcon {
 }
 
 enum ExtensionBridge {
-    struct WidgetItem: Codable {
-        var issuer: String
-        var name: String
-        var favorite: Bool
-    }
-
-    struct AutofillRecord: Codable {
-        var id: String
-        var issuer: String
-        var name: String
-        var iv: Data
-        var accountData: Data
-        var cipherVersion: Int
-    }
-
     static func defaultFolder() -> URL {
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: AppGroup.id)
             ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
     }
 
-    static func writeWidget(codes: [AccountData], enabled: Bool, folder: URL = ExtensionBridge.defaultFolder()) {
-        let url = file("widget.json", folder: folder)
-        guard enabled else { try? FileManager.default.removeItem(at: url); return }
-        let items = codes.map { WidgetItem(issuer: $0.issuer, name: $0.name, favorite: $0.isFavorite) }
-        guard let data = try? JSONEncoder().encode(items) else { return }
-        try? data.write(to: url, options: .atomic)
-        protect(url)
-    }
-
-    /// Ciphertext plus the issuer and name, written only when the user turns AutoFill on.
-    static func writeAutofill(records: [AccountRecord], labels: [String: (issuer: String, name: String)], enabled: Bool, folder: URL = ExtensionBridge.defaultFolder(), updatesCredentialStore: Bool = true) {
-        let url = file("autofill.json", folder: folder)
-        guard enabled else {
-            try? FileManager.default.removeItem(at: url)
-            if updatesCredentialStore, #available(iOS 18.0, *) {
-                Task { try? await ASCredentialIdentityStore.shared.removeAllCredentialIdentities() }
-            }
-            return
+    /// This build has no WidgetKit or AutoFill extension. Remove metadata left by older builds.
+    static func cleanObsoleteMetadata(in folder: URL, clearIdentities: Bool) async throws {
+        for name in ["widget.json", "autofill.json"] {
+            do { try FileManager.default.removeItem(at: folder.appendingPathComponent(name)) }
+            catch let error as CocoaError where error.code == .fileNoSuchFile { continue }
         }
-        let payload = records.filter(\.isLive).map { record in
-            let label = labels[record.id]
-            return AutofillRecord(id: record.id, issuer: label?.issuer ?? "", name: label?.name ?? "",
-                                  iv: record.iv, accountData: record.accountData, cipherVersion: record.cipherVersion)
+        if clearIdentities, #available(iOS 18.0, *) {
+            try await ASCredentialIdentityStore.shared.removeAllCredentialIdentities()
         }
-        guard let data = try? JSONEncoder().encode(payload) else { return }
-        try? data.write(to: url, options: .atomic)
-        protect(url)
-        if updatesCredentialStore, #available(iOS 18.0, *) {
-            let identities: [ASCredentialIdentity] = payload.map { item in
-                let service = item.issuer.isEmpty ? item.name : item.issuer
-                return ASOneTimeCodeCredentialIdentity(
-                    serviceIdentifier: ASCredentialServiceIdentifier(identifier: service, type: .domain),
-                    label: item.name.isEmpty ? service : item.name,
-                    recordIdentifier: item.id
-                )
-            }
-            Task { try? await ASCredentialIdentityStore.shared.replaceCredentialIdentities(identities) }
-        }
-    }
-
-    static func readWidget(folder: URL = ExtensionBridge.defaultFolder()) -> [WidgetItem] {
-        guard let data = try? Data(contentsOf: file("widget.json", folder: folder)),
-              let items = try? JSONDecoder().decode([WidgetItem].self, from: data) else { return [] }
-        return items
-    }
-
-    private static func file(_ name: String, folder: URL) -> URL {
-        folder.appendingPathComponent(name)
-    }
-
-    private static func protect(_ url: URL) {
-        try? FileManager.default.setAttributes(
-            [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
-            ofItemAtPath: url.path
-        )
     }
 }

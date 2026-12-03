@@ -24,6 +24,9 @@ final class Base32Tests: XCTestCase {
         XCTAssertNil("!!".base32DecodedData)
         XCTAssertNil("".base32DecodedData)
         XCTAssertNil("====".base32DecodedData)
+        for invalid in ["A", "ABC", "ABCDEF", "MY=", "MY=======", "M=Y=====", "MZXW6YTB=", "ß"] {
+            XCTAssertNil(invalid.base32DecodedData, invalid)
+        }
     }
 
     func testEncodeOmitsPaddingAndRoundTrips() {

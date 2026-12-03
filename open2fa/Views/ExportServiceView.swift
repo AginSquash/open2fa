@@ -18,7 +18,7 @@ struct ExportServiceView: View {
     @State private var secret: String = ""
     @State private var QRImage: Image?
     @State private var readFailed = false
-    @State private var qrFailed = false
+    @State private var qrError: String?
     @Binding var isCloseExport: Bool
     
     var verticalPadding: CGFloat {
@@ -60,8 +60,8 @@ struct ExportServiceView: View {
                                     .scaledToFit()
                                     .frame(height: geometry.size.height/2, alignment: .center)
                                     .padding(.vertical, verticalPadding)
-                            } else if qrFailed {
-                                Text("Could not build the QR code")
+                            } else if let qrError {
+                                Text(qrError)
                                     .foregroundColor(.secondary)
                             }
                             Spacer()
@@ -103,15 +103,21 @@ struct ExportServiceView: View {
     }
     
     func getQRCode(cs: AccountData) {
-        let exportText = OTPAuthURL(name: cs.name, issuer: cs.issuer, secret: cs.secret.base32EncodedString,
+        let otpURL = OTPAuthURL(name: cs.name, issuer: cs.issuer, secret: cs.secret.base32EncodedString,
                                     digits: cs.digits, period: cs.period, algorithm: cs.algorithm,
-                                    type: cs.type, counter: cs.counter, steam: cs.steam).uri
-        guard let image = QRImageEncoder.image(for: exportText, size: 500) else {
-            qrFailed = true
+                                    type: cs.type, counter: cs.counter, steam: cs.steam)
+        let exportText: String
+        do { exportText = try otpURL.uri } catch {
+            qrError = error.localizedDescription
             QRImage = nil
             return
         }
-        qrFailed = false
+        guard let image = QRImageEncoder.image(for: exportText, size: 500) else {
+            qrError = String(localized: "Could not build the QR code")
+            QRImage = nil
+            return
+        }
+        qrError = nil
         self.QRImage = Image(uiImage: image)
     }
 

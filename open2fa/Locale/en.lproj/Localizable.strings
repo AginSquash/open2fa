@@ -251,3 +251,23 @@
 "Could not save the key in the Keychain. %@" = "Could not save the key in the Keychain. %@";
 
 "Could not remove the key from the Keychain. %@" = "Could not remove the key from the Keychain. %@";
+
+"This backup version is not supported." = "This backup version is not supported.";
+"This backup exceeds the 32 MB limit." = "This backup exceeds the 32 MB limit.";
+"The vault changed. Review the import again." = "The vault changed. Review the import again.";
+"Updated accounts: %d" = "Updated accounts: %d";
+"Skipped accounts: %d" = "Skipped accounts: %d";
+"Skipped accounts: %lld" = "Skipped accounts: %lld";
+"Unreadable accounts: %lld" = "Unreadable accounts: %lld";
+"New accounts: %lld" = "New accounts: %lld";
+"Update %@" = "Update %@";
+"Backup password" = "Backup password";
+"Select file" = "Select file";
+"Read backup" = "Read backup";
+"Review import" = "Review import";
+"Conflicting copies or previously deleted accounts were skipped." = "Conflicting copies or previously deleted accounts were skipped.";
+"New vault" = "New vault";
+"Use the backup password for the new vault, or choose a new password." = "Use the backup password for the new vault, or choose a new password.";
+"Confirm import" = "Confirm import";
+"Use an Open2FA backup to export Steam Guard accounts." = "Use an Open2FA backup to export Steam Guard accounts.";
+"Could not import the Google Authenticator QR code." = "Could not import the Google Authenticator QR code.";

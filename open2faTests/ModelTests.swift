@@ -68,9 +68,9 @@ final class ModelTests: AppTestCase {
     }
 
     func testGAuthSummaryLineCount() {
-        XCTAssertEqual(GAuthImportResult(imported: 2, skippedHOTP: 0, failed: 0).summary.split(separator: "\n").count, 1)
-        XCTAssertEqual(GAuthImportResult(imported: 2, skippedHOTP: 1, failed: 0).summary.split(separator: "\n").count, 2)
-        XCTAssertEqual(GAuthImportResult(imported: 2, skippedHOTP: 1, failed: 3).summary.split(separator: "\n").count, 3)
+        XCTAssertEqual(GAuthImportResult(imported: 2, skipped: 0, failed: 0).summary.split(separator: "\n").count, 1)
+        XCTAssertEqual(GAuthImportResult(imported: 2, skipped: 1, failed: 0).summary.split(separator: "\n").count, 2)
+        XCTAssertEqual(GAuthImportResult(imported: 2, skipped: 1, failed: 3).summary.split(separator: "\n").count, 3)
     }
 
     func testIssuerIcons() {

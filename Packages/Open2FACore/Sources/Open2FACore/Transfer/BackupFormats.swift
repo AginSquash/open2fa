@@ -112,7 +112,7 @@ public struct CoreOpen2FA_AccountData: Identifiable, Codable, Equatable, Sendabl
 extension AccountData {
     public init?(_ coreData: CoreOpen2FA_AccountData) {
         guard let secret = coreData.secret.base32DecodedData else { return nil }
-        self.init(type: coreData.type, name: coreData.name, issuer: coreData.issuer, secret: secret,
+        self.init(id: coreData.id.uuidString, type: coreData.type, name: coreData.name, issuer: coreData.issuer, secret: secret,
                   counter: coreData.counter, created: coreData.date)
     }
 }

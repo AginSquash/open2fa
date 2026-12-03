@@ -57,9 +57,14 @@ class ExportViewModel: ObservableObject {
     }
     
     func exportHandler(_ result: Result<URL, any Error>) {
+        guard encryptedFile != nil else { return }
+        defer {
+            encryptedFile = nil
+            showExportView = false
+        }
         switch result {
-        case .success(let success):
-            _debugPrint(success.absoluteURL)
+        case .success:
+            app.settings?.backupFileSaved()
             passwordEntered = ""
             showSuccessAlert()
         case .failure(let error):

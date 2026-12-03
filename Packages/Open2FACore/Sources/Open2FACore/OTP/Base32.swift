@@ -3,24 +3,36 @@ import Foundation
 extension String {
     /// RFC 4648 base32, case-insensitive, padding optional.
     public var base32DecodedData: Data? {
-        let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567")
-        var values = [UInt8: UInt8]()
-        for (index, character) in alphabet.enumerated() {
-            values[UInt8(character.asciiValue ?? 0)] = UInt8(index)
-        }
-        let cleaned = uppercased().filter { $0 != "=" && !$0.isWhitespace }
         var buffer = 0
         var bits = 0
+        var symbols = 0
+        var padding = 0
         var output = Data()
-        for byte in cleaned.utf8 {
-            guard let value = values[byte] else { return nil }
+        for character in self where !character.isWhitespace {
+            if character == "=" {
+                padding += 1
+                continue
+            }
+            guard padding == 0, let ascii = character.asciiValue else { return nil }
+            let value: UInt8
+            switch ascii {
+            case 65...90: value = ascii - 65
+            case 97...122: value = ascii - 97
+            case 50...55: value = ascii - 50 + 26
+            default: return nil
+            }
+            symbols += 1
             buffer = (buffer << 5) | Int(value)
             bits += 5
             if bits >= 8 {
                 bits -= 8
-                output.append(UInt8((buffer >> bits) & 0xff))
+                output.append(UInt8(buffer >> bits))
+                buffer &= (1 << bits) - 1
             }
         }
+        let remainder = symbols % 8
+        guard [0, 2, 4, 5, 7].contains(remainder),
+              padding == 0 || (remainder != 0 && padding == 8 - remainder) else { return nil }
         return output.isEmpty ? nil : output
     }
 }

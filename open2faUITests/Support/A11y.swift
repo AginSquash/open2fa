@@ -13,6 +13,7 @@ enum A11y {
     static let listUndecryptable = "list.undecryptableBanner"
     static let listBackup = "list.backupBanner"
     static let listBackupDismiss = "list.backupDismiss"
+    static let menuCopy = "menu.copy"
     static let menuNext = "menu.next"
     static let menuFavorite = "menu.favorite"
     static let menuEdit = "menu.edit"

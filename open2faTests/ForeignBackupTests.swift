@@ -80,9 +80,36 @@ final class ForeignBackupTests: XCTestCase {
         let account = try XCTUnwrap(try ForeignBackup.accounts(from: Data(json.utf8)).first)
         XCTAssertEqual(account.type, .HOTP)
         XCTAssertEqual(account.counter, 6)
-        XCTAssertTrue(account.steam)
+        XCTAssertFalse(account.steam)
         XCTAssertEqual(account.name, "Steam")
         XCTAssertEqual(account.algorithm, .sha256)
+    }
+
+    func testForeignFormatsRejectUnrepresentableParameters() {
+        let invalid = [
+            #"[{"secret":"MY","label":"A","counter":-1}]"#,
+            #"[{"kind":"hotp","secret":"MY","account":"A","counter":"18446744073709551616"}]"#,
+            #"[{"secret":"MY","label":"A","digits":true}]"#,
+            #"[{"secret":"MY","label":"A","algorithm":"MD5"}]"#,
+            #"{"db":{"entries":[{"type":"unknown","name":"A","info":{"secret":"MY"}}]}}"#,
+            #"{"services":[{"name":"A","secret":"MY","otp":{"period":301}}]}"#,
+            #"{"items":[{"name":"A","login":{"totp":"!!!"}}]}"#
+        ]
+        for json in invalid {
+            XCTAssertThrowsError(try ForeignBackup.accounts(from: Data(json.utf8)), json)
+        }
+    }
+
+    func testExplicitSteamEntryUsesThirtySecondClock() throws {
+        let json = #"{"db":{"entries":[{"type":"steam","name":"A","info":{"secret":"MY======","period":80,"digits":5}}]}}"#
+        let account = try XCTUnwrap(try ForeignBackup.accounts(from: Data(json.utf8)).first)
+        let now = Date(timeIntervalSince1970: 57)
+        let row = AccountCurrentCode(account, currentCode: account.code(at: now), now: now)
+        XCTAssertTrue(account.steam)
+        XCTAssertEqual(row.period, 30)
+        XCTAssertEqual(row.remaining(at: now), 3)
+        XCTAssertEqual(row.counter, 1)
+        XCTAssertEqual(row.upcomingCode, account.code(at: Date(timeIntervalSince1970: 60)))
     }
 
     func testRejectsBadSecretsAndUnknownShapes() {

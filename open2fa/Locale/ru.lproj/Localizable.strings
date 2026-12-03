@@ -255,3 +255,23 @@
 "Could not save the key in the Keychain. %@" = "Не удалось сохранить ключ в Связке ключей. %@";
 
 "Could not remove the key from the Keychain. %@" = "Не удалось удалить ключ из Связки ключей. %@";
+
+"This backup version is not supported." = "Эта версия резервной копии не поддерживается.";
+"This backup exceeds the 32 MB limit." = "Размер резервной копии превышает 32 МБ.";
+"The vault changed. Review the import again." = "Хранилище изменилось. Проверьте импорт ещё раз.";
+"Updated accounts: %d" = "Обновлено аккаунтов: %d";
+"Skipped accounts: %d" = "Пропущено аккаунтов: %d";
+"Skipped accounts: %lld" = "Пропущено аккаунтов: %lld";
+"Unreadable accounts: %lld" = "Нечитаемых аккаунтов: %lld";
+"New accounts: %lld" = "Новых аккаунтов: %lld";
+"Update %@" = "Обновить %@";
+"Backup password" = "Пароль резервной копии";
+"Select file" = "Выбрать файл";
+"Read backup" = "Прочитать копию";
+"Review import" = "Предпросмотр импорта";
+"Conflicting copies or previously deleted accounts were skipped." = "Конфликтующие копии и ранее удалённые аккаунты пропущены.";
+"New vault" = "Новое хранилище";
+"Use the backup password for the new vault, or choose a new password." = "Для нового хранилища можно использовать пароль резервной копии или задать другой.";
+"Confirm import" = "Подтвердить импорт";
+"Use an Open2FA backup to export Steam Guard accounts." = "Для экспорта аккаунтов Steam Guard используйте резервную копию Open2FA.";
+"Could not import the Google Authenticator QR code." = "Не удалось импортировать QR-код Google Authenticator.";

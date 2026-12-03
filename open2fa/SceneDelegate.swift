@@ -12,6 +12,7 @@ import SwiftUI
 class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     var window: UIWindow?
+    private weak var appModel: AppModel?
     private var privacyShield: UIView?
     private var phase = ScenePhaseShim.background
 
@@ -49,13 +50,15 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                     let (dependencies, cloud, _) = UITestLaunch.dependencies(for: launch)
                     Task { @MainActor in
                         await UITestLaunch.seed(dependencies, cloud: cloud, launch: launch)
-                        window.rootViewController = UIHostingController(rootView: RootView(app: AppModel(dependencies: dependencies)))
+                        self.showApp(AppModel(dependencies: dependencies), in: window)
+                        self.open(connectionOptions.urlContexts)
                         self.updatePrivacyShield()
+                        if let fixture = launch.twoFASFixture { self.presentFixture(fixture, in: window) }
                     }
                     return
                 }
 #endif
-                window.rootViewController = UIHostingController(rootView: RootView(app: AppModel(dependencies: .live)))
+                showApp(AppModel(dependencies: .live), in: window)
             }
             install(window, in: windowScene)
             if !connectionOptions.urlContexts.isEmpty {
@@ -64,13 +67,33 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         }
     }
 
+#if DEBUG
+    private func presentFixture(_ id: UUID, in window: UIWindow) {
+        let documents = URL.documentsDirectory
+        let fixture = documents.appending(path: "Open2FATest-\(id.uuidString).2fas")
+        let json = #"{"services":[{"secret":"MY======","name":"Picker account","otp":{"issuer":"UI fixture","tokenType":"TOTP"}}]}"#
+        do {
+            try Data(json.utf8).write(to: fixture)
+            let picker = UIDocumentPickerViewController(forExporting: [fixture], asCopy: true)
+            window.rootViewController?.present(picker, animated: false)
+        } catch {
+            assertionFailure("Could not prepare the 2FAS picker test fixture")
+        }
+    }
+#endif
+
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
         open(URLContexts)
     }
 
+    private func showApp(_ app: AppModel, in window: UIWindow) {
+        appModel = app
+        window.rootViewController = UIHostingController(rootView: RootView(app: app))
+    }
+
     private func open(_ contexts: Set<UIOpenURLContext>) {
         guard let url = contexts.first?.url else { return }
-        NotificationCenter.default.post(name: .openBackupRequested, object: url)
+        appModel?.receiveBackup(url)
     }
 
     private func install(_ window: UIWindow, in scene: UIWindowScene) {

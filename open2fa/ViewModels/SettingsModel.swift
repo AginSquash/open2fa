@@ -19,8 +19,6 @@ final class SettingsModel {
     var showDeleteCloudConfirm = false
     var cloudErrorMessage: String?
     var hideCodesUntilTap = false
-    var widgetNamesEnabled = false
-    var autofillEnabled = false
     var backupReminder = false
 
     private var isRollbackKeychain = false
@@ -43,8 +41,6 @@ final class SettingsModel {
         isEnableLocalKeychain = UserDefaultsService.get(key: .storageLocalKeychainEnable)
         isEnableCloudSync = UserDefaultsService.get(key: .cloudSync) && (try? vault.storage.cloudBinding()) != nil
         hideCodesUntilTap = UserDefaultsService.bool(.hideCodesUntilTap)
-        widgetNamesEnabled = UserDefaultsService.bool(.widgetNames)
-        autofillEnabled = UserDefaultsService.bool(.autofill)
         backupReminder = Self.shouldRemindBackup()
         startupTask = Task {
             await sync.refreshAccountStatus()
@@ -270,34 +266,17 @@ final class SettingsModel {
         try repository.check(operation)
         let file = try await VaultService.sealBackup(accounts: accounts, password: password)
         try repository.check(operation)
+        return (file, accounts.count, operation)
+    }
+
+    func backupFileSaved() {
         UserDefaultsService.set(Date(), for: .lastBackup)
         backupReminder = false
-        return (file, accounts.count, operation)
     }
 
     func setHideCodes(_ value: Bool) {
         hideCodesUntilTap = value
         UserDefaultsService.set(value, for: .hideCodesUntilTap)
-    }
-
-    func setWidgetNames(_ value: Bool) {
-        widgetNamesEnabled = value
-        UserDefaultsService.set(value, for: .widgetNames)
-        ExtensionBridge.writeWidget(codes: repository.lastAccounts, enabled: value, folder: extensionFolder)
-    }
-
-    func setAutofill(_ value: Bool) {
-        let records: [AccountRecord]
-        do {
-            records = try value ? vault.storage.accounts() : []
-        } catch {
-            cloudErrorMessage = VaultUnlockError.needsRecovery.userFacingMessage
-            return
-        }
-        autofillEnabled = value
-        UserDefaultsService.set(value, for: .autofill)
-        let labels = Dictionary(uniqueKeysWithValues: repository.lastAccounts.map { ($0.id, (issuer: $0.issuer, name: $0.name)) })
-        ExtensionBridge.writeAutofill(records: records, labels: labels, enabled: value, folder: extensionFolder)
     }
 
     func dismissBackupReminder() {

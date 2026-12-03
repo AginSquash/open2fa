@@ -24,6 +24,9 @@ enum AccountEditorError: LocalizedError {
 }
 
 enum TransferError: LocalizedError {
+    case unsupportedVersion
+    case tooLarge
+    case importChanged
     case readFailed
     case wrongPassword
     case wrongFormat
@@ -32,6 +35,12 @@ enum TransferError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
+        case .unsupportedVersion:
+            return String(localized: "This backup version is not supported.")
+        case .tooLarge:
+            return String(localized: "This backup exceeds the 32 MB limit.")
+        case .importChanged:
+            return String(localized: "The vault changed. Review the import again.")
         case .readFailed:
             return String(localized: "Unable to read file")
         case .wrongPassword:

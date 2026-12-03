@@ -3,7 +3,7 @@ import XCTest
 
 final class QRTests: XCTestCase {
     func testRenderThenDecodeRoundTrip() throws {
-        let uri = OTPAuthURL(name: "alice", issuer: "Acme", secret: "JBSWY3DPEHPK3PXP", digits: 8, period: 60, algorithm: .sha256).uri
+        let uri = try OTPAuthURL(name: "alice", issuer: "Acme", secret: "JBSWY3DPEHPK3PXP", digits: 8, period: 60, algorithm: .sha256).uri
         let image = try XCTUnwrap(QRImageDecoder.render(uri))
         XCTAssertEqual(QRImageDecoder.decode(image), [uri])
     }

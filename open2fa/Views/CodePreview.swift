@@ -45,7 +45,13 @@ struct CodePreview: View {
                     .font(canCopy ? .system(size: 21).monospacedDigit() : .system(size: 15))
                     .foregroundColor(canCopy ? .primary : .secondary)
                     .contentTransition(.numericText())
-        .animation(reduceMotion ? nil : .snappy, value: code.currentCode)
+                    .animation(reduceMotion ? nil : .snappy, value: code.currentCode)
+                if let next = code.upcomingCode, !hideCodes || revealed {
+                    Text(next)
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("code.next")
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .opacity(isCopied ? 0 : 1)
@@ -56,7 +62,9 @@ struct CodePreview: View {
         }
         .animation(.easeInOut(duration: 0.15), value: isCopied)
         .contentShape(Rectangle())
-        .frame(height: 40)
+        .frame(minHeight: 40)
+        .onChange(of: hideCodes) { revealed = false }
+        .onDisappear { revealed = false }
         .onTapGesture { if canCopy { copy() } }
         .sensoryFeedback(.success, trigger: copyTick)
         .accessibilityElement(children: .ignore)
@@ -81,9 +89,7 @@ struct CodePreview: View {
             revealed = true
             return
         }
-        guard let value = code.currentCode else { return }
-        // The code is useless after this step ends; do not leave it on the pasteboard longer.
-        SensitivePasteboard.copy(value, lifetime: code.remaining(at: Date()) + 1)
+        guard SensitivePasteboard.copy(code, at: Date()) else { return }
         copyTick += 1
         isCopied = true
         Task {
@@ -94,11 +100,32 @@ struct CodePreview: View {
 }
 
 enum SensitivePasteboard {
+    static func expiration(for type: OTP_Type, step: Int, period: Int, at date: Date) -> Date? {
+        if type == .HOTP { return date.addingTimeInterval(30) }
+        let start = Double(step) * Double(period)
+        let end = start + Double(period)
+        guard period > 0, date.timeIntervalSince1970 >= start, date.timeIntervalSince1970 < end else { return nil }
+        return Date(timeIntervalSince1970: end)
+    }
+
+    @discardableResult
+    static func copy(_ code: AccountCurrentCode, at date: Date) -> Bool {
+        guard let value = code.currentCode,
+              let expiry = expiration(for: code.type, step: code.counter, period: code.period, at: date) else { return false }
+        copy(value, expires: expiry)
+        return true
+    }
+
     static func copy(_ value: String, lifetime: TimeInterval = 60) {
+        copy(value, expires: Date().addingTimeInterval(lifetime))
+    }
+
+    static func copy(_ value: String, expires: Date) {
+        guard expires > Date() else { return }
         UIPasteboard.general.setItems(
             [[UIPasteboard.typeAutomatic: value]],
             options: [
-                .expirationDate: Date().addingTimeInterval(lifetime),
+                .expirationDate: expires,
                 .localOnly: true
             ]
         )

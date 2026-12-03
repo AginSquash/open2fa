@@ -45,7 +45,7 @@ extension AccountCurrentCode {
         self.issuer = accountData.issuer
         self.creation_date = accountData.creation_date
         self.currentCode = currentCode
-        self.period = accountData.period
+        self.period = accountData.effectivePeriod
         self.digits = accountData.digits
         self.algorithm = accountData.algorithm
         self.counter = accountData.counter(at: now)
@@ -59,6 +59,8 @@ extension AccountCurrentCode {
     /// Seconds left in the current step, fractional (drives the ring).
     func remaining(at date: Date) -> Double {
         let p = Double(max(period, 1))
-        return p - date.timeIntervalSince1970.truncatingRemainder(dividingBy: p)
+        let seconds = date.timeIntervalSince1970
+        guard seconds >= 0, seconds.isFinite else { return 0 }
+        return p - seconds.truncatingRemainder(dividingBy: p)
     }
 }

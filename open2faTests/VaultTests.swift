@@ -218,7 +218,7 @@ final class VaultTests: AppTestCase {
         let app = AppModel(dependencies: deps)
         try await app.unlock(password: password, saveKey: false, enforcePolicy: false)
         let result = app.editor?.importFromGAuth(gauthString: url)
-        XCTAssertEqual(result, GAuthImportResult(imported: 2, skippedHOTP: 0, failed: 0))
+        XCTAssertEqual(result, GAuthImportResult(imported: 2, skipped: 0, failed: 0))
 
         let row = try XCTUnwrap(app.codes.codes.first { $0.name == "sha" })
         XCTAssertEqual(row.digits, 8)

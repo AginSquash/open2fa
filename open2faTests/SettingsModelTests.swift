@@ -195,10 +195,7 @@ final class SettingsModelTests: AppTestCase {
     func testFilesAndExport() async throws {
         let settings = try await makeSettings()
         settings.setHideCodes(true)
-        settings.setWidgetNames(true)
-        settings.setAutofill(true)
         XCTAssertTrue(UserDefaultsService.bool(.hideCodesUntilTap))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: env.folder.appendingPathComponent("widget.json").path))
         do {
             _ = try await settings.exportBackup(password: "nope")
             XCTFail()
@@ -214,6 +211,8 @@ final class SettingsModelTests: AppTestCase {
         let exported = try await XCTUnwrap(app.settings).exportBackup(password: TestVault.password)
         let opened = try await BackupReader.accounts(from: JSONEncoder().encode(exported.file), password: TestVault.password)
         XCTAssertEqual(opened.count, exported.count)
+        XCTAssertNil(UserDefaultsService.date(.lastBackup))
+        app.settings?.backupFileSaved()
         XCTAssertNotNil(UserDefaultsService.date(.lastBackup))
         XCTAssertFalse(app.settings?.backupReminder ?? true)
 

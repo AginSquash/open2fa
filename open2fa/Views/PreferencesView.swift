@@ -70,10 +70,6 @@ private struct PreferencesForm: View {
                     }
                     Toggle("Hide codes until tapped", isOn: Binding(get: { settings.hideCodesUntilTap }, set: { settings.setHideCodes($0) }))
                         .accessibilityIdentifier("prefs.hideCodes")
-                    Toggle("Show account names on the widget", isOn: Binding(get: { settings.widgetNamesEnabled }, set: { settings.setWidgetNames($0) }))
-                        .accessibilityIdentifier("prefs.widgetNames")
-                    Toggle("Allow AutoFill", isOn: Binding(get: { settings.autofillEnabled }, set: { settings.setAutofill($0) }))
-                        .accessibilityIdentifier("prefs.autofill")
                     NavigationLink(destination: TimeoutSettingsView()) {
                         HStack {
                             Text("Session timeout")
@@ -99,7 +95,7 @@ private struct PreferencesForm: View {
                     #endif
                 }.layoutPriority(1)
                 ) {
-                    ForEach(Array(app.codes.codes.enumerated()), id: \.element) { index, c in
+                    ForEach(app.codes.codes) { c in
                         HStack {
                             VStack(alignment: .leading) {
                                 if c.issuer.isNotEmpty() {
@@ -123,7 +119,7 @@ private struct PreferencesForm: View {
                         }
                         .swipeActions {
                             Button(action: {
-                                callAlert(at: index)
+                                chosenForDelete = c
                             }) {
                                 Text("Delete")
                             }
@@ -183,14 +179,13 @@ private struct PreferencesForm: View {
               message: Text("This action is irreversible"),
               primaryButton:
                 .destructive(Text("Delete"), action: {
-                    self.app.editor?.delete(id: codeDelete.id)
+                    do {
+                        guard let editor = app.editor else { throw AccountEditorError.locked }
+                        try editor.delete(id: codeDelete.id)
+                    } catch { settings.cloudErrorMessage = error.localizedDescription }
                     self.chosenForDelete = nil
                 }),
                 secondaryButton: .cancel())
-    }
-    
-    func callAlert(at offset: Int) {
-        self.chosenForDelete = app.codes.codes[offset]
     }
     
     func getWrappedDate(date: Date) -> String {

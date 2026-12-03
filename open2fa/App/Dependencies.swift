@@ -56,6 +56,14 @@ final class Dependencies {
     }
 
     func bootstrap() {
+        let hadAutoFill = UserDefaultsService.bool(.autofill)
+        Task {
+            do {
+                try await ExtensionBridge.cleanObsoleteMetadata(in: extensionFolder, clearIdentities: hadAutoFill)
+                UserDefaultsService.set(false, for: .widgetNames)
+                UserDefaultsService.set(false, for: .autofill)
+            } catch { _debugPrint("Extension metadata cleanup will retry at startup") }
+        }
         switch vault.state() {
         case .needsRecovery, .keychainUnavailable: return
         default: break
@@ -74,6 +82,7 @@ final class Dependencies {
 #if DEBUG
 struct UITestLaunch {
     var seedPassword: String?
+    var twoFASFixture: UUID?
     var accounts: [SeedAccount] = []
     var brokenCount = 0
     var biometrics: BiometricsMode = .none
@@ -119,6 +128,7 @@ struct UITestLaunch {
         }
         var launch = UITestLaunch()
         launch.seedPassword = value(after: "-uiSeedPassword")
+        launch.twoFASFixture = value(after: "-uiTwoFASFixture").flatMap(UUID.init(uuidString:))
         launch.brokenCount = Int(value(after: "-uiBroken") ?? "") ?? 0
         launch.lockTimeout = Double(value(after: "-uiLockTimeout") ?? "")
         switch value(after: "-uiBiometrics") {

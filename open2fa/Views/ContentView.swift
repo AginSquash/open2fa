@@ -22,6 +22,7 @@ struct ContentView: View {
     @State private var query = ""
     @State private var isSearching = false
     @State private var selection: String?
+    @State private var actionError: String?
     @State private var pendingDelete: AccountCurrentCode?
 
     private var visibleCodes: [AccountCurrentCode] {
@@ -54,10 +55,13 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: .preferencesRequested)) { _ in
             if path.last != .preferences { path.append(.preferences) }
         }
+        .alert("Error", isPresented: Binding(get: { actionError != nil }, set: { if !$0 { actionError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(actionError ?? "") }
         .alert(item: $pendingDelete) { code in
             Alert(title: Text("Are you sure want to delete \(code.name)?"),
                   message: Text("This action is irreversible"),
-                  primaryButton: .destructive(Text("Delete")) { app.editor?.delete(id: code.id) },
+                  primaryButton: .destructive(Text("Delete")) { perform { try $0.delete(id: code.id) } },
                   secondaryButton: .cancel())
         }
     }
@@ -163,7 +167,7 @@ struct ContentView: View {
         guard query.isEmpty else { return }
         var ids = visibleCodes.map(\.id)
         ids.move(fromOffsets: indices, toOffset: destination)
-        try? app.editor?.move(idsInOrder: ids)
+        perform { try $0.move(idsInOrder: ids) }
     }
 
     @ViewBuilder
@@ -186,17 +190,23 @@ struct ContentView: View {
             .accessibilityIdentifier("menu.delete")
     }
 
+    private func perform(_ action: (AccountEditorModel) throws -> Void) {
+        do {
+            guard let editor = app.editor else { throw AccountEditorError.locked }
+            try action(editor)
+        } catch { actionError = error.localizedDescription }
+    }
+
     private func advance(_ id: String) {
-        try? app.editor?.advanceHOTP(id: id)
+        perform { try $0.advanceHOTP(id: id) }
     }
 
     private func favorite(_ code: AccountCurrentCode) {
-        try? app.editor?.setFavorite(id: code.id, !code.isFavorite)
+        perform { try $0.setFavorite(id: code.id, !code.isFavorite) }
     }
 
     private func copy(_ code: AccountCurrentCode) {
-        guard let value = code.currentCode else { return }
-        SensitivePasteboard.copy(value, lifetime: code.remaining(at: Date()) + 1)
+        SensitivePasteboard.copy(code, at: Date())
     }
 
     /// With a single search result and nothing selected, Return copies it.
@@ -223,14 +233,7 @@ struct CodeRow: View {
                 TimeLeftView(period: code.period, paused: paused)
                     .frame(width: 30, height: 30)
             }
-            VStack(alignment: .leading, spacing: 0) {
-                CodePreview(code: code)
-                if let next = code.upcomingCode {
-                    Text(next)
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-            }
+            CodePreview(code: code)
             if favorite {
                 Image(systemName: "star.fill")
                     .font(.caption)

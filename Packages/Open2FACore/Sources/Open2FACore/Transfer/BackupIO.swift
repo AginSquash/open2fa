@@ -3,70 +3,91 @@ import CryptoSwift
 
 public enum BackupReadError: Error, Equatable, Sendable {
     case wrongFormat
+    case unsupportedVersion
     case wrongPassword
+    case tooLarge
+}
+
+public struct DecodedBackup: Sendable {
+    public let accounts: [AccountData]
+    public let skipped: Int
+    public let isLegacy: Bool
 }
 
 public enum BackupReader {
+    public static let byteLimit = 32 * 1024 * 1024
+
     public static func accounts(from data: Data, password: String) async throws -> [AccountData] {
-        if let file = try? JSONDecoder().decode(AccountsFileStruct.self, from: data) {
-            return try await decryptCurrent(file, password: password)
-        }
-        if let legacy = try? JSONDecoder().decode(CodesFile_legacy.self, from: data) {
-            guard let rows = decryptLegacy(legacy, password: password) else { throw BackupReadError.wrongPassword }
-            return rows.compactMap(AccountData.init)
-        }
-        throw BackupReadError.wrongFormat
+        try await read(data, password: password).accounts
     }
 
-    private static func decryptCurrent(_ file: AccountsFileStruct, password: String) async throws -> [AccountData] {
-        if let kdf = file.exportKDF {
-            guard kdf.iterations == BackupWriter.iterations,
-                  let salt = Data(base64Encoded: kdf.salt),
-                  let accountsEncrypted = file.accounts,
-                  let key = try? await FileCrypto.deriveKey(password: password, salt: salt, iterations: kdf.iterations) else {
+    public static func read(_ data: Data, password: String) async throws -> DecodedBackup {
+        guard data.count <= byteLimit else { throw BackupReadError.tooLarge }
+        struct Version: Decodable { let core_version: String }
+        let decoder = JSONDecoder()
+        guard let version = try? decoder.decode(Version.self, from: data),
+              let first = version.core_version.split(separator: ".").first,
+              let major = Int(first) else { throw BackupReadError.wrongFormat }
+        switch major {
+        case 1...6:
+            guard let file = try? decoder.decode(CodesFile_legacy.self, from: data),
+                  let codes = file.codes, !codes.isEmpty, codes.count.isMultiple(of: AES.blockSize),
+                  file.IV.utf8.count == AES.blockSize else { throw BackupReadError.wrongFormat }
+            let bytes: [UInt8]
+            do { bytes = try AES(key: password.md5(), iv: file.IV).decrypt([UInt8](codes)) }
+            catch { throw BackupReadError.wrongPassword }
+            // CBC has no authenticator. Invalid padding or undecodable plaintext can also indicate a wrong password.
+            guard let values = try? decoder.decode([Lossy<CoreOpen2FA_AccountData>].self, from: Data(bytes)) else {
                 throw BackupReadError.wrongPassword
             }
-            guard let decrypted = FileCrypto.open(iv: Data(file.iv), payload: accountsEncrypted, key: key,
-                                                  cipherVersion: KDFParams.current.cipherVersion, aad: BackupWriter.backupAAD),
-                  let accounts = try? JSONDecoder().decode([AccountData].self, from: decrypted) else {
-                throw BackupReadError.wrongPassword
+            return rows(values.compactMap { $0.value.flatMap(AccountData.init) }, total: values.count, legacy: true)
+        case 7, 8:
+            guard let file = try? decoder.decode(AccountsFileStruct.self, from: data) else { throw BackupReadError.wrongFormat }
+            let plain: Data
+            if major == 8 {
+                guard let kdf = file.exportKDF, file.publicEncryptData == nil, kdf.iterations == BackupWriter.iterations,
+                      let salt = Data(base64Encoded: kdf.salt), salt.count == 16,
+                      file.iv.count == 12, let payload = file.accounts, payload.count > 16,
+                      file.accountsCipherVersion == nil || file.accountsCipherVersion == 2 else { throw BackupReadError.wrongFormat }
+                let key = try await FileCrypto.deriveKey(password: password, salt: salt, iterations: kdf.iterations)
+                guard let opened = FileCrypto.open(iv: Data(file.iv), payload: payload, key: key,
+                                                   cipherVersion: 2, aad: BackupWriter.backupAAD) else { throw BackupReadError.wrongPassword }
+                plain = opened
+            } else {
+                guard file.exportKDF == nil, let metadata = file.publicEncryptData, KDFParams.isAllowed(metadata.kdfParams),
+                      let salt = FileCrypto.saltData(stored: metadata.salt, isBase64: metadata.saltIsBase64),
+                      !salt.isEmpty else { throw BackupReadError.wrongFormat }
+                let key = try await FileCrypto.deriveKey(password: password, salt: salt, iterations: metadata.kdfIterations)
+                if let payload = file.accounts {
+                    let cipher = file.accountsCipherVersion ?? metadata.cipherVersion
+                    guard (cipher == 1 || cipher == 2), !file.iv.isEmpty, cipher != 2 || file.iv.count == 12,
+                          payload.count > 16 else { throw BackupReadError.wrongFormat }
+                    guard let opened = FileCrypto.open(iv: Data(file.iv), payload: payload, key: key, cipherVersion: cipher, aad: nil)
+                    else { throw BackupReadError.wrongPassword }
+                    plain = opened
+                } else {
+                    guard !metadata.iv_kvc.isEmpty, metadata.kvc.count > 16 else { throw BackupReadError.wrongFormat }
+                    guard let kvc = FileCrypto.open(iv: Data(metadata.iv_kvc), payload: metadata.kvc, key: key, cipherVersion: 1, aad: nil)
+                    else { throw BackupReadError.wrongPassword }
+                    guard (try? decoder.decode(AccountData.self, from: kvc)) != nil else { throw BackupReadError.wrongFormat }
+                    return rows([], total: 0, legacy: false)
+                }
             }
-            return accounts
+            guard let values = try? decoder.decode([Lossy<AccountData>].self, from: plain) else { throw BackupReadError.wrongFormat }
+            return rows(values.compactMap(\.value), total: values.count, legacy: false)
+        default:
+            throw BackupReadError.unsupportedVersion
         }
-
-        guard let publicData = file.publicEncryptData else { throw BackupReadError.wrongFormat }
-        let params = publicData.kdfParams
-        guard KDFParams.isAllowed(params),
-              let salt = FileCrypto.saltData(stored: publicData.salt, isBase64: params.saltIsBase64),
-              let key = try? await FileCrypto.deriveKey(password: password, salt: salt, iterations: params.iterations) else {
-            throw BackupReadError.wrongPassword
-        }
-        if let accountsEncrypted = file.accounts {
-            let cipher = file.accountsCipherVersion ?? params.cipherVersion
-            guard let decrypted = FileCrypto.open(iv: Data(file.iv), payload: accountsEncrypted, key: key, cipherVersion: cipher, aad: nil),
-                  let accounts = try? JSONDecoder().decode([AccountData].self, from: decrypted) else {
-                throw BackupReadError.wrongPassword
-            }
-            return accounts
-        }
-        guard FileCrypto.open(iv: Data(publicData.iv_kvc), payload: publicData.kvc, key: key, cipherVersion: 1, aad: nil)
-            .flatMap({ try? JSONDecoder().decode(AccountData.self, from: $0) }) != nil else {
-            throw BackupReadError.wrongPassword
-        }
-        return []
     }
 
-    private static func decryptLegacy(_ file: CodesFile_legacy, password: String) -> [CoreOpen2FA_AccountData]? {
-        guard let codes = file.codes else { return nil }
-        let key = password.md5()
-        do {
-            let aes = try AES(key: key, iv: file.IV)
-            let text = try aes.decrypt([UInt8](codes))
-            let decrypted = Data(hex: text.toHexString())
-            return try JSONDecoder().decode([CoreOpen2FA_AccountData].self, from: decrypted)
-        } catch {
-            return nil
-        }
+    private struct Lossy<Value: Decodable>: Decodable {
+        let value: Value?
+        init(from decoder: Decoder) { value = try? Value(from: decoder) }
+    }
+
+    private static func rows(_ decoded: [AccountData], total: Int, legacy: Bool) -> DecodedBackup {
+        let valid = decoded.filter { (try? $0.validateOTP()) != nil }
+        return DecodedBackup(accounts: valid, skipped: total - valid.count, isLegacy: legacy)
     }
 }
 

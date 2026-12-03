@@ -84,6 +84,10 @@ struct EditCodeView: View {
                     Toggle("Steam Guard", isOn: $steam)
                 }
 
+                Section("Shortcuts") {
+                    LabeledContent("Account ID", value: service.id)
+                        .textSelection(.enabled)
+                }
                 Section {
                     saveButton
                 }
@@ -114,8 +118,11 @@ struct EditCodeView: View {
             .alert(isPresented: $deleteThisService) {
                 Alert(title: Text("Are you sure want to delete \(name)?"), message: Text("This action is irreversible"),
                       primaryButton: .destructive(Text("Delete"), action: {
-                        self.app.editor?.delete(id: service.id)
-                        dismiss()
+                        do {
+                            guard let editor = app.editor else { throw AccountEditorError.locked }
+                            try editor.delete(id: service.id)
+                            dismiss()
+                        } catch { self.error = error.localizedDescription }
                 }),
                       secondaryButton: .cancel())
             }
@@ -127,14 +134,12 @@ struct EditCodeView: View {
             return
         }
         
-        guard (self.name != self.service.name) || (self.issuer != self.service.issuer) else {
-            dismiss()
+        guard let editor = app.editor, var account = app.codes.accountData(id: service.id) else {
+            error = AccountEditorError.locked.localizedDescription
             return
         }
-        
+        let original = account
         let parsed_issuer = issuer.trimmingCharacters(in: .whitespaces)
-        
-        guard var account = app.codes.accountData(id: service.id) else { dismiss(); return }
         account.name = name
         account.issuer = parsed_issuer
         account.digits = digits
@@ -143,7 +148,7 @@ struct EditCodeView: View {
         account.steam = steam
         account.tags = tags.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         do {
-            try app.editor?.edit(account)
+            if account != original { try editor.edit(account) }
             dismiss()
         } catch {
             self.error = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription

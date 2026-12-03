@@ -101,7 +101,7 @@ final class VaultStore {
     nonisolated static let pendingIDsKey = "pendingAccountIDs"
 
     enum Checkpoint: Equatable {
-        case receiveCloudBatch
+        case receiveCloudBatch, commitImport
         case readAccounts, readAccount, readHeader
         case copyRows, copyHeader, verifyCopy, deleteSource, commitCipherMigration, finishPasswordChange
     }
@@ -197,6 +197,12 @@ final class VaultStore {
         return record
     }
 
+    func liveAccountIDs() throws -> [String] {
+        var query = FetchDescriptor<StoredAccount>(predicate: #Predicate { !$0.tombstone })
+        query.propertiesToFetch = [\.id]
+        return try context().fetch(query).map(\.id)
+    }
+
     func accounts() throws -> [AccountRecord] {
         try records(in: context())
     }
@@ -230,9 +236,21 @@ final class VaultStore {
     }
 
     /// The ciphertext, tombstone and durable send obligation change in a single save.
-    func saveLocalChanges(_ changes: [AccountRecord]) throws {
+    func saveLocalChanges(_ changes: [AccountRecord], expectedImportRows: [AccountRecord]? = nil,
+                          creating header: VaultHeader? = nil) throws {
         let context = try context()
-        guard !changes.isEmpty else { return }
+        if let expectedImportRows {
+            let actual = try records(in: context).sorted { $0.id < $1.id }
+            let expected = expectedImportRows.sorted { $0.id < $1.id }
+            guard actual.elementsEqual(expected, by: LegacyVaultSnapshot.matches) else { throw TransferError.importChanged }
+        }
+        if let header {
+            guard try fetchHeader(in: context) == nil, try context.fetchCount(FetchDescriptor<StoredAccount>()) == 0 else {
+                throw TransferError.importChanged
+            }
+            try writeHeader(header, in: context)
+        }
+        guard !changes.isEmpty || header != nil else { return }
         for change in changes {
             var record = try Self.checkedRecord(change)
             let stored: StoredAccount
@@ -248,6 +266,7 @@ final class VaultStore {
             }
             try stored.markForUpload()
         }
+        if expectedImportRows != nil { try checkpoint(.commitImport) }
         try saveChanges(in: context, pendingIDs: changes.map(\.id))
     }
 

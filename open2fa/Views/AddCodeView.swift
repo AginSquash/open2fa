@@ -46,7 +46,6 @@ struct AddCodeView: View {
     @State private var issuer = String()
     @State private var code = String()
     @State private var alertMsg: AlertMessage? = nil
-    @State private var multplieImportSuccessful: String? = nil
     @State private var showScaner = false
     @State private var isCodeScanned = false
     @State private var showImagePicker = false
@@ -66,8 +65,11 @@ struct AddCodeView: View {
             return
         }
         do {
-            try app.editor?.add(name: name, issuer: issuer, secret: code, digits: otpDigits, period: otpPeriod,
-                               algorithm: otpAlgorithm, type: otpType, counter: UInt(otpCounter) ?? 0, steam: steam)
+            guard let editor = app.editor else { throw AccountEditorError.locked }
+            let counterText = otpType == .HOTP && !otpCounter.isEmpty ? otpCounter : "0"
+            guard let counter = UInt(counterText) else { throw OTPAuthURL.ParseError.invalidParameter("counter") }
+            try editor.add(name: name, issuer: issuer, secret: code, digits: otpDigits, period: otpPeriod,
+                               algorithm: otpAlgorithm, type: otpType, counter: counter, steam: steam)
             dismiss()
         } catch {
             alertMsg = AlertMessage((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
@@ -154,7 +156,7 @@ struct AddCodeView: View {
             if alertMsg.type == .Error {
                 return Alert(title: Text("Alert!"), message: Text(alertMsg.message), dismissButton: .default(Text("Ok")))
             } else {
-                return Alert(title: Text("Successful"), message: Text(alertMsg.message), dismissButton: .default(Text("Ok")))
+                return Alert(title: Text("Successful"), message: Text(alertMsg.message), dismissButton: .default(Text("Ok")) { dismiss() })
             }
         }
         .sheet(isPresented: $showScaner) {
@@ -247,14 +249,11 @@ struct AddCodeView: View {
     func handleCode(code: String) {
         let parsed = code.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        if parsed.contains("otpauth-migration://") {
-            let importResult = app.editor?.importFromGAuth(gauthString: parsed) ?? GAuthImportResult(imported: 0, skippedHOTP: 0, failed: 1)
-            let kind: AlertMessage.AlertMsgType = importResult.imported > 0 ? .Successful : .Error
+        if URLComponents(string: parsed)?.scheme?.lowercased() == "otpauth-migration" {
+            let importResult = app.editor?.importFromGAuth(gauthString: parsed) ?? GAuthImportResult(imported: 0, skipped: 0, failed: 1)
+            let kind: AlertMessage.AlertMsgType = importResult.failed == 0 ? .Successful : .Error
             alertMsg = AlertMessage(type: kind, importResult.summary)
             isCodeScanned = true
-            if importResult.imported > 0 {
-                dismiss()
-            }
             return
         }
 

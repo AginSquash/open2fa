@@ -62,14 +62,14 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(app.phase, .locked)
     }
 
-    func testExtensionsTimerAndRemoteHeader() async throws {
+    func testNoMetadataIsPublishedWhileTimerAndRemoteHeaderUpdate() async throws {
         let clock = ManualClock(Date(timeIntervalSince1970: 59))
         let env = makeTestDependencies(clock: clock, cloudEnabled: true)
         defer { env.tearDown() }
         UserDefaultsService.set(true, for: .widgetNames)
         let app = try await TestVault.unlockedApp(env: env, accounts: [Sample.totp(name: "one")])
         let widget = env.folder.appendingPathComponent("widget.json")
-        await waitUntil { FileManager.default.fileExists(atPath: widget.path) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: widget.path))
 
         let before = app.codes.codes.first?.currentCode
         clock.advance(30)

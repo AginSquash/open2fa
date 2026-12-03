@@ -5,6 +5,7 @@ public struct OTPAuthURL: Equatable {
         case notOTPAuth
         case missingSecret
         case invalidParameter(String)
+        case unsupportedSteamExport
 
         public var errorDescription: String? {
             switch self {
@@ -12,6 +13,8 @@ public struct OTPAuthURL: Equatable {
                 return String(localized: "This is not an otpauth link")
             case .missingSecret:
                 return String(localized: "The link has no secret")
+            case .unsupportedSteamExport:
+                return String(localized: "Use an Open2FA backup to export Steam Guard accounts.")
             case .invalidParameter(let name):
                 return String(format: String(localized: "Invalid parameter: %@"), name)
             }
@@ -52,10 +55,13 @@ public struct OTPAuthURL: Equatable {
 
         var query: [String: String] = [:]
         for item in components.queryItems ?? [] {
-            if let value = item.value { query[item.name.lowercased()] = value }
+            let key = item.name.lowercased()
+            guard ["secret", "issuer", "digits", "period", "algorithm", "counter"].contains(key) else { continue }
+            guard query[key] == nil, let value = item.value else { throw ParseError.invalidParameter(key) }
+            query[key] = value
         }
         guard let rawSecret = query["secret"] else { throw ParseError.missingSecret }
-        let secret = rawSecret.filter { !$0.isWhitespace }.uppercased()
+        let secret = rawSecret.filter { !$0.isWhitespace }
         guard !secret.isEmpty else { throw ParseError.missingSecret }
 
         var label = components.path
@@ -69,12 +75,12 @@ public struct OTPAuthURL: Equatable {
 
         var digits = 6
         if let value = query["digits"] {
-            guard let parsed = Int(value), (6...8).contains(parsed) else { throw ParseError.invalidParameter("digits") }
+            guard let parsed = Int(value) else { throw ParseError.invalidParameter("digits") }
             digits = parsed
         }
         var period = 30
         if let value = query["period"] {
-            guard let parsed = Int(value), (1...300).contains(parsed) else { throw ParseError.invalidParameter("period") }
+            guard let parsed = Int(value) else { throw ParseError.invalidParameter("period") }
             period = parsed
         }
         var algorithm = OTPHashAlgorithm.sha1
@@ -88,26 +94,41 @@ public struct OTPAuthURL: Equatable {
             counter = parsed
         }
         let issuer = query["issuer"] ?? labelIssuer
-        let steam = issuer.lowercased() == "steam"
+        let steam = type == .TOTP && issuer.lowercased() == "steam"
 
         self.init(name: account.isEmpty ? labelIssuer : account,
                   issuer: issuer,
                   secret: secret, digits: digits, period: period, algorithm: algorithm,
                   type: type, counter: counter, steam: steam)
+        _ = try self.account()
+        self.secret = secret.uppercased()
+    }
+
+    public func account() throws -> AccountData {
+        guard let decoded = secret.base32DecodedData else { throw ParseError.invalidParameter("secret") }
+        let account = AccountData(type: type, name: name, issuer: issuer, secret: decoded,
+                                  counter: counter, digits: digits, period: period, algorithm: algorithm, steam: steam)
+        try account.validateOTP()
+        return account
     }
 
     public var uri: String {
-        var components = URLComponents()
-        components.scheme = "otpauth"
-        components.host = type == .HOTP ? "hotp" : "totp"
-        components.path = "/" + (issuer.isEmpty ? name : "\(issuer):\(name)")
-        var items = [URLQueryItem(name: "secret", value: secret)]
-        if !issuer.isEmpty { items.append(URLQueryItem(name: "issuer", value: issuer)) }
-        if digits != 6 { items.append(URLQueryItem(name: "digits", value: String(digits))) }
-        if period != 30 { items.append(URLQueryItem(name: "period", value: String(period))) }
-        if algorithm != .sha1 { items.append(URLQueryItem(name: "algorithm", value: algorithm.rawValue.uppercased())) }
-        if type == .HOTP { items.append(URLQueryItem(name: "counter", value: String(counter))) }
-        components.queryItems = items
-        return components.string ?? ""
+        get throws {
+            guard !steam, type != .TOTP || issuer.lowercased() != "steam" else { throw ParseError.unsupportedSteamExport }
+            _ = try account()
+            var components = URLComponents()
+            components.scheme = "otpauth"
+            components.host = type == .HOTP ? "hotp" : "totp"
+            components.path = "/" + (issuer.isEmpty ? name : "\(issuer):\(name)")
+            var items = [URLQueryItem(name: "secret", value: secret)]
+            if !issuer.isEmpty { items.append(URLQueryItem(name: "issuer", value: issuer)) }
+            if digits != 6 { items.append(URLQueryItem(name: "digits", value: String(digits))) }
+            if period != 30 { items.append(URLQueryItem(name: "period", value: String(period))) }
+            if algorithm != .sha1 { items.append(URLQueryItem(name: "algorithm", value: algorithm.rawValue.uppercased())) }
+            if type == .HOTP { items.append(URLQueryItem(name: "counter", value: String(counter))) }
+            components.queryItems = items
+            guard let uri = components.string else { throw ParseError.notOTPAuth }
+            return uri
+        }
     }
 }

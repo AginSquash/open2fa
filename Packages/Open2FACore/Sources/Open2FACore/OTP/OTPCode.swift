@@ -13,8 +13,7 @@ public enum OTP_Type: Codable, Sendable {
 /// TOTP (RFC 6238) and HOTP (RFC 4226) on CryptoKit HMAC.
 public enum OTPCode {
     public static func totp(secret: Data, time: Date, period: Int, digits: Int, algorithm: OTPHashAlgorithm) -> String? {
-        guard period > 0, (6...8).contains(digits) else { return nil }
-        let counter = UInt64(time.timeIntervalSince1970) / UInt64(period)
+        guard let counter = movingFactor(at: time, period: period) else { return nil }
         return hotp(secret: secret, counter: counter, digits: digits, algorithm: algorithm)
     }
 
@@ -28,8 +27,7 @@ public enum OTPCode {
 
     /// Steam Guard: same HMAC as TOTP, then five characters from Steam's alphabet.
     public static func steam(secret: Data, time: Date) -> String? {
-        guard !secret.isEmpty else { return nil }
-        let counter = UInt64(time.timeIntervalSince1970) / 30
+        guard !secret.isEmpty, let counter = movingFactor(at: time, period: 30) else { return nil }
         guard let binary = hotpBinary(secret: secret, counter: counter, algorithm: .sha1) else { return nil }
         let alphabet = Array("23456789BCDFGHJKMNPQRTVWXY")
         var value = binary
@@ -39,6 +37,13 @@ public enum OTPCode {
             value /= 26
         }
         return result
+    }
+
+    static func movingFactor(at date: Date, period: Int) -> UInt64? {
+        let seconds = date.timeIntervalSince1970
+        guard period > 0, seconds >= 0,
+              let whole = UInt64(exactly: seconds.rounded(.down)) else { return nil }
+        return whole / UInt64(period)
     }
 
     private static func hotpBinary(secret: Data, counter: UInt64, algorithm: OTPHashAlgorithm) -> UInt32? {

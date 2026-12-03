@@ -56,6 +56,8 @@ public struct AccountData: Codable, Identifiable, Sendable {
         steam = try c.decodeIfPresent(Bool.self, forKey: .steam) ?? false
     }
 
+    public var effectivePeriod: Int { steam ? 30 : period }
+
     public func code(at date: Date) -> String? {
         if steam { return OTPCode.steam(secret: secret, time: date) }
         switch type {
@@ -67,13 +69,17 @@ public struct AccountData: Codable, Identifiable, Sendable {
     }
 
     public func upcomingCode(at date: Date) -> String? {
-        guard type == .TOTP else { return nil }
-        let remain = Double(max(period, 1)) - date.timeIntervalSince1970.truncatingRemainder(dividingBy: Double(max(period, 1)))
+        guard type == .TOTP, OTPCode.movingFactor(at: date, period: effectivePeriod) != nil else { return nil }
+        let step = Double(effectivePeriod)
+        let remain = step - date.timeIntervalSince1970.truncatingRemainder(dividingBy: step)
         guard remain < 5 else { return nil }
-        return code(at: date.addingTimeInterval(Double(max(period, 1))))
+        return code(at: date.addingTimeInterval(step))
     }
 
-    public func counter(at date: Date) -> Int { Int(date.timeIntervalSince1970) / max(period, 1) }
+    public func counter(at date: Date) -> Int {
+        guard let step = OTPCode.movingFactor(at: date, period: max(effectivePeriod, 1)) else { return 0 }
+        return Int(exactly: step) ?? 0
+    }
 
     public func sameIdentity(as other: AccountData) -> Bool {
         secret == other.secret && issuer == other.issuer && name == other.name

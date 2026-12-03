@@ -25,6 +25,22 @@ final class AccountDataTests: XCTestCase {
         XCTAssertNil(hotp.upcomingCode(at: late))
     }
 
+    func testInvalidDatesAndParametersFailWithoutIntegerConversionTraps() {
+        for seconds in [-1, Double.infinity, Double.nan, Double(UInt64.max), Double.greatestFiniteMagnitude] {
+            let time = Date(timeIntervalSince1970: seconds)
+            var account = AccountData(name: "n", issuer: "", secret: Data([1]), created: time)
+            XCTAssertThrowsError(try account.validateOTP())
+            XCTAssertNil(account.code(at: time))
+            XCTAssertNil(account.upcomingCode(at: time))
+            XCTAssertEqual(account.counter(at: time), 0)
+            account.steam = true
+            XCTAssertNil(account.code(at: time))
+        }
+        XCTAssertThrowsError(try AccountData(name: " ", issuer: "", secret: Data([1])).validateOTP())
+        XCTAssertThrowsError(try AccountData(name: "n", issuer: "", secret: Data()).validateOTP())
+        XCTAssertThrowsError(try AccountData(type: .HOTP, name: "n", issuer: "", secret: Data([1]), steam: true).validateOTP())
+    }
+
     func testCounter() {
         var account = AccountData(name: "t", issuer: "i", secret: Data([1]), period: 30)
         XCTAssertEqual(account.counter(at: Date(timeIntervalSince1970: 59)), 1)

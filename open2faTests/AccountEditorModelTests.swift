@@ -8,14 +8,15 @@ final class AccountEditorModelTests: AppTestCase {
         let editor = try XCTUnwrap(app.editor)
         XCTAssertThrowsError(try editor.add(name: "   ", issuer: "", secret: Sample.secretBase32)) { if case AccountEditorError.emptyName = $0 {} else { XCTFail() } }
         XCTAssertThrowsError(try editor.add(name: "a", issuer: "", secret: "!!!")) { if case AccountEditorError.incorrectSecret = $0 {} else { XCTFail() } }
-        XCTAssertThrowsError(try editor.add(name: "a", issuer: "", secret: Sample.secretBase32, digits: 9)) { if case AccountEditorError.incorrectSecret = $0 {} else { XCTFail() } }
-        try editor.add(name: "one", issuer: "GitHub", secret: Sample.secretBase32, period: 0)
+        XCTAssertThrowsError(try editor.add(name: "a", issuer: "", secret: Sample.secretBase32, digits: 9)) { XCTAssertEqual($0 as? OTPAuthURL.ParseError, .invalidParameter("digits")) }
+        XCTAssertThrowsError(try editor.add(name: "one", issuer: "GitHub", secret: Sample.secretBase32, period: 0))
+        try editor.add(name: "one", issuer: "GitHub", secret: Sample.secretBase32, period: 30)
         await editor.pendingReload?.value
         let header = try XCTUnwrap(env.storage.vaultHeader())
         let reader = AccountRepository(storage: env.storage)
         reader.bind(VaultSession(dek: Data(repeating: 0x11, count: 32), legacyKey: nil, header: header)) {}
         try await reader.refresh()
-        XCTAssertEqual(reader.lastAccounts.first { $0.name == "one" }?.period, 1)
+        XCTAssertEqual(reader.lastAccounts.first { $0.name == "one" }?.period, 30)
         try editor.add(name: "two", issuer: "", secret: Sample.secretBase32)
         await editor.pendingReload?.value
         XCTAssertEqual(app.codes.accountData.first { $0.name == "two" }?.sortOrder, 1)
@@ -64,9 +65,34 @@ final class AccountEditorModelTests: AppTestCase {
         await editor.pendingReload?.value
         XCTAssertEqual(app.codes.codes.map(\.id), ids)
 
-        editor.delete(id: account.id)
+        try editor.delete(id: account.id)
         await editor.pendingReload?.value
         XCTAssertNil(app.codes.codes.first { $0.id == account.id })
+    }
+
+    func testExhaustedHOTPCounterDoesNotWrap() async throws {
+        let account = Sample.hotp(counter: .max)
+        let app = try await TestVault.unlockedApp(env: env, accounts: [account])
+        let editor = try XCTUnwrap(app.editor)
+        XCTAssertThrowsError(try editor.advanceHOTP(id: account.id))
+        XCTAssertEqual(app.codes.accountData(id: account.id)?.counter, .max)
+    }
+
+    func testGoogleBatchParsesNamedDataAndRejectsWholeInvalidBatch() async throws {
+        let app = try await TestVault.unlockedApp(env: env)
+        let editor = try XCTUnwrap(app.editor)
+        let valid = MigrationPayloadFixture.otp(secret: Sample.secret, name: "valid", issuer: "i", algorithm: 1, digits: 1, type: 2)
+        let bad = MigrationPayloadFixture.otp(secret: Sample.secret, name: "invalid", issuer: "i", algorithm: 99, digits: 1, type: 2)
+        let batch = MigrationPayloadFixture.url(accounts: [valid, bad])
+        for url in [batch, "otpauth-migration://offline", "otpauth-migration://offline?data",
+                    batch + "&data=abcd", batch.replacingOccurrences(of: "?data=", with: "?other="),
+                    "otpauth-migration://offline?data=____", "otpauth-migration://offline?data=AA=="] {
+            XCTAssertEqual(editor.importFromGAuth(gauthString: url).failed, 1)
+            XCTAssertTrue(try env.storage.accounts().isEmpty)
+        }
+        let named = MigrationPayloadFixture.url(accounts: [valid]).replacingOccurrences(of: "?data=", with: "?unused=bad&data=")
+        XCTAssertEqual(editor.importFromGAuth(gauthString: named).imported, 1)
+        XCTAssertEqual(try env.storage.accounts().count, 1)
     }
 
     func testImportPreviewAndGAuth() async throws {
@@ -74,9 +100,9 @@ final class AccountEditorModelTests: AppTestCase {
         let app = try await TestVault.unlockedApp(env: env, accounts: [existing])
         let editor = try XCTUnwrap(app.editor)
         let duplicate = AccountData(name: existing.name, issuer: existing.issuer, secret: existing.secret)
-        let preview = editor.previewImport([duplicate, Sample.totp(name: "new")])
+        let preview = try editor.previewImport([duplicate, Sample.totp(name: "new")])
         XCTAssertEqual(preview.skipped, 1)
-        try editor.commitImport(ImportPreview(added: [], skipped: 0))
+        try editor.commitImport(editor.previewImport([]))
 
         XCTAssertEqual(editor.importFromGAuth(gauthString: "garbage").failed, 1)
         let secret = Data([0x48, 0x65, 0x6c, 0x6c, 0x6f, 0x21, 0xde, 0xad, 0xbe, 0xef])

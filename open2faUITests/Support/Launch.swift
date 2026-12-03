@@ -16,9 +16,10 @@ enum BiometricsMode: String { case none, success, failure }
 @MainActor
 func launchApp(seedPassword: String? = nil, accounts: [SeedAccount] = [], biometrics: BiometricsMode = .none,
                cloud: CloudMode = .off, lockTimeout: Double? = nil, broken: Int? = nil,
-               defaults: [String: Bool] = [:]) -> XCUIApplication {
+               defaults: [String: Bool] = [:], twoFASFixture: UUID? = nil) -> XCUIApplication {
     let app = XCUIApplication()
     var arguments = ["-uiTesting", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+    if let twoFASFixture { arguments += ["-uiTwoFASFixture", twoFASFixture.uuidString] }
     if let seedPassword { arguments += ["-uiSeedPassword", seedPassword] }
     if biometrics != .none { arguments += ["-uiBiometrics", biometrics.rawValue] }
     if cloud != .off { arguments += ["-uiCloud", cloud.rawValue] }
@@ -86,11 +87,13 @@ extension XCTestCase {
 
     @MainActor
     private func bringAboveKeyboard(_ element: XCUIElement, in app: XCUIApplication) {
-        let ceiling: CGFloat = 500
+        let keyboard = app.keyboards.firstMatch
         for _ in 0..<8 {
             guard element.exists else { swipeForm(in: app, up: true); continue }
-            if element.frame.minY > 90 && element.frame.maxY < ceiling { return }
-            swipeForm(in: app, up: element.frame.maxY >= ceiling || element.frame.minY <= 0)
+            let bottom = keyboard.exists ? keyboard.frame.minY : app.frame.maxY
+            let center = element.frame.midY
+            if center > 80, center < bottom - 8, element.isHittable { return }
+            swipeForm(in: app, up: center >= bottom - 8)
         }
     }
 

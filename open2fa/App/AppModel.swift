@@ -17,6 +17,14 @@ final class AppModel {
     private(set) var editor: AccountEditorModel?
     private(set) var settings: SettingsModel?
     var pendingImportURL: URL?
+    func receiveBackup(_ url: URL) {
+        guard url.isFileURL, url.pathExtension.lowercased() == "o2fa" else { return }
+        pendingImportURL = url
+    }
+
+    var canPresentBackup: Bool {
+        pendingImportURL != nil && (phase == .onboarding || (phase == .unlocked && codes.isActive))
+    }
     var cloudConnectionMessage: String?
 
     private(set) var presentationGeneration = UUID()
@@ -156,9 +164,8 @@ final class AppModel {
 
     func importAccounts(_ accounts: [AccountData]) throws {
         guard let editor else { throw AccountEditorError.locked }
-        let preview = editor.previewImport(accounts)
+        let preview = try editor.previewImport(accounts)
         try editor.commitImport(preview)
-        publishExtensions()
     }
 
     private func open(_ session: VaultSession) {
@@ -176,7 +183,6 @@ final class AppModel {
         repository.bind(session) { [weak self, weak repository] in
             guard let self, let repository, self.repository === repository, self.codes.isActive else { return }
             self.codes.apply(repository.lastAccounts, failed: repository.undecryptableCount)
-            self.publishExtensions()
         }
         codes.setActive(true)
         phase = .unlocked
@@ -196,7 +202,6 @@ final class AppModel {
         }
         guard self.repository === repository, repository.generation == operation, codes.isActive else { return nil }
         codes.apply(repository.lastAccounts, failed: repository.undecryptableCount)
-        publishExtensions()
         return rows
     }
 
@@ -261,19 +266,6 @@ final class AppModel {
         }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
-    }
-
-    private func publishExtensions() {
-        let accounts = repository?.lastAccounts ?? []
-        let names = UserDefaultsService.bool(.widgetNames)
-        let autofill = UserDefaultsService.bool(.autofill)
-        ExtensionBridge.writeWidget(codes: accounts, enabled: names, folder: dependencies.extensionFolder)
-        let labels = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, (issuer: $0.issuer, name: $0.name)) })
-        guard let records = try? autofill ? dependencies.storage.accounts() : [] else {
-            recoverFromReadFailure()
-            return
-        }
-        ExtensionBridge.writeAutofill(records: records, labels: labels, enabled: autofill, folder: dependencies.extensionFolder)
     }
 
     /// Preview and tests: a session that is already unwrapped.

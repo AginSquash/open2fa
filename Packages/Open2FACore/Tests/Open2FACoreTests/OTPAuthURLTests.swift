@@ -76,6 +76,18 @@ final class OTPAuthURLTests: XCTestCase {
         XCTAssertTrue(url.steam)
     }
 
+    func testRejectsMalformedSecretsDuplicateParametersAndLossyExport() throws {
+        for query in ["secret=ABCDE=", "secret=%C3%9F", "secret=MY&Secret=MZXQ"] {
+            XCTAssertThrowsError(try OTPAuthURL(string: "otpauth://totp/n?" + query))
+        }
+        assertInvalid("otpauth://hotp/n?secret=MY&counter=18446744073709551616", "counter")
+        assertInvalid("otpauth://hotp/n?secret=MY&counter=-1", "counter")
+        let steam = OTPAuthURL(name: "n", issuer: "Game", secret: "MY", steam: true)
+        XCTAssertThrowsError(try steam.uri) { XCTAssertEqual($0 as? OTPAuthURL.ParseError, .unsupportedSteamExport) }
+        let standard = OTPAuthURL(name: "n", issuer: "Steam", secret: "MY", type: .HOTP)
+        XCTAssertEqual(try OTPAuthURL(string: standard.uri), standard)
+    }
+
     func testMissingAndUnknown() {
         XCTAssertThrowsError(try OTPAuthURL(string: "otpauth://unknown/a?secret=AB")) { XCTAssertEqual($0 as? OTPAuthURL.ParseError, .notOTPAuth) }
         XCTAssertThrowsError(try OTPAuthURL(string: "otpauth://totp/a?secret=")) { XCTAssertEqual($0 as? OTPAuthURL.ParseError, .missingSecret) }
@@ -84,11 +96,11 @@ final class OTPAuthURLTests: XCTestCase {
 
     func testURIOmitsDefaultsAndRoundTrips() throws {
         let url = try OTPAuthURL(string: "otpauth://totp/Ex:alice?secret=JBSWY3DPEHPK3PXP&digits=8&period=45&algorithm=SHA256&issuer=Ex")
-        XCTAssertFalse(url.uri.contains("counter"))
+        XCTAssertFalse(try url.uri.contains("counter"))
         let plain = OTPAuthURL(name: "alice", issuer: "", secret: "ABCD")
-        XCTAssertFalse(plain.uri.contains("digits="))
-        XCTAssertFalse(plain.uri.contains("period="))
-        XCTAssertFalse(plain.uri.contains("algorithm="))
+        XCTAssertFalse(try plain.uri.contains("digits="))
+        XCTAssertFalse(try plain.uri.contains("period="))
+        XCTAssertFalse(try plain.uri.contains("algorithm="))
         XCTAssertEqual(try OTPAuthURL(string: url.uri), url)
     }
 

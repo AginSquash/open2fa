@@ -1,89 +1,81 @@
-//
-//  ImportView.swift
-//  open2fa
-//
-//  Created by Vlad Vrublevsky on 24.06.2020.
-//  Copyright © 2020 Vlad Vrublevsky. All rights reserved.
-//
-
 import SwiftUI
 import UniformTypeIdentifiers
 
 struct ImportView: View {
-    
     @Environment(\.dismiss) private var dismiss
-    
-    @StateObject var viewModel: ImportViewModel
-    var importedSuccessfully: (Bool)->()
+    @StateObject private var model: ImportViewModel
+    let importedSuccessfully: (Bool) -> Void
+    let fileURL: URL?
     @FocusState private var passwordFocused: Bool
 
-    init(app: AppModel, merge: Bool = false, importedSuccessfully: @escaping (Bool) -> Void) {
+    init(app: AppModel, merge: Bool = false, fileURL: URL? = nil, importedSuccessfully: @escaping (Bool) -> Void) {
         let model = ImportViewModel(app: app)
         model.mergeIntoOpenVault = merge
-        _viewModel = StateObject(wrappedValue: model)
+        _model = StateObject(wrappedValue: model)
+        self.fileURL = fileURL
         self.importedSuccessfully = importedSuccessfully
     }
 
-    private func startImport() {
-        guard !viewModel.enteredPassword.isEmpty else { return }
-        self.viewModel.showImportAction = false
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-            self.viewModel.showImportAction = true
-        }
-    }
-    
     var body: some View {
-            Form {
-                Section {
-                    Text("If you have already used Open2FA, please enter your password and select the file using button below.")
-                    Text("Old backups that used MD5 are accepted only as a one-time import and are re-encrypted.")
-                        .font(.footnote)
-                        .foregroundColor(.secondary)
+        Form {
+            Section {
+                if let fileURL { Text(fileURL.lastPathComponent) }
+                SecureField("Backup password", text: $model.enteredPassword)
+                    .accessibilityIdentifier("import.password")
+                    .focused($passwordFocused)
+                Button(fileURL == nil ? "Select file" : "Read backup") {
+                    if let fileURL { model.fileImportHandler(.success(fileURL)) }
+                    else { model.showImportAction = true }
                 }
-                Section {
-                    SecureField("Password", text: $viewModel.enteredPassword)
-                        .accessibilityIdentifier("import.password")
-                        .focused($passwordFocused)
-                        .submitLabel(.go)
-                        .onSubmit(startImport)
-                    VStack {
-                        Toggle("🔐 Enable FaceID / TouchID", isOn: $viewModel.isEnableLocalKeyChain.animation(.default))
-                            .accessibilityIdentifier("import.biometric")
-                                
-                        if viewModel.isEnableLocalKeyChain == false {
-                            Text("FaceID and TouchID will be not available")
-                                .foregroundColor(.secondary)
-                        }
+                .disabled(model.working)
+                .accessibilityIdentifier("import.submit")
+            }
+            if let preview = model.pendingPreview {
+                Section("Review import") {
+                    Text("New accounts: \(preview.added.count)")
+                    ForEach(preview.added) { Text(label($0)) }
+                    Text("Skipped accounts: \(preview.skipped + preview.plan.blocked.count + model.invalidRows)")
+                    if !preview.plan.blocked.isEmpty { Text("Conflicting copies or previously deleted accounts were skipped.") }
+                    if model.invalidRows > 0 { Text("Unreadable accounts: \(model.invalidRows)") }
+                    ForEach(preview.plan.updates) { account in
+                        Toggle(isOn: Binding(get: { model.selectedUpdates.contains(account.id) },
+                                             set: { selected in
+                            if selected { model.selectedUpdates.insert(account.id) }
+                            else { model.selectedUpdates.remove(account.id) }
+                        })) { Text("Update \(label(account))") }
                     }
                 }
-                Section {
-                    Button(action: startImport, label: {
-                        Text("Import")
-                    })
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(viewModel.enteredPassword.isEmpty)
-                    .accessibilityIdentifier("import.submit")
-                }
-                .navigationBarTitle("Import", displayMode: .inline)
-                .alert(item: $viewModel.alertObject) { result in
-                    Alert(title: Text(result.title), 
-                          message: Text(result.message),
-                          dismissButton: .default(Text("OK"), action: {
-                        if result.isSuccessful {
-                            self.importedSuccessfully(true)
-                            dismiss()
+                if !model.mergeIntoOpenVault {
+                    Section("New vault") {
+                        Text("Use the backup password for the new vault, or choose a new password.")
+                        SecureField("New password", text: $model.newVaultPassword)
+                        SecureField("Confirm new password", text: $model.newVaultConfirmation)
+                        if model.needsNewPassword || !model.newVaultPassword.isEmpty,
+                           let reason = PasswordPolicy.rejectionReason(model.newVaultPassword) {
+                            Text(LocalizedStringKey(reason)).foregroundStyle(.secondary)
                         }
-                    }) )
+                        Toggle("🔐 Enable FaceID / TouchID", isOn: $model.isEnableLocalKeyChain)
+                            .accessibilityIdentifier("import.biometric")
+                    }
                 }
+                Button("Confirm import") { Task { await model.confirmImport() } }
+                    .disabled(!model.canConfirm)
+                    .accessibilityIdentifier("import.confirm")
             }
-            .autofocus($passwordFocused)
-            .fileImporter(isPresented: $viewModel.showImportAction, allowedContentTypes: [.o2fa], onCompletion: viewModel.fileImportHandler)
+        }
+        .navigationTitle("Import")
+        .autofocus($passwordFocused)
+        .fileImporter(isPresented: $model.showImportAction,
+                      allowedContentTypes: model.mergeIntoOpenVault ? [.o2fa] + ForeignBackup.fileTypes : [.o2fa],
+                      onCompletion: model.fileImportHandler)
+        .alert(item: $model.alertObject) { result in
+            Alert(title: Text(result.title), message: Text(result.message), dismissButton: .default(Text("OK")) {
+                if result.isSuccessful { importedSuccessfully(true); dismiss() }
+            })
+        }
     }
-}
 
-struct ImportView_Previews: PreviewProvider {
-    static var previews: some View {
-        ImportView(app: AppModel(dependencies: .preview()), importedSuccessfully: {_ in })
-        
+    private func label(_ account: AccountData) -> String {
+        account.issuer.isEmpty ? account.name : "\(account.issuer) (\(account.name))"
     }
 }

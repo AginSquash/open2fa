@@ -27,6 +27,16 @@ final class BackupTests: XCTestCase {
         } catch BackupReadError.wrongPassword {}
     }
 
+    func testAuthenticatedBackupReportsInvalidRowsAndRetainsValidRows() async throws {
+        let valid = AccountData(name: "valid", issuer: "example", secret: Data([1]))
+        var invalid = valid
+        invalid.digits = 0
+        let file = try await BackupWriter.seal(accounts: [invalid, valid], password: password)
+        let result = try await BackupReader.read(JSONEncoder().encode(file), password: password)
+        XCTAssertEqual(result.accounts.map(\.id), [valid.id])
+        XCTAssertEqual(result.skipped, 1)
+    }
+
     func testReaderRejectsGarbage() async {
         for sample in [Data("not json".utf8), Data("{}".utf8), Data("[]".utf8)] {
             do {
@@ -43,7 +53,7 @@ final class BackupTests: XCTestCase {
         let payload = try XCTUnwrap(file.accounts)
         let badKDF = ExportKDF(iterations: kdf.iterations + 1, salt: kdf.salt)
         let iterations = AccountsFileStruct(exportKDF: badKDF, iv: file.iv, accounts: payload)
-        await expectWrongPassword(try JSONEncoder().encode(iterations))
+        await expectError(try JSONEncoder().encode(iterations), .wrongFormat)
 
         var bytes = [UInt8](payload)
         bytes[0] ^= 0xff
@@ -51,7 +61,7 @@ final class BackupTests: XCTestCase {
         await expectWrongPassword(try JSONEncoder().encode(broken))
 
         let badSalt = AccountsFileStruct(exportKDF: ExportKDF(iterations: BackupWriter.iterations, salt: "!!!"), iv: file.iv, accounts: payload)
-        await expectWrongPassword(try JSONEncoder().encode(badSalt))
+        await expectError(try JSONEncoder().encode(badSalt), .wrongFormat)
     }
 
     func testV7KeyCheckOnly() async throws {
@@ -95,6 +105,54 @@ final class BackupTests: XCTestCase {
         XCTAssertEqual(FileCrypto.saltData(stored: Data("salt".utf8).base64EncodedString(), isBase64: true), Data("salt".utf8))
         XCTAssertEqual(FileCrypto.saltData(stored: "plain", isBase64: false), Data("plain".utf8))
         XCTAssertNil(FileCrypto.saltData(stored: "", isBase64: false))
+    }
+
+    func testUnknownVersionAndMalformedEnvelopeAreDistinctFromAuthenticationFailure() async throws {
+        await expectError(Data(#"{"core_version":"99.0.0"}"#.utf8), .unsupportedVersion)
+        await expectError(Data(#"{"core_version":"8.0.0","iv":[]}"#.utf8), .wrongFormat)
+        await expectError(Data(repeating: 0, count: BackupReader.byteLimit + 1), .tooLarge)
+    }
+
+    private func expectError(_ data: Data, _ expected: BackupReadError) async {
+        do { _ = try await BackupReader.read(data, password: password); XCTFail() }
+        catch let error as BackupReadError { XCTAssertEqual(error, expected) }
+        catch { XCTFail("\(error)") }
+    }
+
+    func testImportPlanPreservesHOTPAndQuarantinesDivergentIDsInsideFile() {
+        var local = AccountData(id: "stable", type: .HOTP, name: "new", issuer: "svc", secret: Data([1]), counter: 19)
+        let created = local.creation_date
+        var old = local
+        old.name = "old"
+        old.counter = 3
+        let alias = AccountData(id: "alias", type: .HOTP, name: "new", issuer: "svc", secret: Data([1]), counter: 9, created: created)
+        let plan = ImportPlan(incoming: [old, alias], existing: [local])
+        XCTAssertTrue(plan.added.isEmpty)
+        XCTAssertEqual(plan.updates.map(\.id), ["stable"])
+        XCTAssertEqual(plan.updates.first?.counter, 19)
+        XCTAssertEqual(plan.skipped, 1)
+        let renamedAlias = AccountData(id: "renamed-alias", type: .HOTP, name: old.name, issuer: old.issuer,
+                                       secret: old.secret, counter: 23, created: created)
+        let renamed = ImportPlan(incoming: [renamedAlias, old], existing: [local])
+        XCTAssertTrue(renamed.added.isEmpty)
+        XCTAssertEqual(renamed.updates.map(\.id), [local.id])
+        XCTAssertEqual(renamed.updates.first?.counter, 23)
+        XCTAssertEqual(renamed.skipped, 1)
+        local.name = "different"
+        let ambiguous = ImportPlan(incoming: [old, local], existing: [])
+        XCTAssertTrue(ambiguous.added.isEmpty)
+        XCTAssertEqual(ambiguous.blocked.count, 2)
+        let duplicates = ImportPlan(incoming: [old, old], existing: [])
+        XCTAssertEqual(duplicates.added.count, 1)
+        XCTAssertEqual(duplicates.skipped, 1)
+    }
+
+    func testLegacyAccountsKeepStableIDOnRepeatRead() async throws {
+        let data = try fixture("legacy_codes.o2fa")
+        let first = try await BackupReader.read(data, password: password)
+        let second = try await BackupReader.read(data, password: password)
+        XCTAssertEqual(first.accounts.map(\.id), second.accounts.map(\.id))
+        XCTAssertEqual(first.skipped, 0)
     }
 
     private func expectWrongPassword(_ data: Data, password: String? = nil) async {

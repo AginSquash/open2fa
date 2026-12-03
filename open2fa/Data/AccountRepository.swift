@@ -158,11 +158,24 @@ final class AccountRepository {
         lastAccounts.removeAll { $0.id == id }
     }
 
-    func importAll(_ accounts: [AccountData]) throws {
+    func previewImport(_ incoming: [AccountData]) throws -> ImportPreview {
+        guard let crypto else { throw AccountEditorError.locked }
+        let rows = try storage.accounts()
+        let existing = try rows.filter(\.isLive).map { record in
+            guard let account = AccountData(record: record, cm: crypto), account.id == record.id else { throw VaultUnlockError.incompleteVault }
+            return account
+        }
+        for item in incoming { try item.validateOTP() }
+        let plan = ImportPlan(incoming: incoming, existing: existing, deletedIDs: Set(rows.filter(\.isDeleted).map(\.id)))
+        return ImportPreview(plan: plan, baseline: rows)
+    }
+
+    func importAll(_ accounts: [AccountData], expectedImportRows: [AccountRecord]? = nil) throws {
         guard crypto != nil else { throw VaultUnlockError.cryptoFailure }
         let records = try accounts.map { try sealed($0) }
-        try storage.saveLocalChanges(records)
-        for account in accounts { remember(account) }
+        try storage.saveLocalChanges(records, expectedImportRows: expectedImportRows)
+        let changed = Set(accounts.map(\.id))
+        lastAccounts = (lastAccounts.filter { !changed.contains($0.id) } + accounts).sorted()
     }
 
     private func remember(_ account: AccountData) {

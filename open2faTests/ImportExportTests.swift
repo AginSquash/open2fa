@@ -3,6 +3,23 @@ import XCTest
 
 @MainActor
 final class ImportExportTests: AppTestCase {
+    func testSelectingTwoFASFilePreviewsAndImportsWithoutBackupPassword() async throws {
+        let app = try await TestVault.unlockedApp(env: env)
+        let model = ImportViewModel(app: app)
+        model.mergeIntoOpenVault = true
+        let url = env.folder.appendingPathComponent("accounts.2fas")
+        let json = #"{"services":[{"secret":"MY======","name":"Account","otp":{"issuer":"Example","tokenType":"TOTP"}}]}"#
+        try Data(json.utf8).write(to: url)
+        XCTAssertTrue(ForeignBackup.fileTypes.contains { $0.preferredFilenameExtension == "2fas" })
+        model.fileImportHandler(.success(url))
+        await waitUntil { model.pendingPreview != nil || model.alertObject != nil }
+        XCTAssertNotNil(model.pendingPreview)
+        XCTAssertTrue(try env.storage.accounts().isEmpty)
+        await model.confirmImport()
+        XCTAssertEqual(model.alertObject?.isSuccessful, true)
+        XCTAssertEqual(app.codes.accountData.map(\.name), ["Account"])
+    }
+
     func testMergeAndOnboardingImport() async throws {
         let existing = Sample.totp(name: "old")
         let app = try await TestVault.unlockedApp(env: env, accounts: [existing])
@@ -12,6 +29,9 @@ final class ImportExportTests: AppTestCase {
         model.mergeIntoOpenVault = true
         model.enteredPassword = TestVault.password
         await model.importData(try JSONEncoder().encode(file))
+        XCTAssertEqual(model.pendingPreview?.added.map(\.id), [extra.id])
+        XCTAssertEqual(app.codes.codes.count, 1)
+        await model.confirmImport()
         XCTAssertEqual(model.alertObject?.isSuccessful, true)
         XCTAssertTrue(model.alertObject?.message.contains("1") ?? false)
         XCTAssertEqual(app.codes.codes.count, 2)
@@ -29,6 +49,8 @@ final class ImportExportTests: AppTestCase {
         onboarding.enteredPassword = TestVault.password
         onboarding.isEnableLocalKeyChain = true
         await onboarding.importData(try JSONEncoder().encode(file))
+        XCTAssertEqual(freshApp.phase, .onboarding)
+        await onboarding.confirmImport()
         XCTAssertEqual(freshApp.phase, .unlocked)
         XCTAssertTrue(UserDefaultsService.get(key: .alreadyInited))
         XCTAssertTrue(UserDefaultsService.get(key: .storageLocalKeychainEnable))
@@ -40,6 +62,7 @@ final class ImportExportTests: AppTestCase {
         let model = ImportViewModel(app: AppModel(dependencies: env.dependencies))
         model.enteredPassword = "correct horse battery"
         await model.importData(legacy)
+        await model.confirmImport()
         XCTAssertTrue(model.alertObject?.message.contains("MD5") ?? false)
 
         model.enteredPassword = "wrong password!!"
@@ -57,7 +80,73 @@ final class ImportExportTests: AppTestCase {
         let importer = ImportViewModel(app: AppModel(dependencies: fresh.dependencies))
         importer.enteredPassword = TestVault.password
         importer.fileImportHandler(.success(temp))
-        await waitUntil { importer.alertObject?.isSuccessful == true }
+        await waitUntil { importer.pendingPreview != nil }
+        await importer.confirmImport()
+        XCTAssertEqual(importer.alertObject?.isSuccessful, true)
+    }
+
+    func testConfirmedUpdatesUseStableIDAndRefuseAnOutdatedPreview() async throws {
+        let local = Sample.hotp(counter: 31)
+        let app = try await TestVault.unlockedApp(env: env, accounts: [local])
+        var older = local
+        older.name = "archived"
+        older.counter = 2
+        let editor = try XCTUnwrap(app.editor)
+        let plan = try editor.previewImport([older])
+        XCTAssertEqual(plan.plan.updates.count, 1)
+        try editor.commitImport(plan)
+        XCTAssertEqual(app.codes.accountData(id: local.id)?.name, local.name)
+        try editor.commitImport(plan, confirmedUpdates: [local.id])
+        let updated = try XCTUnwrap(app.codes.accountData(id: local.id))
+        XCTAssertEqual(updated.name, "archived")
+        XCTAssertEqual(updated.counter, 31)
+        XCTAssertThrowsError(try editor.commitImport(plan, confirmedUpdates: [local.id]))
+    }
+
+    func testFailedFreshImportDoesNotCreateAnEmptyVault() async throws {
+        let store = VaultStore(inMemory: true) { point in
+            if point == .commitImport { throw CocoaError(.fileWriteOutOfSpace) }
+        }
+        let vault = VaultService(keychain: env.keychain, storage: store, cloud: env.cloud,
+                                 biometrics: env.biometrics, cloudEnabled: { false })
+        do {
+            _ = try await vault.createForImport(password: TestVault.password, saveKey: true, accounts: [Sample.totp(), Sample.hotp()])
+            XCTFail()
+        } catch { }
+        XCTAssertNil(try store.vaultHeader())
+        XCTAssertTrue(try store.accounts().isEmpty)
+    }
+
+    func testWeakHistoricalPasswordCanRestoreIntoVaultWithNewPassword() async throws {
+        let app = AppModel(dependencies: env.dependencies)
+        let model = ImportViewModel(app: app)
+        let file = try await BackupWriter.seal(accounts: [Sample.hotp()], password: "old")
+        model.enteredPassword = "old"
+        await model.importData(try JSONEncoder().encode(file))
+        XCTAssertNotNil(model.pendingPreview)
+        XCTAssertFalse(model.canConfirm)
+        XCTAssertNil(try env.storage.vaultHeader())
+        model.newVaultPassword = TestVault.password
+        model.newVaultConfirmation = TestVault.password
+        await model.confirmImport()
+        XCTAssertEqual(app.phase, .unlocked)
+        app.lock()
+        try await app.unlock(password: TestVault.password, saveKey: false, enforcePolicy: false)
+        XCTAssertEqual(app.codes.codes.count, 1)
+    }
+
+    func testFileOpenedBeforeUnlockIsKeptForTheImportSheet() async throws {
+        _ = try await TestVault.realSession(vault: env.vault)
+        let app = AppModel(dependencies: env.dependencies)
+        let url = env.folder.appendingPathComponent("restore.o2fa")
+        app.receiveBackup(url)
+        XCTAssertEqual(app.pendingImportURL, url)
+        XCTAssertFalse(app.canPresentBackup)
+        try await app.unlock(password: TestVault.password, saveKey: false, enforcePolicy: false)
+        XCTAssertTrue(app.canPresentBackup)
+        app.noteScenePhase(.background)
+        XCTAssertFalse(app.canPresentBackup)
+        XCTAssertEqual(app.pendingImportURL, url)
     }
 
     func testFailedStoreReadReportsErrorWithoutOfferingAnEmptyBackup() async throws {
@@ -108,9 +197,17 @@ final class ImportExportTests: AppTestCase {
         exporter.exportButtonAction()
         await waitUntil { exporter.encryptedFile != nil }
         XCTAssertTrue(exporter.showExportView)
+        XCTAssertNil(UserDefaultsService.date(.lastBackup))
+        exporter.exportHandler(.failure(URLError(.cancelled)))
+        XCTAssertNil(UserDefaultsService.date(.lastBackup))
+        exporter.exportButtonAction()
+        await waitUntil { exporter.encryptedFile != nil }
+        exporter.exportHandler(.failure(CocoaError(.fileWriteNoPermission)))
+        XCTAssertNil(UserDefaultsService.date(.lastBackup))
+        exporter.exportButtonAction()
+        await waitUntil { exporter.encryptedFile != nil }
         exporter.exportHandler(.success(env.folder))
         XCTAssertEqual(exporter.passwordEntered, "")
-        exporter.exportHandler(.failure(URLError(.cancelled)))
-        XCTAssertNotNil(exporter.exportResult)
+        XCTAssertNotNil(UserDefaultsService.date(.lastBackup))
     }
 }

@@ -35,16 +35,20 @@ struct RootView: View {
         .onReceive(NotificationCenter.default.publisher(for: .lockVaultRequested)) { _ in
             app.lock()
         }
-        .onReceive(NotificationCenter.default.publisher(for: .openBackupRequested)) { note in
-            if let url = note.object as? URL {
-                app.pendingImportURL = url
+        .sheet(isPresented: Binding(get: { app.canPresentBackup }, set: { showing in
+            if !showing, app.canPresentBackup { app.pendingImportURL = nil }
+        })) {
+            if let url = app.pendingImportURL {
+                NavigationStack {
+                    ImportView(app: app, merge: app.phase == .unlocked, fileURL: url) { _ in app.pendingImportURL = nil }
+                }
             }
         }
+
     }
 }
 
 extension Notification.Name {
     static let lockVaultRequested = Notification.Name("open2fa.lockVaultRequested")
     static let scenePhaseDidChange = Notification.Name("open2fa.scenePhaseDidChange")
-    static let openBackupRequested = Notification.Name("open2fa.openBackupRequested")
 }

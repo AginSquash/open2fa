@@ -120,7 +120,12 @@ final class VaultService {
         return VaultSession(dek: dek, legacyKey: header.unwrapLegacyKey(dek: dek), header: header)
     }
 
-    private func create(password: String, saveKey: Bool) async throws -> VaultSession {
+    func createForImport(password: String, saveKey: Bool, accounts: [AccountData]) async throws -> VaultSession {
+        if let reason = PasswordPolicy.rejectionReason(password) { throw VaultUnlockError.weakPassword(reason) }
+        return try await create(password: password, saveKey: saveKey, importing: accounts)
+    }
+
+    private func create(password: String, saveKey: Bool, importing accounts: [AccountData]? = nil) async throws -> VaultSession {
         let salt = try CryptoService.randomBytes(16)
         let kek = try await CryptoService.deriveKey(password: password, salt: salt, iterations: Self.iterations)
         let dek = try CryptoService.randomBytes(32)
@@ -133,7 +138,18 @@ final class VaultService {
         )
         header.authenticate(dek: dek)
         guard case .uninitialized = state() else { throw VaultUnlockError.needsRecovery }
-        try storage.saveVaultHeader(header)
+        if let accounts {
+            let crypto = CryptoService(key: dek)
+            defer { crypto.wipe() }
+            let records = try accounts.map { account in
+                let blob = try Self.reencrypted(account, crypto: crypto)
+                return AccountRecord(id: blob.id, iv: blob.iv, accountData: blob.accountData,
+                                     cipherVersion: blob.cipherVersion, isDeleted: false, modifiedAt: Date(), needsSync: true)
+            }
+            try storage.saveLocalChanges(records, expectedImportRows: [], creating: header)
+        } else {
+            try storage.saveVaultHeader(header)
+        }
         if saveKey { try keychain.setKey(dek) }
         return VaultSession(dek: dek, legacyKey: nil, header: header)
     }
