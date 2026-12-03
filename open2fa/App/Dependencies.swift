@@ -57,7 +57,14 @@ final class Dependencies {
 
     func bootstrap() {
         if case .needsRecovery = vault.state() { return }
-        sync.startIfEnabled()
+        if (try? storage.cloudReplacement()) != nil {
+            Task {
+                do { try await sync.replacement.resume(session: nil) }
+                catch { sync.connectionFailed(error) }
+            }
+        } else {
+            sync.startIfEnabled()
+        }
     }
 }
 

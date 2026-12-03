@@ -9,7 +9,7 @@ Open2FA is a local TOTP vault for iOS 17+ and Mac Catalyst. Secrets stay on the 
 - A RAM dump after the app has been backgrounded
 - The app-switcher snapshot and screen recording
 - Offline guessing of the password from the salt and the wrapped key
-- Swapping or reordering records in iCloud
+- Moving an encrypted account payload to a different account ID
 
 It does not protect an unlocked session on a jailbroken device (the data key is in memory until the lock timeout), and it does not hide ciphertext from the owner of the Apple ID.
 
@@ -44,6 +44,10 @@ Older files are still imported, then re-encrypted with the current scheme:
 - **Legacy** files are AES-CBC with an MD5 password. They are import-only.
 
 ## iCloud
+
+V2 authenticates each ciphertext and its account ID. The server modification date and deletion flag remain unauthenticated. A previously valid ciphertext can be replayed, and a new device has no trusted history with which to detect every rollback. An unlocked client preserves the highest counter it has seen for the same HOTP secret. Two offline devices can still issue the same HOTP code.
+
+The local outbox remembers the revision of each edit through delivery. Incoming conflicts and malformed records are retained on disk for inspection. Current clients include a shared CloudKit record in each atomic account upload. Changing that record during an explicit replacement prevents an older in-flight batch from committing. Released clients that predate this mechanism can still write directly to the shared zone. Disconnect those clients before replacing or clearing the cloud vault.
 
 Account records use the private zone `AccountObjectsZone`, record type `AccountObject`, fields `iv`, `account_data`, `isDeleted`, `cipherVersion`. The vault header is a separate record. Turning sync off on one device stops that device only. Deleting iCloud data is a separate action and removes the records for every device on the account. Two vaults are merged only when the remote header wraps this device's DEK.
 

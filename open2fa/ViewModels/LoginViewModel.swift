@@ -115,23 +115,28 @@ class LoginViewModel: ObservableObject {
     }
     
     func deleteCloudData() {
+        guard !isUnlocking, canRestoreIntoEmptyVault(), let candidate else { return }
+        isUnlocking = true
         Task {
-            guard canRestoreIntoEmptyVault() else { return }
-            guard let candidate else { return }
+            defer { isUnlocking = false }
             do {
-                try await candidate.checkCurrent(in: app.dependencies.cloud)
-                guard canRestoreIntoEmptyVault() else { return }
-                try await app.dependencies.sync.deleteRemoteData()
+                try await app.dependencies.sync.replacement.begin(preview: candidate, session: nil)
                 self.candidate = nil
                 self.publicEncryptData = nil
             } catch {
                 errorDiscription = .init(error: .vault, message: CloudVaultPreview.message(for: error))
+                showCloudLoadedAlert = true
             }
         }
     }
 
     func restoreCloudData() {
         guard canRestoreIntoEmptyVault(), let candidate else { return }
+        guard !candidate.orphanedAccounts else {
+            errorDiscription = .init(error: .vault, message: CloudVaultPreview.message(for: VaultUnlockError.needsRecovery))
+            showCloudLoadedAlert = true
+            return
+        }
         isLegacyVault = candidate.header == nil
         isEnableCloudSync = true
         isFirstRun = false
@@ -231,6 +236,9 @@ class LoginViewModel: ObservableObject {
     
     private func getSavedFromCloud() async {
         do {
+            if try app.dependencies.storage.cloudReplacement() != nil {
+                try await app.dependencies.sync.replacement.resume(session: nil)
+            }
             let preview = try await CloudVaultPreview.read(from: app.dependencies.cloud)
             guard !isUnlocking, isFirstRun, case .uninitialized = app.dependencies.vault.state() else { return }
             cloudSyncAvailable = true
@@ -292,12 +300,13 @@ extension LoginViewModel {
 
 
 // Retain the identity and metadata shown by a destructive or restore confirmation.
-struct CloudVaultPreview: Equatable {
+struct CloudVaultPreview: Codable, Equatable, Sendable {
     let account: String
     let header: VaultHeader?
     let legacy: [PublicEncryptData]
 
-    var hasVault: Bool { header != nil || !legacy.isEmpty }
+    var orphanedAccounts: Bool = false
+    var hasVault: Bool { header != nil || !legacy.isEmpty || orphanedAccounts }
 
     static func read(from cloud: any CloudGateway) async throws -> Self {
         let account = try await cloud.accountIdentifier()
@@ -308,12 +317,13 @@ struct CloudVaultPreview: Equatable {
         }
         let legacy = header == nil ? try await cloud.fetchPublicEncryptData() : []
         guard try await cloud.accountIdentifier() == account else { throw VaultUnlockError.headerConflict }
-        return Self(account: account, header: header, legacy: legacy)
+        let orphans = if header == nil && legacy.isEmpty { try await cloud.hasCloudAccounts() } else { false }
+        return Self(account: account, header: header, legacy: legacy, orphanedAccounts: orphans)
     }
 
     func checkCurrent(in cloud: any CloudGateway) async throws {
         let fresh = try await Self.read(from: cloud)
-        guard fresh.account == account, fresh.header == header, Set(fresh.legacy) == Set(legacy) else {
+        guard fresh.account == account, fresh.header == header, Set(fresh.legacy) == Set(legacy), fresh.orphanedAccounts == orphanedAccounts else {
             throw VaultUnlockError.headerConflict
         }
     }

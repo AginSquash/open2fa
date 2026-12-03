@@ -1,0 +1,259 @@
+import CloudKit
+import CryptoKit
+import Foundation
+import SwiftData
+
+/// Encrypted server input, including records this reader cannot interpret. A quarantined change
+/// stays distinct from a later accepted edit; an acknowledgement never releases it for replay.
+@Model
+final class StoredCloudPacket {
+    @Attribute(.unique) var token: String
+    var scope: String
+    var recordName: String
+    var recordType: String
+    var zoneName: String
+    var zoneOwner: String
+    var archive: Data?
+    var sequence: Int64
+    var reviewReason: String?
+
+    init(scope: String, id: CKRecord.ID, type: String, changeTag: String?, archive: Data?, sequence: Int64) {
+        self.scope = scope
+        self.recordName = id.recordName
+        self.recordType = type
+        self.zoneName = id.zoneID.zoneName
+        self.zoneOwner = id.zoneID.ownerName
+        self.archive = archive
+        self.sequence = sequence
+        // CK's change tag identifies a particular modification. Synthetic or unsaved records
+        // have no tag; bind their complete archive so two different inputs remain distinguishable.
+        let fields = [scope, type, id.zoneID.ownerName, id.zoneID.zoneName, id.recordName, archive == nil ? "delete" : "modify", changeTag ?? ""]
+        var hasher = SHA256()
+        for field in fields {
+            let bytes = Data(field.utf8)
+            withUnsafeBytes(of: UInt64(bytes.count).bigEndian) { hasher.update(bufferPointer: $0) }
+            hasher.update(data: bytes)
+        }
+        if changeTag == nil, let archive { hasher.update(data: archive) }
+        token = Data(hasher.finalize()).base64EncodedString()
+    }
+}
+
+/// Keep pending local edits and avoid trusting the unencrypted clock to break ties. The selected
+/// HOTP payload always carries the largest counter observed for the same secret and account.
+enum CloudAccountMerge {
+    struct Result {
+        var account: AccountData
+        var needsReview: Bool
+    }
+
+    static func resolve(local: AccountData, remote: AccountData, pending: Bool,
+                        localModified: Date, remoteModified: Date) -> Result {
+        if local == remote { return Result(account: local, needsReview: false) }
+        let localNewer = local.modified_date > remote.modified_date
+        let reversedClocks = localNewer && localModified < remoteModified
+            || local.modified_date < remote.modified_date && localModified > remoteModified
+        let ambiguous = pending || local.modified_date == remote.modified_date || reversedClocks
+        var result = ambiguous || localNewer ? local : remote
+        if local.type == .HOTP, remote.type == .HOTP, local.secret == remote.secret {
+            result.counter = max(local.counter, remote.counter)
+        }
+        return Result(account: result, needsReview: ambiguous)
+    }
+}
+
+@MainActor
+final class CloudInbox {
+    private let storage: VaultStore
+
+    init(storage: VaultStore) {
+        self.storage = storage
+    }
+
+    func receive(modifications: [CKRecord], deletions: [(id: CKRecord.ID, type: String)], scope: String,
+                 session: VaultSession? = nil) throws {
+        _ = try binding(scope: scope)
+        let context = try storage.context()
+        var last = FetchDescriptor<StoredCloudPacket>(sortBy: [SortDescriptor(\.sequence, order: .reverse)])
+        last.fetchLimit = 1
+        var sequence = try context.fetch(last).first?.sequence ?? 0
+        var seen = Set<String>()
+
+        func insert(id: CKRecord.ID, type: String, tag: String?, archive: Data?) throws {
+            guard sequence < Int64.max else { throw VaultStoreError.revisionExhausted }
+            sequence += 1
+            let packet = StoredCloudPacket(scope: scope, id: id, type: type, changeTag: tag, archive: archive, sequence: sequence)
+            let token = packet.token
+            var existing = FetchDescriptor<StoredCloudPacket>(predicate: #Predicate { $0.token == token })
+            existing.fetchLimit = 1
+            guard seen.insert(token).inserted, try context.fetch(existing).isEmpty else { return }
+            context.insert(packet)
+        }
+
+        for record in modifications {
+            let archive = try NSKeyedArchiver.archivedData(withRootObject: record, requiringSecureCoding: true)
+            try insert(id: record.recordID, type: record.recordType, tag: record.recordChangeTag, archive: archive)
+        }
+        for deletion in deletions {
+            try insert(id: deletion.id, type: deletion.type, tag: nil, archive: nil)
+        }
+        try storage.checkCloudBatchWrite()
+        try context.save()
+        if let session { try drain(scope: scope, session: session) }
+    }
+
+    func drain(scope: String, session: VaultSession) throws {
+        try process(scope: scope, session: session, retry: nil)
+    }
+
+    func awaitingDecryption(scope: String) throws -> Set<String> {
+        var query = FetchDescriptor<StoredCloudPacket>(predicate: #Predicate { $0.scope == scope && $0.reviewReason == nil })
+        query.propertiesToFetch = [\.recordName]
+        return Set(try storage.context().fetch(query).map(\.recordName))
+    }
+
+    struct HeldPacket {
+        let token: String
+        let recordID: String
+        let reason: String
+    }
+
+    func heldPackets(scope: String) throws -> [HeldPacket] {
+        let descriptor = FetchDescriptor<StoredCloudPacket>(predicate: #Predicate { $0.scope == scope && $0.reviewReason != nil },
+                                                            sortBy: [SortDescriptor(\.sequence)])
+        return try storage.context().fetch(descriptor).compactMap { packet in
+            packet.reviewReason.map { HeldPacket(token: packet.token, recordID: packet.recordName, reason: $0) }
+        }
+    }
+
+    /// Explicit re-evaluation for a quarantined packet. Regular unlocks drain only unprocessed input.
+    func retry(packet token: String, scope: String, session: VaultSession) throws {
+        try process(scope: scope, session: session, retry: token)
+    }
+
+    static func discard(scope: String, in context: ModelContext) throws {
+        for packet in try context.fetch(FetchDescriptor<StoredCloudPacket>(predicate: #Predicate { $0.scope == scope })) {
+            context.delete(packet)
+        }
+    }
+
+    private func binding(scope: String) throws -> CloudBinding {
+        guard let binding = try storage.cloudBinding(), let header = try storage.vaultHeader(),
+              binding.stateIdentifier == scope, binding.matches(header) else { throw VaultUnlockError.headerConflict }
+        return binding
+    }
+
+    private struct Changes {
+        var accountsChanged = false
+        var pendingIDs = Set<String>()
+    }
+
+    private func process(scope: String, session: VaultSession, retry token: String?) throws {
+        let binding = try binding(scope: scope)
+        guard let header = try storage.vaultHeader(), header.isAuthentic(dek: session.dek),
+              binding.matches(header) else { throw VaultUnlockError.headerConflict }
+        let context = try storage.context()
+        let descriptor: FetchDescriptor<StoredCloudPacket>
+        if let token {
+            descriptor = FetchDescriptor(predicate: #Predicate { $0.scope == scope && $0.token == token })
+        } else {
+            descriptor = FetchDescriptor(predicate: #Predicate { $0.scope == scope && $0.reviewReason == nil },
+                                         sortBy: [SortDescriptor(\.sequence)])
+        }
+        let packets = try context.fetch(descriptor)
+        guard !packets.isEmpty else { return }
+        let crypto = CryptoService(key: session.dek, legacyKey: header.unwrapLegacyKey(dek: session.dek))
+        defer { crypto.wipe() }
+        var changes = Changes()
+        for packet in packets {
+            do {
+                try apply(packet, in: context, crypto: crypto, changes: &changes)
+                context.delete(packet)
+            } catch let reason as Review {
+                packet.reviewReason = reason.rawValue
+            } catch let reason as AccountCloudRecord.InvalidRecord {
+                packet.reviewReason = reason.rawValue
+            }
+        }
+        if changes.accountsChanged {
+            try storage.saveChanges(in: context, pendingIDs: Array(changes.pendingIDs))
+        } else {
+            try context.save()
+            storage.notifyPending(Array(changes.pendingIDs))
+        }
+    }
+
+    private enum Review: String, Error {
+        case wrongTypeOrZone, damagedArchive, unreadableCiphertext, pendingEdit, conflictingClock, disputedDeletion
+    }
+
+    private func apply(_ packet: StoredCloudPacket, in context: ModelContext, crypto: CryptoService, changes: inout Changes) throws {
+        guard packet.recordType == AccountCloudRecord.recordType, !packet.recordName.isEmpty,
+              packet.zoneName == AccountCloudRecord.zoneID.zoneName, packet.zoneOwner == AccountCloudRecord.zoneID.ownerName else {
+            throw Review.wrongTypeOrZone
+        }
+        let existing = try storage.fetchAccount(packet.recordName, in: context)
+        guard let bytes = packet.archive else {
+            // Physical deletion has no authenticated clock or tombstone. Preserve a surviving local
+            // account, including an unsent edit, until the conflict can be reviewed.
+            guard let existing else { return }
+            existing.systemFields = nil
+            if existing.needsSync { changes.pendingIDs.insert(existing.id) }
+            if !existing.tombstone { throw Review.disputedDeletion }
+            return
+        }
+        guard let wire = try? NSKeyedUnarchiver.unarchivedObject(ofClass: CKRecord.self, from: bytes),
+              wire.recordID.recordName == packet.recordName else { throw Review.damagedArchive }
+        var remote = try AccountCloudRecord.decode(wire)
+        if remote.isDeleted {
+            remote.accountData = Data()
+            remote.iv = Data()
+            if let existing, !existing.tombstone, existing.needsSync || remote.modifiedAt <= existing.modifiedAt {
+                existing.systemFields = remote.systemFields
+                if existing.needsSync { changes.pendingIDs.insert(existing.id) }
+                throw Review.disputedDeletion
+            }
+            if let existing, existing.needsSync {
+                existing.systemFields = remote.systemFields
+                changes.pendingIDs.insert(existing.id)
+                return
+            }
+            store(remote, replacing: existing, in: context, changes: &changes)
+            return
+        }
+        guard let decoded = AccountData(record: remote, cm: crypto) else { throw Review.unreadableCiphertext }
+        guard let existing else {
+            store(remote, replacing: nil, in: context, changes: &changes)
+            return
+        }
+        existing.systemFields = remote.systemFields
+        if existing.needsSync { changes.pendingIDs.insert(existing.id) }
+        guard !existing.tombstone else { throw Review.disputedDeletion }
+        guard let local = AccountData(record: existing.record, cm: crypto) else { throw Review.unreadableCiphertext }
+        let result = CloudAccountMerge.resolve(local: local, remote: decoded, pending: existing.needsSync,
+                                              localModified: existing.modifiedAt, remoteModified: remote.modifiedAt)
+        if result.account == decoded, !existing.needsSync, !result.needsReview {
+            if !LegacyVaultSnapshot.matches(existing.record, remote) { store(remote, replacing: existing, in: context, changes: &changes) }
+        } else if result.account != local {
+            let update = try VaultService.reencrypted(result.account, crypto: crypto)
+            existing.iv = update.iv
+            existing.accountData = update.accountData
+            existing.cipherVersion = update.cipherVersion
+            existing.modifiedAt = max(existing.modifiedAt, remote.modifiedAt)
+            try existing.markForUpload()
+            changes.pendingIDs.insert(existing.id)
+            changes.accountsChanged = true
+        } else if result.account != decoded, !existing.needsSync, !result.needsReview {
+            // The decrypted local modification is newer than the server's.
+            try existing.markForUpload()
+            changes.pendingIDs.insert(existing.id)
+        }
+        if result.needsReview { throw existing.needsSync ? Review.pendingEdit : Review.conflictingClock }
+    }
+
+    private func store(_ row: AccountRecord, replacing existing: StoredAccount?, in context: ModelContext, changes: inout Changes) {
+        if let existing { existing.fill(row) }
+        else { context.insert(StoredAccount(row)) }
+        changes.accountsChanged = true
+    }
+}

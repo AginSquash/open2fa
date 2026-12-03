@@ -32,6 +32,10 @@ final class AppModel {
         default:
             phase = .locked
         }
+        dependencies.sync.openSession = { [weak self] in
+            guard let self, phase == .unlocked, codes.isActive else { return nil }
+            return session
+        }
     }
 
     func unlock(password: String, saveKey: Bool, enforcePolicy: Bool) async throws {
@@ -47,7 +51,8 @@ final class AppModel {
     }
 
     private func resumeCloudIfEnabled(password: String?) {
-        guard UserDefaultsService.get(key: .cloudSync) else { return }
+        guard UserDefaultsService.get(key: .cloudSync),
+              (try? dependencies.storage.cloudReplacement()) == nil else { return }
         Task {
             do {
                 guard let binding = try dependencies.storage.cloudBinding() else {
@@ -71,6 +76,14 @@ final class AppModel {
 
     func finishUnlock(_ session: VaultSession) async throws {
         open(session)
+        if try dependencies.storage.cloudReplacement() != nil {
+            Task {
+                do { try await dependencies.sync.replacement.resume(session: session) }
+                catch { cloudConnectionMessage = error.localizedDescription }
+            }
+        } else if let binding = try dependencies.storage.cloudBinding(), binding.matches(session.header) {
+            try dependencies.sync.inbox.drain(scope: binding.stateIdentifier, session: session)
+        }
         let verifiedRows = try await reload()
         if phase == .unlocked, let verifiedRows {
             // A changed snapshot or a filesystem error leaves cleanup pending.

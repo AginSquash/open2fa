@@ -2,6 +2,7 @@ import Foundation
 import SwiftData
 
 extension Notification.Name {
+    static let vaultPendingAccountsDidChange = Notification.Name("open2fa.vaultPendingAccountsDidChange")
     static let vaultStoreDidChange = Notification.Name("open2fa.vaultStoreDidChange")
 }
 
@@ -15,6 +16,8 @@ final class StoredAccount {
     var modifiedAt: Date
     var systemFields: Data?
     var needsSync: Bool
+    var localRevision: Int64 = 0
+    var lastAcknowledgedRevision: Int64 = -1
 
     init(_ record: AccountRecord) {
         id = record.id
@@ -25,6 +28,7 @@ final class StoredAccount {
         modifiedAt = record.modifiedAt
         systemFields = record.systemFields
         needsSync = record.needsSync
+        localRevision = record.localRevision
     }
 
     func fill(_ record: AccountRecord) {
@@ -37,9 +41,15 @@ final class StoredAccount {
         needsSync = record.needsSync
     }
 
+    func markForUpload() throws {
+        guard localRevision < Int64.max else { throw VaultStoreError.revisionExhausted }
+        localRevision += 1
+        needsSync = true
+    }
+
     var record: AccountRecord {
         AccountRecord(id: id, iv: iv, accountData: accountData, cipherVersion: cipherVersion,
-                      isDeleted: tombstone, modifiedAt: modifiedAt, systemFields: systemFields, needsSync: needsSync)
+                      isDeleted: tombstone, modifiedAt: modifiedAt, systemFields: systemFields, needsSync: needsSync, localRevision: localRevision)
     }
 }
 
@@ -80,6 +90,7 @@ struct PendingPasswordChange: Codable, Equatable {
 
 enum VaultStoreError: Error {
     case unavailable
+    case revisionExhausted
     case unsupportedHeader
     case unsupportedCipherVersion(Int)
     case emptyCiphertext
@@ -87,12 +98,15 @@ enum VaultStoreError: Error {
 
 @MainActor
 final class VaultStore {
+    nonisolated static let pendingIDsKey = "pendingAccountIDs"
+
     enum Checkpoint: Equatable {
+        case receiveCloudBatch
         case readAccounts, readAccount, readHeader
         case copyRows, copyHeader, verifyCopy, deleteSource, commitCipherMigration, finishPasswordChange
     }
 
-    static var schema: Schema { Schema([StoredAccount.self, StoredVaultHeader.self, StoredRealmMigration.self]) }
+    static var schema: Schema { Schema([StoredCloudReplacement.self, StoredAccount.self, StoredVaultHeader.self, StoredRealmMigration.self, StoredCloudPacket.self]) }
 
     private(set) var accountGeneration: UInt64 = 0
     private var container: ModelContainer?
@@ -134,8 +148,10 @@ final class VaultStore {
         return try ModelContainer(for: schema, configurations: [config])
     }
 
+    func checkCloudBatchWrite() throws { try checkpoint(.receiveCloudBatch) }
+
     /// Use a fresh context for each operation. Throwing before save discards the entire operation.
-    private func context() throws -> ModelContext {
+    func context() throws -> ModelContext {
         if let startupError { throw startupError }
         guard let container else { throw VaultStoreError.unavailable }
         let context = ModelContext(container)
@@ -207,6 +223,73 @@ final class VaultStore {
         try saveChanges(in: context)
     }
 
+    func pendingAccounts() throws -> [AccountRecord] {
+        let context = try context()
+        let rows = try context.fetch(FetchDescriptor<StoredAccount>(predicate: #Predicate { $0.needsSync }))
+        return try rows.map { try Self.checkedRecord($0.record) }
+    }
+
+    /// The ciphertext, tombstone and durable send obligation change in a single save.
+    func saveLocalChanges(_ changes: [AccountRecord]) throws {
+        let context = try context()
+        guard !changes.isEmpty else { return }
+        for change in changes {
+            var record = try Self.checkedRecord(change)
+            let stored: StoredAccount
+            if let existing = try fetchAccount(record.id, in: context) {
+                record.systemFields = existing.systemFields
+                existing.fill(record)
+                stored = existing
+            } else {
+                record.systemFields = nil
+                record.localRevision = 0
+                stored = StoredAccount(record)
+                context.insert(stored)
+            }
+            try stored.markForUpload()
+        }
+        try saveChanges(in: context, pendingIDs: changes.map(\.id))
+    }
+
+    func enqueueAll(clearSystemFields: Bool) throws -> [String] {
+        let context = try context()
+        let ids = try enqueueAll(in: context, clearSystemFields: clearSystemFields)
+        try context.save()
+        notifyPending(ids)
+        return ids
+    }
+
+    func enqueueAll(in context: ModelContext, clearSystemFields: Bool) throws -> [String] {
+        let rows = try context.fetch(FetchDescriptor<StoredAccount>())
+        for row in rows {
+            if clearSystemFields {
+                row.systemFields = nil
+                row.lastAcknowledgedRevision = -1
+            }
+            try row.markForUpload()
+        }
+        return rows.map(\.id)
+    }
+
+    /// Returns true while a newer local edit still requires delivery.
+    func acknowledge(id: String, sentRevision: Int64, systemFields: Data) throws -> Bool {
+        let context = try context()
+        let pending = try acknowledge(id: id, sentRevision: sentRevision, systemFields: systemFields, in: context)
+        try context.save()
+        return pending
+    }
+
+    func acknowledge(id: String, sentRevision: Int64, systemFields: Data, in context: ModelContext) throws -> Bool {
+        guard let row = try fetchAccount(id, in: context), row.needsSync else { return false }
+        guard sentRevision >= 0, sentRevision <= row.localRevision, sentRevision > row.lastAcknowledgedRevision else {
+            return true
+        }
+        row.systemFields = systemFields
+        row.lastAcknowledgedRevision = sentRevision
+        row.needsSync = sentRevision != row.localRevision
+        return row.needsSync
+    }
+
     // MARK: Header
 
     static func decodeHeader(_ payload: Data) throws -> VaultHeader {
@@ -271,15 +354,16 @@ final class VaultStore {
             context.insert(stored)
         }
         let prior = try stored.cloudBinding.map { try JSONDecoder().decode(CloudBinding.self, from: $0) }
+        let pendingIDs: [String]
         if let binding, binding.stateIdentifier != prior?.stateIdentifier {
-            for object in try context.fetch(FetchDescriptor<StoredAccount>()) {
-                object.systemFields = nil
-                object.needsSync = true
-            }
+            pendingIDs = try enqueueAll(in: context, clearSystemFields: true)
+        } else {
+            pendingIDs = []
         }
         if let newHeader { stored.payload = try JSONEncoder().encode(newHeader) }
         stored.cloudBinding = try binding.map { try JSONEncoder().encode($0) }
         try context.save()
+        notifyPending(pendingIDs)
     }
 
     func pendingPasswordChange() throws -> PendingPasswordChange? {
@@ -335,42 +419,54 @@ final class VaultStore {
     /// Records and header in one save, so a crash cannot leave them out of step.
     func commitMigration(updates: [AccountBlobUpdate], header: VaultHeader) throws {
         let context = try context()
-        try updateBlobs(updates, in: context)
+        var ids = try updateBlobs(updates, in: context)
         let tombstones = try context.fetch(FetchDescriptor<StoredAccount>(predicate: #Predicate { $0.tombstone }))
-        for object in tombstones {
+        for object in tombstones where !object.accountData.isEmpty || !object.iv.isEmpty {
             object.accountData = Data()
             object.iv = Data()
+            try object.markForUpload()
+            ids.append(object.id)
         }
         try writeHeader(header, in: context)
         try checkpoint(.commitCipherMigration)
-        try saveChanges(in: context)
+        try saveChanges(in: context, pendingIDs: ids)
     }
 
     func applyUpdates(_ updates: [AccountBlobUpdate]) throws {
         let context = try context()
         guard !updates.isEmpty else { return }
-        try updateBlobs(updates, in: context)
-        try saveChanges(in: context)
+        let ids = try updateBlobs(updates, in: context)
+        try saveChanges(in: context, pendingIDs: ids)
     }
 
-    private func updateBlobs(_ updates: [AccountBlobUpdate], in context: ModelContext) throws {
+    private func updateBlobs(_ updates: [AccountBlobUpdate], in context: ModelContext) throws -> [String] {
+        var ids: [String] = []
         for update in updates {
             guard let object = try fetchAccount(update.id, in: context), !object.tombstone else { continue }
             object.iv = update.iv
             object.accountData = update.accountData
             object.cipherVersion = update.cipherVersion
             object.modifiedAt = Date()
-            object.needsSync = true
+            try object.markForUpload()
+            ids.append(object.id)
         }
+        return ids
     }
 
-    private func saveChanges(in context: ModelContext) throws {
+    func saveChanges(in context: ModelContext, pendingIDs: [String] = []) throws {
         try context.save()
         accountGeneration &+= 1
         NotificationCenter.default.post(name: .vaultStoreDidChange, object: self)
+        notifyPending(pendingIDs)
     }
 
-    private func fetchAccount(_ id: String, in context: ModelContext) throws -> StoredAccount? {
+    func notifyPending(_ ids: [String]) {
+        guard !ids.isEmpty else { return }
+        NotificationCenter.default.post(name: .vaultPendingAccountsDidChange, object: self,
+                                        userInfo: [Self.pendingIDsKey: ids])
+    }
+
+    func fetchAccount(_ id: String, in context: ModelContext) throws -> StoredAccount? {
         var descriptor = FetchDescriptor<StoredAccount>(predicate: #Predicate { $0.id == id })
         descriptor.fetchLimit = 1
         return try context.fetch(descriptor).first

@@ -92,6 +92,10 @@ final class SettingsModel {
 
     func onChangeCloudSync(_ value: Bool) {
         guard !cloudBusy else { return }
+        if (try? vault.storage.cloudReplacement()) != nil {
+            changeRemoteData(replacing: false)
+            return
+        }
         guard value else { stopCloudSync(); return }
         cloudBusy = true
         Task {
@@ -102,12 +106,12 @@ final class SettingsModel {
                 isCloudAlreadyUsed = found.hasVault
                 if found.hasVault {
                     cloudMergeAllowed = found.header.map { $0.dekMatches(session.dek) } ??
-                        found.legacy.allSatisfy { legacy in
+                        (!found.orphanedAccounts && found.legacy.allSatisfy { legacy in
                             guard let key = session.legacyKey else { return false }
                             let crypto = CryptoService(legacyKey: key)
                             defer { crypto.wipe() }
                             return legacy.canRecover(with: crypto)
-                        }
+                        })
                     showCloudChoiceAlert = true
                 } else {
                     cloudMergeAllowed = true
@@ -197,13 +201,15 @@ final class SettingsModel {
         Task {
             defer { cloudBusy = false }
             do {
-                guard let preview else { throw VaultUnlockError.headerConflict }
-                try await preview.checkCurrent(in: cloud)
-                stopCloudSync()
-                try await sync.deleteRemoteData()
-                self.preview = CloudVaultPreview(account: preview.account, header: nil, legacy: [])
-                isCloudAlreadyUsed = false
-                if replacing { try await connect(password: nil) }
+                if try vault.storage.cloudReplacement() != nil {
+                    try await sync.replacement.resume(session: session)
+                } else {
+                    guard let preview else { throw VaultUnlockError.headerConflict }
+                    try await sync.replacement.begin(preview: preview, session: replacing ? session : nil)
+                }
+                isEnableCloudSync = UserDefaultsService.get(key: .cloudSync)
+                isCloudAlreadyUsed = isEnableCloudSync
+                preview = try await CloudVaultPreview.read(from: cloud)
             } catch {
                 cloudErrorMessage = CloudVaultPreview.message(for: error)
             }

@@ -77,12 +77,14 @@ final class AccountEditorModel {
     }
 
     func move(idsInOrder: [String]) throws {
-        for (index, id) in idsInOrder.enumerated() {
-            guard var account = codes.accountData(id: id) else { continue }
+        let now = Date()
+        let changes = idsInOrder.enumerated().compactMap { index, id -> AccountData? in
+            guard var account = codes.accountData(id: id), account.sortOrder != index else { return nil }
             account.sortOrder = index
-            account.modified_date = Date()
-            try repository.update(account)
+            account.modified_date = now
+            return account
         }
+        try repository.importAll(changes)
         publish()
     }
 

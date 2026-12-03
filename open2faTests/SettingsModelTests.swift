@@ -200,3 +200,152 @@ final class SettingsModelTests: AppTestCase {
         return settings
     }
 }
+
+@MainActor
+final class CloudReplacementTests: AppTestCase {
+    func testReplacedCloudRejectsPasswordChangeFromPreviousGenerationWithSameHeader() async throws {
+        let session = try await TestVault.realSession(vault: env.vault)
+        let stale = try CloudBinding(accountID: env.cloud.accountID, dek: session.dek, header: session.header)
+        try env.storage.persistCloudBinding(stale, replacing: session.header)
+        env.cloud.header = session.header
+        env.cloud.fence = CloudFenceState(generation: UUID(), vaultID: stale.vaultID, owner: nil)
+        let writer = VaultService(keychain: env.keychain, storage: env.storage, cloud: env.cloud,
+                                  biometrics: env.biometrics, cloudEnabled: { true })
+        do {
+            _ = try await writer.changePassword(current: TestVault.password, newPassword: "another strong password", session: session)
+            XCTFail("The previous cloud generation requires reconnection")
+        } catch VaultUnlockError.headerConflict {}
+        XCTAssertEqual(env.cloud.header, session.header)
+        XCTAssertEqual(try env.storage.vaultHeader(), session.header)
+        XCTAssertNil(try env.storage.pendingPasswordChange())
+    }
+
+    func testInterruptedReserveResumesOnDisk() async throws { try await checkRestart(after: .reserve) }
+    func testInterruptedClearResumesOnDisk() async throws { try await checkRestart(after: .clear) }
+    func testLostUploadReplyResumesOnDisk() async throws { try await checkRestart(after: .upload) }
+    func testLostPublishReplyResumesOnDisk() async throws { try await checkRestart(after: .publish) }
+
+    private func checkRestart(after phase: CloudReplacement.Phase) async throws {
+        let session = try await TestVault.realSession(vault: env.vault)
+        let record = try encrypted(Sample.totp(), session: session)
+        let disk = reopen()
+        try disk.saveVaultHeader(session.header)
+        try disk.upsert([record])
+        XCTAssertFalse(try XCTUnwrap(disk.account(id: record.id)).needsSync)
+        let old = try CloudBinding(accountID: env.cloud.accountID, dek: session.dek, header: session.header)
+        env.cloud.header = session.header
+        env.cloud.fence = CloudFenceState(generation: nil, vaultID: old.vaultID, owner: nil)
+        let oldRecord = try await env.cloud.syncFence(for: old)
+        let current = try await CloudVaultPreview.read(from: env.cloud)
+        let sync = SyncCoordinator(storage: disk, cloud: env.cloud, syncingEnabled: false)
+        env.cloud.replacementHook = { step in if step == phase { throw URLError(.networkConnectionLost) } }
+        do {
+            try await sync.replacement.begin(preview: current, session: session)
+            XCTFail("Expected the injected interruption")
+        } catch let error as URLError { XCTAssertEqual(error.code, .networkConnectionLost) }
+        XCTAssertEqual(try disk.cloudReplacement()?.phase, phase)
+        XCTAssertNotNil(try disk.account(id: record.id))
+        XCTAssertNil(try disk.cloudBinding())
+
+        env.cloud.replacementHook = nil
+        let restarted = reopen()
+        let nextSync = SyncCoordinator(storage: restarted, cloud: env.cloud, syncingEnabled: false)
+        try await nextSync.replacement.resume(session: session)
+        XCTAssertNil(try restarted.cloudReplacement())
+        XCTAssertFalse(try XCTUnwrap(restarted.account(id: record.id)).needsSync)
+        XCTAssertEqual(env.cloud.replacementRows[record.id]?.accountData, record.accountData)
+        let binding = try XCTUnwrap(restarted.cloudBinding())
+        XCTAssertNotEqual(binding.stateIdentifier, old.stateIdentifier)
+        XCTAssertEqual(binding.generation, env.cloud.fence.generation)
+        XCTAssertNotEqual(try CloudFenceState.decode(oldRecord).generation, env.cloud.fence.generation)
+        do {
+            _ = try await env.cloud.syncFence(for: old)
+            XCTFail("An old engine cannot get the fence for this generation")
+        } catch VaultUnlockError.headerConflict {}
+        _ = try await env.cloud.syncFence(for: binding)
+    }
+
+    func testConcurrentEditIsDeliveredEvenAfterFinalHeaderWasPublished() async throws {
+        let session = try await TestVault.realSession(vault: env.vault)
+        let disk = reopen()
+        try disk.saveVaultHeader(session.header)
+        var account = Sample.totp(name: "original")
+        let first = try encrypted(account, session: session)
+        try disk.upsert([first])
+        account.name = "renamed"
+        let newest = try encrypted(account, session: session)
+        let sync = SyncCoordinator(storage: disk, cloud: env.cloud, syncingEnabled: false)
+        let preview = try await CloudVaultPreview.read(from: env.cloud)
+        var applied = false
+        env.cloud.replacementHook = { step in
+            if step == .publish, !applied {
+                applied = true
+                try disk.saveLocalChanges([newest])
+            }
+        }
+        try await sync.replacement.begin(preview: preview, session: session)
+        XCTAssertTrue(applied)
+        XCTAssertEqual(env.cloud.replacementRows[account.id]?.accountData, newest.accountData)
+        XCTAssertFalse(try XCTUnwrap(disk.account(id: account.id)).needsSync)
+        XCTAssertNil(try disk.cloudReplacement())
+    }
+
+    func testUnreadableLocalCopyCannotStartReplacement() async throws {
+        let session = try await TestVault.realSession(vault: env.vault)
+        let disk = reopen()
+        try disk.saveVaultHeader(session.header)
+        var damaged = try encrypted(Sample.totp(), session: session)
+        damaged.accountData[damaged.accountData.startIndex] ^= 1
+        try disk.upsert([damaged])
+        let preview = try await CloudVaultPreview.read(from: env.cloud)
+        let sync = SyncCoordinator(storage: disk, cloud: env.cloud, syncingEnabled: false)
+        do {
+            try await sync.replacement.begin(preview: preview, session: session)
+            XCTFail("Expected incompleteVault")
+        } catch VaultUnlockError.incompleteVault {}
+        XCTAssertNil(try disk.cloudReplacement())
+        XCTAssertNil(env.cloud.headMarker)
+        XCTAssertNil(env.cloud.fence.owner)
+        XCTAssertEqual(env.cloud.deleteAccountsCount, 0)
+    }
+
+    func testOnboardingCleanupRestartsWithoutLocalHeader() async throws {
+        let session = try await TestVault.realSession(vault: env.vault)
+        env.cloud.header = session.header
+        let record = try encrypted(Sample.totp(), session: session)
+        env.cloud.replacementRows[record.id] = record
+        env.cloud.hasAccounts = true
+        let preview = try await CloudVaultPreview.read(from: env.cloud)
+        let disk = reopen()
+        let sync = SyncCoordinator(storage: disk, cloud: env.cloud, syncingEnabled: false)
+        env.cloud.replacementHook = { step in if step == .clear { throw URLError(.networkConnectionLost) } }
+        do {
+            try await sync.replacement.begin(preview: preview, session: nil)
+            XCTFail("Expected the injected interruption")
+        } catch is URLError {}
+        XCTAssertNotNil(try disk.cloudReplacement())
+        env.cloud.replacementHook = nil
+        let reopened = reopen()
+        let next = SyncCoordinator(storage: reopened, cloud: env.cloud, syncingEnabled: false)
+        try await next.replacement.resume(session: nil)
+        XCTAssertNil(try reopened.cloudReplacement())
+        XCTAssertTrue(env.cloud.replacementRows.isEmpty)
+        let header = try await env.cloud.fetchVaultHeader()
+        XCTAssertNil(header)
+        XCTAssertNil(try reopened.vaultHeader())
+        XCTAssertFalse(UserDefaultsService.get(key: .cloudSync))
+    }
+
+    private func reopen() -> VaultStore {
+        VaultStore(inMemory: false, url: env.folder.appendingPathComponent("replacement.store"),
+                   legacyRealmURL: env.folder.appendingPathComponent("absent.realm"), defaults: env.defaults)
+    }
+
+    private func encrypted(_ account: AccountData, session: VaultSession) throws -> AccountRecord {
+        let crypto = CryptoService(key: session.dek)
+        defer { crypto.wipe() }
+        let blob = try VaultService.reencrypted(account, crypto: crypto)
+        return AccountRecord(id: blob.id, iv: blob.iv, accountData: blob.accountData,
+                             cipherVersion: blob.cipherVersion, isDeleted: false)
+    }
+}

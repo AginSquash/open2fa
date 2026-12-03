@@ -31,6 +31,8 @@
 		B1A0A0A52C0F000100A01F4F /* AccountRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1A0A0A42C0F000100A01F4F /* AccountRepository.swift */; };
 		B1A0A0A82C0F000100A01F4F /* SyncCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1A0A0A72C0F000100A01F4F /* SyncCoordinator.swift */; };
 		B2FA10102C0F100100A01F10 /* CloudConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2FA10102C0F100100A01F10 /* CloudConnection.swift */; };
+		B2FA10112C0F100100A01F11 /* CloudInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2FA10112C0F100100A01F11 /* CloudInbox.swift */; };
+		B2FA10302C0F100100A01F10 /* CloudReplacement.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2FA10302C0F100100A01F10 /* CloudReplacement.swift */; };
 		BF2D028A6C9BBB974FA99F63 /* VaultService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AF3176CCF51AB1E3892A952 /* VaultService.swift */; };
 		CD0EF0242BDD554800F4FEB1 /* UserDefaultsService.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD0EF0232BDD554800F4FEB1 /* UserDefaultsService.swift */; };
 		CD0EF0262BDD74CC00F4FEB1 /* CloudKitService.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD0EF0252BDD74CC00F4FEB1 /* CloudKitService.swift */; };
@@ -114,6 +116,8 @@
 		A11A000D2C0F100100A01F0D /* SettingsModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsModel.swift; sourceTree = "<group>"; };
 		A2FA00052C0F200100A01F05 /* Open2FACore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Open2FACore.swift; sourceTree = "<group>"; };
 		A2FA10102C0F100100A01F10 /* CloudConnection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudConnection.swift; sourceTree = "<group>"; };
+		A2FA10112C0F100100A01F11 /* CloudInbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudInbox.swift; sourceTree = "<group>"; };
+		A2FA10302C0F100100A01F10 /* CloudReplacement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudReplacement.swift; sourceTree = "<group>"; };
 		B1A0A0A42C0F000100A01F4F /* AccountRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountRepository.swift; sourceTree = "<group>"; };
 		B1A0A0A72C0F000100A01F4F /* SyncCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncCoordinator.swift; sourceTree = "<group>"; };
 		C611CB09962E156EBD0FCE27 /* open2faTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = open2faTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -238,6 +242,7 @@
 				B1A0A0A72C0F000100A01F4F /* SyncCoordinator.swift */,
 				A11A00052C0F100100A01F05 /* RealmMigrator.swift */,
 				A11A00062C0F100100A01F06 /* AccountCloudRecord.swift */,
+				A2FA10112C0F100100A01F11 /* CloudInbox.swift */,
 			);
 			path = Data;
 			sourceTree = "<group>";
@@ -361,6 +366,7 @@
 				1AF3176CCF51AB1E3892A952 /* VaultService.swift */,
 				A11A00092C0F100100A01F09 /* VaultStore.swift */,
 				A2FA10102C0F100100A01F10 /* CloudConnection.swift */,
+				A2FA10302C0F100100A01F10 /* CloudReplacement.swift */,
 				A11A000A2C0F100100A01F0A /* ForeignBackup.swift */,
 			);
 			path = Services;
@@ -593,10 +599,12 @@
 				B11B00042C0F100100A01F04 /* CopyCodeIntent.swift in Sources */,
 				B11B00052C0F100100A01F05 /* RealmMigrator.swift in Sources */,
 				B11B00062C0F100100A01F06 /* AccountCloudRecord.swift in Sources */,
+				B2FA10112C0F100100A01F11 /* CloudInbox.swift in Sources */,
 				B11B00072C0F100100A01F07 /* AccountRecord.swift in Sources */,
 				B11B00082C0F100100A01F08 /* AppError.swift in Sources */,
 				B11B00092C0F100100A01F09 /* VaultStore.swift in Sources */,
 				B2FA10102C0F100100A01F10 /* CloudConnection.swift in Sources */,
+				B2FA10302C0F100100A01F10 /* CloudReplacement.swift in Sources */,
 				B11B000A2C0F100100A01F0A /* ForeignBackup.swift in Sources */,
 				B11B000B2C0F100100A01F0B /* CodesListModel.swift in Sources */,
 				B11B000C2C0F100100A01F0C /* AccountEditorModel.swift in Sources */,

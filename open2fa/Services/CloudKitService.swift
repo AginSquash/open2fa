@@ -10,7 +10,6 @@ import Foundation
 import CloudKit
 
 class CloudKitService {
-    private static let accountObjectZoneName: String = "AccountObjectsZone"
     private static let objectRecordName: String = "AccountObject"
 
     static func checkAccountStatus() async throws -> CKAccountStatus {
@@ -21,7 +20,7 @@ class CloudKitService {
         try await CKContainer.default().privateCloudDatabase.save(record)
     }
     
-    private static func fetchRecords(recordType: String, zoneID: CKRecordZone.ID? = nil,
+    static func fetchRecords(recordType: String, zoneID: CKRecordZone.ID? = nil,
                                      allowMissingType: Bool = false) async throws -> [CKRecord] {
         let query = CKQuery(recordType: recordType, predicate: NSPredicate(value: true))
         let first: RecordPage<CKQueryOperation.Cursor>
@@ -63,12 +62,6 @@ class CloudKitService {
         }
     }
 
-    static func deleteAllAccounts() async throws {
-        let zone = CKRecordZone(zoneName: accountObjectZoneName)
-        let records = try await fetchRecords(recordType: objectRecordName, zoneID: zone.zoneID)
-        try await deleteRecords(records)
-    }
-
     // MARK: - PublicEncryptData CRD
 
     static func fetchPublicEncryptData() async throws -> [PublicEncryptData] {
@@ -81,13 +74,17 @@ class CloudKitService {
 
     // MARK: - VaultHeader (single record, fixed name)
 
-    private static var headerID: CKRecord.ID { CKRecord.ID(recordName: VaultHeader.recordName) }
-    private static var database: CKDatabase { CKContainer.default().privateCloudDatabase }
+    static var headerID: CKRecord.ID { CKRecord.ID(recordName: VaultHeader.recordName) }
+    static var database: CKDatabase { CKContainer.default().privateCloudDatabase }
 
     /// nil = no header in iCloud. Throws on network / account errors, so callers can tell "absent" from "unreachable".
     static func fetchVaultHeader() async throws -> VaultHeader? {
         do {
             let record = try await database.record(for: headerID)
+            if let marker = CloudHeadMarker.decode(record) {
+                guard marker.finished else { throw VaultUnlockError.headerConflict }
+                return nil
+            }
             return try checkedHeader(record)
         } catch let error as CKError where error.code == .unknownItem {
             return nil
@@ -103,7 +100,17 @@ class CloudKitService {
     /// Creates the header if none exists. Returns whichever header is in iCloud afterwards: ours, or the one another device saved first.
     static func claimVaultHeader(_ header: VaultHeader) async throws -> VaultHeader {
         if let existing = try await fetchVaultHeader() { return existing }
-        let record = CKRecord(recordType: VaultHeader.recordType, recordID: headerID)
+        let existing: CKRecord?
+        do { existing = try await database.record(for: headerID) }
+        catch let error as CKError where error.code == .unknownItem { existing = nil }
+        if let existing {
+            if let marker = CloudHeadMarker.decode(existing) {
+                guard marker.finished else { throw VaultUnlockError.headerConflict }
+            } else {
+                return try checkedHeader(existing)
+            }
+        }
+        let record = existing ?? CKRecord(recordType: VaultHeader.recordType, recordID: headerID)
         try header.fill(record)
         do {
             let result = try await database.modifyRecords(saving: [record], deleting: [], savePolicy: .ifServerRecordUnchanged)
@@ -116,13 +123,14 @@ class CloudKitService {
     }
 
     /// Replaces the header (password change). Fails with `headerConflict` if another device saved in between.
-    static func pushVaultHeader(_ header: VaultHeader, replacing expected: VaultHeader) async throws {
+    static func pushVaultHeader(_ header: VaultHeader, replacing expected: VaultHeader, verifyBinding: () async throws -> Void) async throws {
         let record: CKRecord
         do {
             record = try await database.record(for: headerID)
         } catch let error as CKError where error.code == .unknownItem {
             throw VaultUnlockError.headerConflict
         }
+        try await verifyBinding()
         guard try checkedHeader(record) == expected else { throw VaultUnlockError.headerConflict }
         try header.fill(record)
         do {
@@ -132,20 +140,6 @@ class CloudKitService {
         } catch let error as CKError where error.code == .serverRecordChanged {
             throw VaultUnlockError.headerConflict
         }
-    }
-
-    static func deleteVaultHeader() async throws {
-        do {
-            _ = try await database.deleteRecord(withID: headerID)
-        } catch let error as CKError where error.code == .unknownItem {
-            return
-        }
-    }
-
-    /// Header plus any v1 `PublicEncryptData` record.
-    static func deleteAllVaultMetadata() async throws {
-        try await deleteVaultHeader()
-        try await deleteAllPublicEncryptData()
     }
 
     static func deleteAllPublicEncryptData() async throws {
@@ -181,16 +175,14 @@ class CloudKitService {
     }
 }
 
-protocol CloudGateway: AnyObject, Sendable {
+protocol CloudGateway: ReplacementGateway, AnyObject, Sendable {
     func accountIdentifier() async throws -> String
     func checkAccountStatus() async throws -> CKAccountStatus
     func hasCloudAccounts() async throws -> Bool
     func fetchVaultHeader() async throws -> VaultHeader?
     func claimVaultHeader(_ header: VaultHeader) async throws -> VaultHeader
-    func pushVaultHeader(_ header: VaultHeader, replacing expected: VaultHeader) async throws
+    func pushVaultHeader(_ header: VaultHeader, replacing expected: VaultHeader, binding: CloudBinding?) async throws
     func fetchPublicEncryptData() async throws -> [PublicEncryptData]
-    func deleteAllAccounts() async throws
-    func deleteAllVaultMetadata() async throws
     /// v1 `PublicEncryptData` records only; the v2 header stays.
     func deleteLegacyVaultRecords(for header: VaultHeader, legacyKey: Data) async throws
 }
@@ -216,20 +208,18 @@ final class LiveCloudGateway: CloudGateway, @unchecked Sendable {
         try await CloudKitService.claimVaultHeader(header)
     }
 
-    func pushVaultHeader(_ header: VaultHeader, replacing expected: VaultHeader) async throws {
-        try await CloudKitService.pushVaultHeader(header, replacing: expected)
+    func pushVaultHeader(_ header: VaultHeader, replacing expected: VaultHeader, binding: CloudBinding?) async throws {
+        try await CloudKitService.pushVaultHeader(header, replacing: expected) {
+            if let binding {
+                guard try await self.activeGeneration(account: binding.accountID, vaultID: binding.vaultID) == binding.generation else {
+                    throw VaultUnlockError.headerConflict
+                }
+            }
+        }
     }
 
     func fetchPublicEncryptData() async throws -> [PublicEncryptData] {
         try await CloudKitService.fetchPublicEncryptData()
-    }
-
-    func deleteAllAccounts() async throws {
-        try await CloudKitService.deleteAllAccounts()
-    }
-
-    func deleteAllVaultMetadata() async throws {
-        try await CloudKitService.deleteAllVaultMetadata()
     }
 
     func deleteLegacyVaultRecords(for header: VaultHeader, legacyKey: Data) async throws {
@@ -239,7 +229,11 @@ final class LiveCloudGateway: CloudGateway, @unchecked Sendable {
 
 #if DEBUG
 final class InMemoryCloudGateway: CloudGateway, @unchecked Sendable {
-    private let lock = NSLock()
+    let lock = NSLock()
+    var fence = CloudFenceState()
+    var headMarker: CloudHeadMarker?
+    var replacementRows: [String: AccountRecord] = [:]
+    var replacementHook: (@MainActor @Sendable (CloudReplacement.Phase) async throws -> Void)?
     var header: VaultHeader?
     var publicData: [PublicEncryptData] = []
     var accountStatus: CKAccountStatus = .available
@@ -256,8 +250,8 @@ final class InMemoryCloudGateway: CloudGateway, @unchecked Sendable {
     var competingClaim: VaultHeader?
     private(set) var claimCount = 0
     private(set) var pushCount = 0
-    private(set) var deleteAccountsCount = 0
-    private(set) var deleteMetadataCount = 0
+    var deleteAccountsCount = 0
+    var deleteMetadataCount = 0
     private(set) var deleteLegacyCount = 0
 
     func accountIdentifier() async throws -> String {
@@ -275,12 +269,17 @@ final class InMemoryCloudGateway: CloudGateway, @unchecked Sendable {
 
     func fetchVaultHeader() async throws -> VaultHeader? {
         try throwIfNeeded()
-        return lock.withLock { header }
+        return try lock.withLock {
+            if headMarker?.finished == false { throw VaultUnlockError.headerConflict }
+            return header
+        }
     }
 
     func claimVaultHeader(_ header: VaultHeader) async throws -> VaultHeader {
         try throwIfNeeded()
         return try lock.withLock {
+            guard headMarker?.finished != false else { throw VaultUnlockError.headerConflict }
+            headMarker = nil
             claimCount += 1
             if let existing = self.header { return existing }
             let winner = competingClaim ?? header
@@ -289,11 +288,15 @@ final class InMemoryCloudGateway: CloudGateway, @unchecked Sendable {
         }
     }
 
-    func pushVaultHeader(_ header: VaultHeader, replacing expected: VaultHeader) async throws {
+    func pushVaultHeader(_ header: VaultHeader, replacing expected: VaultHeader, binding: CloudBinding?) async throws {
         try throwIfNeeded()
         try lock.withLock {
+            if let binding {
+                guard binding.accountID == accountID, fence.owner == nil, fence.generation == binding.generation,
+                      fence.vaultID == nil || fence.vaultID == binding.vaultID else { throw VaultUnlockError.headerConflict }
+            }
             pushCount += 1
-            guard self.header == expected else { throw VaultUnlockError.headerConflict }
+            guard headMarker == nil, self.header == expected else { throw VaultUnlockError.headerConflict }
             self.header = header
         }
     }
@@ -301,20 +304,6 @@ final class InMemoryCloudGateway: CloudGateway, @unchecked Sendable {
     func fetchPublicEncryptData() async throws -> [PublicEncryptData] {
         try throwIfNeeded()
         return lock.withLock { publicData }
-    }
-
-    func deleteAllAccounts() async throws {
-        try throwIfNeeded()
-        lock.withLock { deleteAccountsCount += 1 }
-    }
-
-    func deleteAllVaultMetadata() async throws {
-        try throwIfNeeded()
-        lock.withLock {
-            deleteMetadataCount += 1
-            header = nil
-            publicData = []
-        }
     }
 
     func deleteLegacyVaultRecords(for header: VaultHeader, legacyKey: Data) async throws {
@@ -328,7 +317,7 @@ final class InMemoryCloudGateway: CloudGateway, @unchecked Sendable {
         }
     }
 
-    private func throwIfNeeded() throws {
+    func throwIfNeeded() throws {
         try lock.withLock {
             if let error { throw error }
         }

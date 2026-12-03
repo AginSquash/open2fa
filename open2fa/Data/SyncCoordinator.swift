@@ -1,6 +1,7 @@
 import Foundation
 import CloudKit
 import Combine
+import UIKit
 
 /// The only owner of `CKSyncEngine`. Records stay in IceCream's zone and type so older apps can read them.
 @MainActor
@@ -11,19 +12,31 @@ final class SyncCoordinator {
     private(set) var accountStatus: CKAccountStatus?
 
     let connection: CloudConnection
+    let inbox: CloudInbox
+    @ObservationIgnored lazy var replacement = CloudReplacementService(storage: storage, cloud: cloud, sync: self)
+    @ObservationIgnored var openSession: () -> VaultSession? = { nil }
+    private var changeObserver: AnyCancellable?
+    private var cancellation: Task<Void, Never>?
     private var accountObserver: AnyCancellable?
     private var generation: UInt64 = 0
     private let storage: VaultStore
-    private let cloud: any CloudGateway
+    fileprivate let cloud: any CloudGateway
     private var engine: AccountSyncEngine?
     private let syncingEnabled: Bool
 
     init(storage: VaultStore, cloud: any CloudGateway = LiveCloudGateway(), syncingEnabled: Bool = true) {
         self.storage = storage
         self.cloud = cloud
+        self.inbox = CloudInbox(storage: storage)
         self.connection = CloudConnection(storage: storage, cloud: cloud)
         self.syncingEnabled = syncingEnabled
         if syncingEnabled {
+            changeObserver = NotificationCenter.default.publisher(for: .vaultPendingAccountsDidChange, object: storage)
+                .sink { [weak self] notification in
+                    if let ids = notification.userInfo?[VaultStore.pendingIDsKey] as? [String] {
+                        self?.engine?.schedule(ids)
+                    }
+                }
             accountObserver = NotificationCenter.default.publisher(for: .CKAccountChanged)
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in self?.accountDidChange() }
@@ -39,9 +52,11 @@ final class SyncCoordinator {
     func startVerified(pull: Bool) async {
         let expected = generation
         do {
-            guard let binding = try await connection.verifiedBinding(), generation == expected else { return }
+            guard try storage.cloudReplacement() == nil,
+                  let binding = try await connection.verifiedBinding(), generation == expected else { return }
+            if let session = openSession() { try inbox.drain(scope: binding.stateIdentifier, session: session) }
             guard syncingEnabled else { return }
-            let pending = try storage.accounts().filter(\.needsSync)
+            let pending = try storage.pendingAccounts().map(\.id)
             if let engine, engine.binding != binding { stop() }
             if engine == nil {
                 let next = AccountSyncEngine(storage: storage, owner: self, binding: binding)
@@ -60,8 +75,20 @@ final class SyncCoordinator {
 
     func stop() {
         generation &+= 1
-        engine?.cancel()
-        engine = nil
+        if let old = engine {
+            engine = nil
+            let previous = cancellation
+            let stopped = old.detach()
+            cancellation = Task {
+                await previous?.value
+                await stopped?.cancelOperations()
+            }
+        }
+    }
+
+    func stopAndWait() async {
+        stop()
+        await cancellation?.value
     }
 
     func accountDidChange() {
@@ -94,11 +121,8 @@ final class SyncCoordinator {
 
     func pushAll() {
         do {
-            var records = try storage.accounts()
-            let changed = records.indices.filter { !records[$0].needsSync }
-            for index in changed { records[index].needsSync = true }
-            try storage.upsert(changed.map { records[$0] })
-            engine?.schedule(records)
+            let ids = try storage.enqueueAll(clearSystemFields: false)
+            engine?.schedule(ids)
         } catch {
             storeFailed()
         }
@@ -109,22 +133,14 @@ final class SyncCoordinator {
         noteSyncFailure(VaultUnlockError.needsRecovery.userFacingMessage)
     }
 
-    func deleteRemoteData() async throws {
-        stop()
-        _ = try storage.vaultHeader()
-        _ = try storage.accounts()
-        try await cloud.deleteAllAccounts()
-        try await cloud.deleteAllVaultMetadata()
-    }
-
-    func handleRemoteNotification(_ userInfo: [AnyHashable: Any]) -> Bool {
+    func handleRemoteNotification(_ userInfo: [AnyHashable: Any]) async -> UIBackgroundFetchResult {
         guard let dict = userInfo as? [String: NSObject],
-              let notification = CKNotification(fromRemoteNotificationDictionary: dict) else { return false }
-        let id = notification.subscriptionID
-        let known = id == nil || id == "private_changes" || id == engine?.subscriptionID
-        guard known else { return false }
-        pull()
-        return true
+              let notification = CKNotification(fromRemoteNotificationDictionary: dict),
+              notification.subscriptionID == nil || notification.subscriptionID == AccountSyncEngine.legacySubscriptionID,
+              UserDefaultsService.get(key: .cloudSync) else { return .noData }
+        if engine == nil { await startVerified(pull: false) }
+        guard let engine else { return lastError == nil ? .noData : .failed }
+        return await engine.fetch()
     }
 
     func refreshAccountStatus() async {
@@ -147,72 +163,53 @@ final class SyncCoordinator {
     }
 }
 
-enum SyncMerge {
-    /// fetchedRecordZoneChanges: which rows to write locally.
-    static func incoming(remote: [AccountRecord], deletedIDs: [String],
-                         local: (String) throws -> AccountRecord?, now: Date) rethrows -> [AccountRecord] {
-        var incoming: [AccountRecord] = []
-        for remote in remote {
-            if let local = try local(remote.id), local.modifiedAt > remote.modifiedAt { continue }
-            incoming.append(remote)
-        }
-        for id in deletedIDs {
-            if var row = try local(id) {
-                row.isDeleted = true
-                row.accountData = Data()
-                row.iv = Data()
-                row.needsSync = false
-                row.modifiedAt = max(row.modifiedAt, now)
-                incoming.append(row)
-            }
-        }
-        return incoming
+/// Retain the revision of the actual outgoing payload until CloudKit reports its result.
+@MainActor
+final class OutgoingAccountChanges {
+    private let storage: VaultStore
+    private var sent: [String: Int64] = [:]
+
+    init(storage: VaultStore) { self.storage = storage }
+
+    func record(for id: String) throws -> CKRecord? {
+        guard sent[id] == nil, let row = try storage.account(id: id), row.needsSync else { return nil }
+        sent[id] = row.localRevision
+        return AccountCloudRecord.makeRecord(row)
     }
 
-    /// sentRecordZoneChanges, successful saves: system fields plus needsSync = false.
-    static func saved(_ saved: [(id: String, systemFields: Data)], local: (String) throws -> AccountRecord?) rethrows -> [AccountRecord] {
-        var updates: [AccountRecord] = []
-        for item in saved {
-            guard var row = try local(item.id) else { continue }
-            row.systemFields = item.systemFields
-            row.needsSync = false
-            updates.append(row)
+    func saved(_ record: CKRecord) throws -> Bool {
+        let id = record.recordID.recordName
+        guard let revision = sent.removeValue(forKey: id) else {
+            return try storage.account(id: id)?.needsSync == true
         }
-        return updates
+        return try storage.acknowledge(id: id, sentRevision: revision,
+                                       systemFields: AccountCloudRecord.encodeSystemFields(record))
     }
 
-    enum Conflict: Equatable {
-        case keepLocal(AccountRecord)
-        case takeRemote(AccountRecord)
-    }
-
-    /// serverRecordChanged.
-    static func resolve(local: AccountRecord?, remote: AccountRecord) -> Conflict {
-        guard var local else { return .takeRemote(remote) }
-        if local.modifiedAt > remote.modifiedAt {
-            local.systemFields = remote.systemFields
-            local.needsSync = true
-            return .keepLocal(local)
-        }
-        return .takeRemote(remote)
-    }
+    func failed(_ id: String) { sent.removeValue(forKey: id) }
+    func finish() { sent.removeAll() }
 }
 
-/// CloudKit calls the delegate off the main actor. Store access hops back.
 @MainActor
 private final class AccountSyncEngine: NSObject, CKSyncEngineDelegate {
     private let storage: VaultStore
+    private let outgoing: OutgoingAccountChanges
     private weak var owner: SyncCoordinator?
     let binding: CloudBinding
     private var engine: CKSyncEngine?
     private let stateURL: URL
+    private var fetching = false
+    private var fetchFailed = false
+    private var sendFailed = false
+    private var receivedPackets = 0
+    private var deferredState: CKSyncEngine.State.Serialization?
 
     static let legacySubscriptionID = "private_changes"
-    var subscriptionID: String { Self.legacySubscriptionID }
 
     init(storage: VaultStore, owner: SyncCoordinator, binding: CloudBinding) {
         self.binding = binding
         self.storage = storage
+        self.outgoing = OutgoingAccountChanges(storage: storage)
         self.owner = owner
         let folder = VaultStore.storeURL().deletingLastPathComponent()
         stateURL = folder.appendingPathComponent("cksync-\(binding.stateIdentifier).json")
@@ -232,103 +229,131 @@ private final class AccountSyncEngine: NSObject, CKSyncEngineDelegate {
         engine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: AccountCloudRecord.zoneID))])
     }
 
-    func cancel() {
-        let running = engine
-        engine = nil
-        Task { await running?.cancelOperations() }
+    func detach() -> CKSyncEngine? {
+        defer { engine = nil }
+        return engine
     }
 
     func pull() {
-        Task { try? await engine?.fetchChanges() }
+        Task { _ = await fetch() }
     }
 
-    func schedule(_ pending: [AccountRecord]) {
-        guard let engine else { return }
-        let ids = pending.map { AccountCloudRecord.recordID($0.id) }
-        guard !ids.isEmpty else { return }
-        engine.state.add(pendingRecordZoneChanges: ids.map { .saveRecord($0) })
+    func fetch() async -> UIBackgroundFetchResult {
+        guard let running = engine else { return .noData }
+        let previousCount = receivedPackets
+        do {
+            try await running.fetchChanges()
+            guard running === engine, !fetchFailed else { return .failed }
+            return receivedPackets == previousCount ? .noData : .newData
+        } catch {
+            if running === engine { owner?.noteSyncFailure(error.localizedDescription) }
+            return .failed
+        }
+    }
+
+    func schedule(_ ids: [String]) {
+        guard let engine, !ids.isEmpty else { return }
+        engine.state.add(pendingRecordZoneChanges: ids.map { .saveRecord(AccountCloudRecord.recordID($0)) })
     }
 
     func handleEvent(_ event: CKSyncEngine.Event, syncEngine: CKSyncEngine) async {
-        guard engine === syncEngine else { return }
-        switch event {
-        case .stateUpdate(let update):
-            saveState(update.stateSerialization)
-        case .fetchedRecordZoneChanges(let changes):
-            guard await owner?.allowsExchange(from: self) == true else { return }
-            do { try apply(changes) } catch { owner?.storeFailed() }
-        case .sentRecordZoneChanges(let sent):
-            guard await owner?.allowsExchange(from: self) == true else { return }
-            do { try apply(sent) } catch { owner?.storeFailed() }
-        case .didFetchChanges, .didSendChanges:
-            owner?.noteSyncSuccess()
-        case .didFetchRecordZoneChanges(let fetched):
-            if let error = fetched.error {
-                owner?.noteSyncFailure(error.localizedDescription)
+        guard engine === syncEngine, let owner else { return }
+        do {
+            switch event {
+            case .willFetchChanges:
+                fetching = true
+                fetchFailed = false
+            case .willSendChanges:
+                sendFailed = false
+            case .stateUpdate(let update):
+                if fetching { deferredState = update.stateSerialization }
+                else if !fetchFailed { try saveState(update.stateSerialization) }
+            case .fetchedRecordZoneChanges(let changes):
+                guard await owner.allowsExchange(from: self) else { return }
+                let modifications = changes.modifications.map(\.record).filter { $0.recordID != CloudFenceState.recordID }
+                let deletions = changes.deletions.filter { $0.recordID != CloudFenceState.recordID }
+                    .map { (id: $0.recordID, type: $0.recordType) }
+                try owner.inbox.receive(modifications: modifications, deletions: deletions,
+                                        scope: binding.stateIdentifier, session: owner.openSession())
+                receivedPackets += modifications.count + deletions.count
+            case .sentRecordZoneChanges(let sent):
+                guard await owner.allowsExchange(from: self) else { return }
+                try apply(sent, owner: owner)
+            case .sentDatabaseChanges(let sent):
+                if let failure = sent.failedZoneSaves.first?.error ?? sent.failedZoneDeletes.values.first {
+                    sendFailed = true
+                    owner.noteSyncFailure(failure.localizedDescription)
+                }
+            case .didFetchChanges:
+                fetching = false
+                if !fetchFailed {
+                    if let deferredState { try saveState(deferredState) }
+                    owner.noteSyncSuccess()
+                }
+                deferredState = nil
+            case .didSendChanges:
+                outgoing.finish()
+                if !sendFailed { owner.noteSyncSuccess() }
+            case .didFetchRecordZoneChanges(let fetched):
+                if let error = fetched.error {
+                    fetchFailed = true
+                    owner.noteSyncFailure(error.localizedDescription)
+                }
+            case .accountChange(let change):
+                if case .signIn(let user) = change.changeType, user.recordName == binding.accountID { break }
+                owner.accountDidChange()
+            default:
+                break
             }
-        case .accountChange(let change):
-            if case .signIn(let user) = change.changeType, user.recordName == binding.accountID { break }
-            owner?.accountDidChange()
-        default:
-            break
+        } catch {
+            fetchFailed = true
+            owner.storeFailed()
         }
     }
 
     func nextRecordZoneChangeBatch(_ context: CKSyncEngine.SendChangesContext, syncEngine: CKSyncEngine) async -> CKSyncEngine.RecordZoneChangeBatch? {
-        guard engine === syncEngine, await owner?.allowsExchange(from: self) == true else { return nil }
+        guard engine === syncEngine, let owner, await owner.allowsExchange(from: self) else { return nil }
         let pending = syncEngine.state.pendingRecordZoneChanges.filter { change in
             guard case .saveRecord(let id) = change else { return false }
-            return id.zoneID == AccountCloudRecord.zoneID
+            return id.zoneID == AccountCloudRecord.zoneID && context.options.scope.contains(change)
         }
         guard !pending.isEmpty else { return nil }
-        return await CKSyncEngine.RecordZoneChangeBatch(pendingChanges: pending) { recordID in
-            await self.record(for: recordID)
-        }
-    }
-
-    private func record(for recordID: CKRecord.ID) -> CKRecord? {
-        guard engine != nil else { return nil }
         do {
-            guard let account = try storage.account(id: recordID.recordName), account.needsSync else { return nil }
-            return AccountCloudRecord.makeRecord(account)
+            let fence = try await owner.cloud.syncFence(for: binding)
+            guard engine === syncEngine else { return nil }
+            var records: [CKRecord] = []
+            let deferred = try owner.inbox.awaitingDecryption(scope: binding.stateIdentifier)
+            for case .saveRecord(let id) in pending where !deferred.contains(id.recordName) {
+                if records.count == 199 { break }
+                if let record = try outgoing.record(for: id.recordName) { records.append(record) }
+                else if try storage.account(id: id.recordName)?.needsSync != true {
+                    syncEngine.state.remove(pendingRecordZoneChanges: [.saveRecord(id)])
+                }
+            }
+            guard !records.isEmpty else { return nil }
+            records.append(fence)
+            return CKSyncEngine.RecordZoneChangeBatch(recordsToSave: records, atomicByZone: true)
         } catch {
-            owner?.storeFailed()
+            owner.connectionFailed(error)
             return nil
         }
     }
 
-    private func apply(_ changes: CKSyncEngine.Event.FetchedRecordZoneChanges) throws {
-        let remote = changes.modifications.map(\.record)
-            .filter { $0.recordType == AccountCloudRecord.recordType }
-            .map(AccountCloudRecord.decode)
-        let deletedIDs = changes.deletions.map(\.recordID)
-            .filter { $0.zoneID == AccountCloudRecord.zoneID }
-            .map(\.recordName)
-        let incoming = try SyncMerge.incoming(remote: remote, deletedIDs: deletedIDs, local: { try storage.account(id: $0) }, now: Date())
-        try storage.upsert(incoming)
-    }
-
-    private func apply(_ sent: CKSyncEngine.Event.SentRecordZoneChanges) throws {
-        let saved = sent.savedRecords.map { (id: $0.recordID.recordName, systemFields: AccountCloudRecord.encodeSystemFields($0)) }
-        var updates = try SyncMerge.saved(saved, local: { try storage.account(id: $0) })
+    private func apply(_ sent: CKSyncEngine.Event.SentRecordZoneChanges, owner: SyncCoordinator) throws {
+        for record in sent.savedRecords where record.recordID != CloudFenceState.recordID {
+            if try outgoing.saved(record) { schedule([record.recordID.recordName]) }
+        }
         for failure in sent.failedRecordSaves {
-            try resolve(failure, into: &updates)
-        }
-        try storage.upsert(updates)
-        if !sent.failedRecordSaves.isEmpty {
-            owner?.noteSyncFailure(String(localized: "Could not update iCloud. Sync was not changed."))
-        }
-    }
-
-    private func resolve(_ failure: CKSyncEngine.Event.SentRecordZoneChanges.FailedRecordSave, into updates: inout [AccountRecord]) throws {
-        guard failure.error.code == .serverRecordChanged, let server = failure.error.serverRecord else { return }
-        let remote = AccountCloudRecord.decode(server)
-        switch SyncMerge.resolve(local: try storage.account(id: remote.id), remote: remote) {
-        case .keepLocal(let kept):
-            updates.append(kept)
-            engine?.state.add(pendingRecordZoneChanges: [.saveRecord(failure.record.recordID)])
-        case .takeRemote(let taken):
-            updates.append(taken)
+            sendFailed = true
+            owner.noteSyncFailure(failure.error.localizedDescription)
+            let id = failure.record.recordID
+            guard id != CloudFenceState.recordID else { continue }
+            outgoing.failed(id.recordName)
+            if let remote = failure.error.serverRecord, remote.recordID == id {
+                try owner.inbox.receive(modifications: [remote], deletions: [],
+                                        scope: binding.stateIdentifier, session: owner.openSession())
+            }
+            if try storage.account(id: id.recordName)?.needsSync == true { schedule([id.recordName]) }
         }
     }
 
@@ -337,13 +362,9 @@ private final class AccountSyncEngine: NSObject, CKSyncEngineDelegate {
         return try? JSONDecoder().decode(CKSyncEngine.State.Serialization.self, from: data)
     }
 
-    private func saveState(_ state: CKSyncEngine.State.Serialization) {
-        guard let data = try? JSONEncoder().encode(state) else { return }
-        try? FileManager.default.createDirectory(at: stateURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: stateURL, options: .atomic)
-        try? FileManager.default.setAttributes(
-            [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
-            ofItemAtPath: stateURL.path
-        )
+    private func saveState(_ state: CKSyncEngine.State.Serialization) throws {
+        let data = try JSONEncoder().encode(state)
+        try FileManager.default.createDirectory(at: stateURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: stateURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 }

@@ -108,16 +108,12 @@ final class AccountRepository {
         let update = try VaultService.reencrypted(account, crypto: crypto)
         let record = AccountRecord(id: update.id, iv: update.iv, accountData: update.accountData,
                                     cipherVersion: update.cipherVersion, isDeleted: false, modifiedAt: Date(), needsSync: true)
-        try storage.upsert([record])
+        try storage.saveLocalChanges([record])
         remember(account)
     }
 
     func update(_ account: AccountData) throws {
-        var record = try sealed(account)
-        if let existing = try storage.account(id: account.id) {
-            record.systemFields = existing.systemFields
-        }
-        try storage.upsert([record])
+        try storage.saveLocalChanges([sealed(account)])
         remember(account)
     }
 
@@ -128,14 +124,14 @@ final class AccountRepository {
         record.isDeleted = true
         record.modifiedAt = Date()
         record.needsSync = true
-        try storage.upsert([record])
+        try storage.saveLocalChanges([record])
         lastAccounts.removeAll { $0.id == id }
     }
 
     func importAll(_ accounts: [AccountData]) throws {
         guard crypto != nil else { throw VaultUnlockError.cryptoFailure }
         let records = try accounts.map { try sealed($0) }
-        try storage.upsert(records)
+        try storage.saveLocalChanges(records)
         for account in accounts { remember(account) }
     }
 

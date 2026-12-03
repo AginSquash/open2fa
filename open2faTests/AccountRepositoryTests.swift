@@ -48,6 +48,65 @@ final class AccountRepositoryTests: AppTestCase {
         try repo.add(Sample.hotp())
     }
 
+    func testLateAcknowledgementsPreserveNewerEditAndDeletionAcrossLaunches() throws {
+        let path = env.folder.appendingPathComponent("send-queue.store")
+        let realm = env.folder.appendingPathComponent("missing.realm")
+        let id: String
+        let sent: Int64
+        let edited: Int64
+        do {
+            let store = VaultStore(inMemory: false, url: path, legacyRealmURL: realm, defaults: env.defaults)
+            let session = try TestVault.fastSession(storage: store)
+            let repository = AccountRepository(storage: store)
+            repository.resume(session)
+            var account = Sample.totp()
+            id = account.id
+            let queued = XCTNSNotificationExpectation(name: .vaultPendingAccountsDidChange, object: store)
+            queued.handler = { notification in
+                notification.userInfo?[VaultStore.pendingIDsKey] as? [String] == [id]
+            }
+            try repository.add(account)
+            wait(for: [queued], timeout: 1)
+            sent = try XCTUnwrap(store.pendingAccounts().first).localRevision
+            account.name = "renamed"
+            try repository.update(account)
+            edited = try XCTUnwrap(store.account(id: id)).localRevision
+            XCTAssertGreaterThan(edited, sent)
+            XCTAssertTrue(try store.acknowledge(id: id, sentRevision: sent, systemFields: Data([1])))
+            let row = try XCTUnwrap(store.pendingAccounts().first)
+            XCTAssertEqual(row.localRevision, edited)
+            XCTAssertEqual(row.systemFields, Data([1]))
+            XCTAssertEqual(try repository.account(id: id)?.name, "renamed")
+            try repository.delete(id: id)
+        }
+
+        let store = VaultStore(inMemory: false, url: path, legacyRealmURL: realm, defaults: env.defaults)
+        let tombstone = try XCTUnwrap(store.pendingAccounts().first)
+        XCTAssertTrue(tombstone.isDeleted)
+        XCTAssertTrue(tombstone.accountData.isEmpty)
+        XCTAssertGreaterThan(tombstone.localRevision, edited)
+        XCTAssertTrue(try store.acknowledge(id: id, sentRevision: edited, systemFields: Data([2])))
+        XCTAssertTrue(try store.acknowledge(id: id, sentRevision: sent, systemFields: Data([1])))
+        XCTAssertEqual(try store.account(id: id)?.systemFields, Data([2]))
+        XCTAssertFalse(try store.acknowledge(id: id, sentRevision: tombstone.localRevision, systemFields: Data([3])))
+        XCTAssertFalse(try store.acknowledge(id: id, sentRevision: edited, systemFields: Data([2])))
+        let restart = VaultStore(inMemory: false, url: path, legacyRealmURL: realm, defaults: env.defaults)
+        XCTAssertTrue(try restart.pendingAccounts().isEmpty)
+        XCTAssertEqual(try restart.account(id: id)?.systemFields, Data([3]))
+        XCTAssertEqual(try restart.account(id: id)?.isDeleted, true)
+    }
+
+    func testFailedBatchDoesNotCreateRowsOrSendObligations() throws {
+        let oldest = AccountRecord(id: "old", iv: Data([1]), accountData: Data([2]), cipherVersion: 2,
+                                   isDeleted: false, localRevision: .max)
+        try env.storage.upsert([oldest])
+        let first = AccountRecord(id: "new", iv: Data([3]), accountData: Data([4]), cipherVersion: 2, isDeleted: false)
+        XCTAssertThrowsError(try env.storage.saveLocalChanges([first, oldest]))
+        XCTAssertNil(try env.storage.account(id: first.id))
+        XCTAssertEqual(try env.storage.account(id: oldest.id), oldest)
+        XCTAssertTrue(try env.storage.pendingAccounts().isEmpty)
+    }
+
     func testLiveAccountsAndRefresh() async throws {
         let session = try TestVault.fastSession(storage: env.storage)
         let repo = AccountRepository(storage: env.storage)
@@ -97,7 +156,10 @@ final class AccountRepositoryTests: AppTestCase {
         let repo = AccountRepository(storage: env.storage)
         repo.bind(session) {}
         try await repo.refresh()
-        XCTAssertEqual(try env.storage.account(id: account.id)?.cipherVersion, KDFParams.current.cipherVersion)
+        let upgraded = try XCTUnwrap(env.storage.pendingAccounts().first)
+        XCTAssertEqual(upgraded.id, account.id)
+        XCTAssertEqual(upgraded.cipherVersion, KDFParams.current.cipherVersion)
+        XCTAssertGreaterThan(upgraded.localRevision, record.localRevision)
         XCTAssertEqual(repo.lastAccounts.first?.name, "old")
     }
 

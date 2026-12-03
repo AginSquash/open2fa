@@ -9,7 +9,8 @@ final class SyncCoordinatorTests: AppTestCase {
         await sync.startVerified(pull: true)
         sync.pull()
         sync.stop()
-        XCTAssertFalse(sync.handleRemoteNotification([:]))
+        let result = await sync.handleRemoteNotification([:])
+        XCTAssertEqual(result, .noData)
     }
 
     func testPushAllMarksRows() throws {
@@ -21,20 +22,44 @@ final class SyncCoordinatorTests: AppTestCase {
         XCTAssertTrue(try env.storage.accounts().allSatisfy(\.needsSync))
     }
 
-    func testRemoteDeleteAndStatus() async {
+    func testNewRowIsScheduledWithoutRestartAndLateSaveLeavesDeletePending() throws {
+        var session = try TestVault.fastSession(storage: env.storage)
+        session.header.authenticate(dek: session.dek)
+        try env.storage.saveVaultHeader(session.header)
+        let repository = AccountRepository(storage: env.storage)
+        repository.bind(session) {}
+        let outgoing = OutgoingAccountChanges(storage: env.storage)
+        let peer = VaultStore(inMemory: true)
+        let binding = try CloudBinding(accountID: env.cloud.accountID, dek: session.dek, header: session.header)
+        try peer.persistCloudBinding(binding, replacing: nil, with: session.header)
+        let inbox = CloudInbox(storage: peer)
+        let account = Sample.totp()
+        let wake = XCTNSNotificationExpectation(name: .vaultPendingAccountsDidChange, object: env.storage)
+        wake.handler = { notification in
+            notification.userInfo?[VaultStore.pendingIDsKey] as? [String] == [account.id]
+        }
+        try repository.add(account)
+        wait(for: [wake], timeout: 1)
+        let sent = try XCTUnwrap(outgoing.record(for: account.id))
+        try inbox.receive(modifications: [sent], deletions: [], scope: binding.stateIdentifier, session: session)
+        let reader = AccountRepository(storage: peer)
+        reader.bind(session) {}
+        XCTAssertEqual(try reader.account(id: account.id)?.name, account.name)
+
+        try repository.delete(id: account.id)
+        XCTAssertTrue(try outgoing.saved(sent))
+        let tombstone = try XCTUnwrap(outgoing.record(for: account.id))
+        XCTAssertFalse(try outgoing.saved(tombstone))
+        XCTAssertTrue(try env.storage.pendingAccounts().isEmpty)
+    }
+
+    func testAccountStatus() async {
         let sync = SyncCoordinator(storage: env.storage, cloud: env.cloud, syncingEnabled: false)
-        try? await sync.deleteRemoteData()
-        XCTAssertEqual(env.cloud.deleteAccountsCount, 1)
-        XCTAssertEqual(env.cloud.deleteMetadataCount, 1)
         env.cloud.accountStatus = .available
         await sync.refreshAccountStatus()
         XCTAssertEqual(sync.accountStatus, .available)
         env.cloud.error = URLError(.notConnectedToInternet)
         await sync.refreshAccountStatus()
         XCTAssertNil(sync.accountStatus)
-        do {
-            try await sync.deleteRemoteData()
-            XCTFail("expected the fake error")
-        } catch is URLError {} catch { XCTFail("\(error)") }
     }
 }

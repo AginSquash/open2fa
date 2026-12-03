@@ -42,10 +42,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable : Any], fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
         
-        if Dependencies.live.sync.handleRemoteNotification(userInfo) {
-            completionHandler(.newData)
-        } else {
-            completionHandler(.noData)
+        Task { @MainActor in
+            completionHandler(await Dependencies.live.sync.handleRemoteNotification(userInfo))
         }
     }
 

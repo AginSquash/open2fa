@@ -4,12 +4,14 @@ import Foundation
 /// A device-local record of the authenticated header and CloudKit account checked at attachment.
 /// Contains no decryption or wrapping key. The vault identifier survives password changes.
 struct CloudBinding: Codable, Equatable, Sendable {
+    let generation: UUID?
     let accountID: String
     let vaultID: Data
     let headerAuthenticator: Data
     private let headerDigest: Data
 
-    init(accountID: String, dek: Data, header: VaultHeader) throws {
+    init(accountID: String, dek: Data, header: VaultHeader, generation: UUID? = nil) throws {
+        self.generation = generation
         guard !accountID.isEmpty, header.isAuthentic(dek: dek), let tag = header.authenticator else {
             throw VaultUnlockError.headerConflict
         }
@@ -21,7 +23,7 @@ struct CloudBinding: Codable, Equatable, Sendable {
     }
 
     var stateIdentifier: String {
-        let digest = SHA256.hash(data: Data(accountID.utf8) + vaultID)
+        let digest = SHA256.hash(data: Data(accountID.utf8) + vaultID + Data((generation?.uuidString ?? "").utf8))
         return digest.map { String(format: "%02x", $0) }.joined()
     }
 
@@ -48,18 +50,24 @@ final class CloudConnection {
         try? storage.clearCloudBinding()
     }
 
+    func didCompleteReplacement() {
+        generation = UUID()
+        revoked = false
+    }
+
     /// The background engine can verify this equality while the vault is locked.
     /// A password change or a cloud replacement requires a new authenticated attachment.
     func verifiedBinding() async throws -> CloudBinding? {
         let token = generation
-        guard !revoked, let binding = try storage.cloudBinding(), let local = try storage.vaultHeader(),
+        guard !revoked, try storage.cloudReplacement() == nil, let binding = try storage.cloudBinding(), let local = try storage.vaultHeader(),
               binding.matches(local) else { return nil }
         let currentAccount = try await accountID()
         if currentAccount != binding.accountID {
             if token == generation, try storage.cloudBinding() == binding { invalidate() }
             return nil
         }
-        guard try await remoteHeader() == local else { return nil }
+        guard try await remoteHeader() == local,
+              try await cloud.activeGeneration(account: binding.accountID, vaultID: binding.vaultID) == binding.generation else { return nil }
         try await checkAccount(binding.accountID, generation: token)
         guard !revoked, try storage.cloudBinding() == binding, try storage.vaultHeader() == local else { return nil }
         return binding
@@ -68,6 +76,7 @@ final class CloudConnection {
     /// First-time attachment and reconnection both inspect the winning server header.
     func connect(session: VaultSession, password: String? = nil, account expectedAccount: String? = nil,
                  allowClaim: Bool = true) async throws -> VaultSession {
+        guard try storage.cloudReplacement() == nil else { throw VaultUnlockError.headerConflict }
         var session = session
         guard try storage.vaultHeader() == session.header else { throw VaultUnlockError.headerConflict }
         _ = try storage.accounts()
@@ -76,6 +85,12 @@ final class CloudConnection {
         generation = token
         let account = try await accountID()
         guard expectedAccount == nil || expectedAccount == account else { throw VaultUnlockError.headerConflict }
+        if !allowClaim {
+            guard let binding = try storage.cloudBinding(), binding.accountID == account,
+                  try await cloud.activeGeneration(account: account, vaultID: binding.vaultID) == binding.generation else {
+                throw VaultUnlockError.headerConflict
+            }
+        }
         if let change = try storage.pendingPasswordChange() {
             guard change.binding.accountID == account else { throw VaultUnlockError.headerConflict }
             let updated = try await VaultService.reconcile(change, dek: session.dek, storage: storage, cloud: cloud,
@@ -130,7 +145,7 @@ final class CloudConnection {
 
     /// The local store stays empty until the password opens exactly the header shown for recovery.
     func restore(expected: VaultHeader, password: String, account expectedAccount: String? = nil) async throws -> VaultSession {
-        guard try storage.vaultHeader() == nil, try storage.accounts().isEmpty else { throw VaultUnlockError.headerConflict }
+        guard try storage.cloudReplacement() == nil, try storage.vaultHeader() == nil, try storage.accounts().isEmpty else { throw VaultUnlockError.headerConflict }
         let token = UUID()
         generation = token
         let account = try await accountID()
@@ -149,7 +164,8 @@ final class CloudConnection {
         guard try storage.vaultHeader() == local else { throw VaultUnlockError.headerConflict }
         if selected != remote {
             do {
-                try await network { try await cloud.pushVaultHeader(selected, replacing: remote) }
+                let binding = try storage.cloudBinding()
+                try await network { try await cloud.pushVaultHeader(selected, replacing: remote, binding: binding) }
             } catch VaultUnlockError.headerConflict {
                 // A peer may have just performed the same unsigned-header upgrade.
                 // The exact postcondition below also checks the conflict winner.
@@ -157,7 +173,11 @@ final class CloudConnection {
         }
         guard try await remoteHeader() == selected else { throw VaultUnlockError.headerConflict }
         try await checkAccount(account, generation: token)
-        let binding = try CloudBinding(accountID: account, dek: dek, header: selected)
+        let identity = try CloudBinding(accountID: account, dek: dek, header: selected)
+        let epoch = try await cloud.activeGeneration(account: account, vaultID: identity.vaultID)
+        try await checkAccount(account, generation: token)
+        guard try storage.cloudReplacement() == nil else { throw VaultUnlockError.headerConflict }
+        let binding = try CloudBinding(accountID: account, dek: dek, header: selected, generation: epoch)
         try storage.persistCloudBinding(binding, replacing: local, with: selected)
         revoked = false
         return VaultSession(dek: dek, legacyKey: selected.unwrapLegacyKey(dek: dek), header: selected)
