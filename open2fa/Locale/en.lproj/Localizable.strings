@@ -271,3 +271,10 @@
 "Confirm import" = "Confirm import";
 "Use an Open2FA backup to export Steam Guard accounts." = "Use an Open2FA backup to export Steam Guard accounts.";
 "Could not import the Google Authenticator QR code." = "Could not import the Google Authenticator QR code.";
+
+/// Calm Vault Design System
+"%d s" = "%d s";
+"Copied" = "Copied";
+"Copied · clears in %d s" = "Copied · clears in %d s";
+"Show password" = "Show password";
+"Hide password" = "Hide password";

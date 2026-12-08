@@ -275,3 +275,10 @@
 "Confirm import" = "Подтвердить импорт";
 "Use an Open2FA backup to export Steam Guard accounts." = "Для экспорта аккаунтов Steam Guard используйте резервную копию Open2FA.";
 "Could not import the Google Authenticator QR code." = "Не удалось импортировать QR-код Google Authenticator.";
+
+/// Calm Vault Design System
+"%d s" = "%d с";
+"Copied" = "Скопировано";
+"Copied · clears in %d s" = "Скопировано · очистится через %d с";
+"Show password" = "Показать пароль";
+"Hide password" = "Скрыть пароль";
