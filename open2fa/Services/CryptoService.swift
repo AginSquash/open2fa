@@ -27,22 +27,86 @@ enum VaultUnlockError: Error {
     case passwordChangePending
 }
 
+struct PasswordEvaluation: Equatable, Sendable {
+    let hasMinLength: Bool
+    let hasEnoughUniqueChars: Bool
+    let isNotCommon: Bool
+    /// Strength level from 0 (empty) to 4 (strong).
+    let strengthLevel: Int
+
+    var isValid: Bool {
+        hasMinLength && hasEnoughUniqueChars && isNotCommon
+    }
+}
+
 enum PasswordPolicy {
+    private static let banned: Set<String> = [
+        "passwordpassword", "password1234", "123456789012", "qwertyuiopas",
+        "qwerty123456", "open2faopen2fa", "iloveyou1234", "adminadmin12"
+    ]
+
+    static func evaluate(_ password: String) -> PasswordEvaluation {
+        let count = password.count
+        let uniqueCount = Set(password).count
+        let hasMinLength = count >= 12
+        let hasEnoughUniqueChars = uniqueCount >= 4
+        let isNotCommon = !banned.contains(password.lowercased())
+
+        let strengthLevel: Int
+        if password.isEmpty {
+            strengthLevel = 0
+        } else if !isNotCommon || count < 8 || !hasEnoughUniqueChars {
+            strengthLevel = 1
+        } else if !hasMinLength {
+            strengthLevel = 2
+        } else {
+            let classes = characterClassCount(in: password)
+            if count >= 16 || (count >= 14 && uniqueCount >= 8) || (uniqueCount >= 10 && classes >= 3) {
+                strengthLevel = 4
+            } else {
+                strengthLevel = 3
+            }
+        }
+
+        return PasswordEvaluation(
+            hasMinLength: hasMinLength,
+            hasEnoughUniqueChars: hasEnoughUniqueChars,
+            isNotCommon: isNotCommon,
+            strengthLevel: strengthLevel
+        )
+    }
+
     static func rejectionReason(_ password: String) -> String? {
-        if password.count < 12 {
+        let result = evaluate(password)
+        if !result.hasMinLength {
             return "Password must be at least 12 characters"
         }
-        if Set(password).count < 4 {
+        if !result.hasEnoughUniqueChars {
             return "Password is too simple"
         }
-        let banned: Set<String> = [
-            "passwordpassword", "password1234", "123456789012", "qwertyuiopas",
-            "qwerty123456", "open2faopen2fa", "iloveyou1234", "adminadmin12"
-        ]
-        if banned.contains(password.lowercased()) {
+        if !result.isNotCommon {
             return "Password is too common"
         }
         return nil
+    }
+
+    private static func characterClassCount(in password: String) -> Int {
+        var hasLower = false
+        var hasUpper = false
+        var hasDigit = false
+        var hasSymbol = false
+        for scalar in password.unicodeScalars {
+            if CharacterSet.lowercaseLetters.contains(scalar) {
+                hasLower = true
+            } else if CharacterSet.uppercaseLetters.contains(scalar) {
+                hasUpper = true
+            } else if CharacterSet.decimalDigits.contains(scalar) {
+                hasDigit = true
+            } else {
+                hasSymbol = true
+            }
+        }
+        return [hasLower, hasUpper, hasDigit, hasSymbol].filter { $0 }.count
     }
 }
 

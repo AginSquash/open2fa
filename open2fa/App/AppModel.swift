@@ -59,6 +59,11 @@ final class AppModel {
         phase = Self.initialPhase(for: dependencies.vault.state())
     }
 
+    /// Count of live encrypted accounts without decrypting the vault.
+    func lockedAccountCount() -> Int {
+        (try? dependencies.storage.liveAccountCount()) ?? 0
+    }
+
     func unlock(password: String, saveKey: Bool, enforcePolicy: Bool) async throws {
         let attempt = presentationGeneration
         let session = try await dependencies.vault.unlock(password: password, saveKey: saveKey, enforcePolicy: enforcePolicy)

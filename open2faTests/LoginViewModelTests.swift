@@ -210,4 +210,20 @@ final class LoginViewModelTests: AppTestCase {
         first.importHandler(true)
         XCTAssertFalse(first.isFirstRun)
     }
+
+    func testLockedAccountCountCountsOnlyLiveEncryptedRows() throws {
+        _ = try TestVault.fastSession(storage: env.storage)
+        try env.storage.upsert([
+            AccountRecord(id: "live-1", iv: Data([1]), accountData: Data([2]), cipherVersion: 2, isDeleted: false),
+            AccountRecord(id: "live-2", iv: Data([1]), accountData: Data([3]), cipherVersion: 2, isDeleted: false),
+            AccountRecord(id: "tombstone-1", iv: Data(), accountData: Data(), cipherVersion: 2, isDeleted: true)
+        ])
+
+        let app = AppModel(dependencies: env.dependencies)
+        XCTAssertEqual(app.phase, .locked)
+        XCTAssertEqual(app.lockedAccountCount(), 2)
+
+        let login = LoginViewModel(app: app)
+        XCTAssertEqual(login.lockedAccountCount, 2)
+    }
 }

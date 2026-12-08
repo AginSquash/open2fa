@@ -217,6 +217,11 @@ final class VaultStore {
         return try context().fetch(query).map(\.id)
     }
 
+    func liveAccountCount() throws -> Int {
+        let query = FetchDescriptor<StoredAccount>(predicate: #Predicate { !$0.tombstone })
+        return try context().fetchCount(query)
+    }
+
     func accounts() throws -> [AccountRecord] {
         try records(in: context())
     }

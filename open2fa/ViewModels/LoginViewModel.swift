@@ -21,6 +21,7 @@ class LoginViewModel: ObservableObject {
     @Published var isUnlocking: Bool = false
     @Published var isLegacyVault: Bool = false
     @Published private(set) var needsRecovery = false
+    @Published private(set) var lockedAccountCount: Int = 0
     
     /// The owner. Unlocking moves `app.phase` to `.unlocked`.
     private let app: AppModel
@@ -75,9 +76,11 @@ class LoginViewModel: ObservableObject {
         }
         
         if isFirstRun {
+            lockedAccountCount = 0
             Task { await getSavedFromCloud() }
         } else {
             self.isEnablelocalKeychain = app.dependencies.preferences.get(key: .storageLocalKeychainEnable)
+            self.lockedAccountCount = app.lockedAccountCount()
         }
     }
     
@@ -248,6 +251,7 @@ class LoginViewModel: ObservableObject {
         if result {
             isFirstRun = false
             isEnablelocalKeychain = app.dependencies.preferences.get(key: .storageLocalKeychainEnable)
+            lockedAccountCount = app.lockedAccountCount()
             tryBiometricAuth()
         }
     }
