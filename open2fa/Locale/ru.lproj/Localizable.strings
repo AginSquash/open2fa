@@ -282,3 +282,13 @@
 "Copied · clears in %d s" = "Скопировано · очистится через %d с";
 "Show password" = "Показать пароль";
 "Hide password" = "Скрыть пароль";
+
+/// Calm Vault Codes List
+"All" = "Все";
+"Search accounts" = "Поиск аккаунтов";
+"Clear search" = "Очистить поиск";
+"HOTP · counter %llu" = "HOTP · счётчик %llu";
+"Details" = "Подробнее";
+"Edit" = "Изменить";
+"No accounts yet" = "Пока нет аккаунтов";
+"Add your accounts using the button below" = "Добавьте аккаунты с помощью кнопки ниже";

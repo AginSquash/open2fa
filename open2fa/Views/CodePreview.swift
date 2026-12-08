@@ -110,10 +110,14 @@ enum SensitivePasteboard {
 
     @discardableResult
     static func copy(_ code: AccountCurrentCode, at date: Date) -> Bool {
+        copyReturningExpiry(code, at: date) != nil
+    }
+
+    static func copyReturningExpiry(_ code: AccountCurrentCode, at date: Date) -> Date? {
         guard let value = code.currentCode,
-              let expiry = expiration(for: code.type, step: code.counter, period: code.period, at: date) else { return false }
+              let expiry = expiration(for: code.type, step: code.counter, period: code.period, at: date) else { return nil }
         copy(value, expires: expiry)
-        return true
+        return expiry
     }
 
     static func copy(_ value: String, lifetime: TimeInterval = 60) {

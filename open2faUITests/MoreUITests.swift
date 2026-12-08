@@ -225,6 +225,42 @@ final class MoreUITests: XCTestCase {
         XCTAssertTrue(same.alerts.buttons["Merge with iCloud"].waitForExistence(timeout: 10))
     }
 
+    func testTagFilterPillsAndSearch() {
+        let app = unlocked(accounts: [
+            SeedAccount(name: "alice", issuer: "GitHub", secret: "JBSWY3DPEHPK3PXP", tags: ["Work"]),
+            SeedAccount(name: "bob", issuer: "Mail", secret: "JBSWY3DPEHPK3PXP", tags: ["Work"]),
+            SeedAccount(name: "cara", issuer: "Bank", secret: "JBSWY3DPEHPK3PXP", tags: ["Finance"])
+        ])
+        let workPill = app.buttons[A11y.filterPill("Work")]
+        XCTAssertTrue(workPill.waitForExistence(timeout: 5))
+        workPill.tap()
+        XCTAssertTrue(app.otherElements[A11y.row("GitHub", "alice")].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.otherElements[A11y.row("Mail", "bob")].exists)
+        XCTAssertFalse(app.otherElements[A11y.row("Bank", "cara")].exists)
+
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("Mail")
+        XCTAssertTrue(app.otherElements[A11y.row("Mail", "bob")].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.otherElements[A11y.row("GitHub", "alice")].exists)
+
+        let clear = app.buttons["Clear search"]
+        if clear.exists { clear.tap() }
+        app.buttons[A11y.filterAll].tap()
+        XCTAssertTrue(app.otherElements[A11y.row("Bank", "cara")].waitForExistence(timeout: 3))
+    }
+
+    func testCopyCodeShowsInlineCopiedAndToast() {
+        let app = unlocked(accounts: [
+            SeedAccount(name: "alice", issuer: "GitHub", secret: "JBSWY3DPEHPK3PXP", type: "hotp", counter: 1)
+        ])
+        let code = app.buttons[A11y.codeID("GitHub", "alice")]
+        XCTAssertTrue(code.waitForExistence(timeout: 10))
+        code.tap()
+        XCTAssertTrue(app.descendants(matching: .any)[A11y.copiedToast].waitForExistence(timeout: 5))
+    }
+
     private func unlocked(accounts: [SeedAccount] = [], cloud: CloudMode = .off) -> XCUIApplication {
         let app = launchApp(seedPassword: "correct horse battery", accounts: accounts, cloud: cloud)
         unlock(app)

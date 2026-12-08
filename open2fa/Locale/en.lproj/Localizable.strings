@@ -278,3 +278,13 @@
 "Copied · clears in %d s" = "Copied · clears in %d s";
 "Show password" = "Show password";
 "Hide password" = "Hide password";
+
+/// Calm Vault Codes List
+"All" = "All";
+"Search accounts" = "Search accounts";
+"Clear search" = "Clear search";
+"HOTP · counter %llu" = "HOTP · counter %llu";
+"Details" = "Details";
+"Edit" = "Edit";
+"No accounts yet" = "No accounts yet";
+"Add your accounts using the button below" = "Add your accounts using the button below";
