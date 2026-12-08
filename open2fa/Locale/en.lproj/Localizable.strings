@@ -385,3 +385,27 @@
 "Keep encrypted codes synced across your Apple devices" = "Keep encrypted codes synced across your Apple devices";
 "Create vault" = "Create vault";
 "No Open2FA vault was found in iCloud." = "No Open2FA vault was found in iCloud.";
+
+/// Calm Vault Settings, Backup & About
+"Security" = "Security";
+"Sync & Backups" = "Sync & Backups";
+"Backup" = "Backup";
+"Last backup: %@" = "Last backup: %@";
+"About" = "About";
+"About Open2FA" = "About Open2FA";
+"Back up your codes" = "Back up your codes";
+"%d accounts will be saved to an encrypted file." = "%d accounts will be saved to an encrypted file.";
+"Encrypted .o2fa (AES-256)" = "Encrypted .o2fa (AES-256)";
+"All your codes remain encrypted with AES-256 using your master password." = "All your codes remain encrypted with AES-256 using your master password.";
+"Verify master password" = "Verify master password";
+"Confirm & Save" = "Confirm & Save";
+"The system Files dialog will open so you can choose where to store the backup." = "The system Files dialog will open so you can choose where to store the backup.";
+"Version %@" = "Version %@";
+"Privacy by default" = "Privacy by default";
+"GitHub" = "GitHub";
+"Contact" = "Contact";
+"Legacy vault & backup decryption helpers" = "Legacy vault & backup decryption helpers";
+"SwiftUI camera QR code scanner" = "SwiftUI camera QR code scanner";
+"Google Authenticator migration decoder" = "Google Authenticator migration decoder";
+"iOS Keychain wrapper" = "iOS Keychain wrapper";
+"One-time legacy vault migration" = "One-time legacy vault migration";

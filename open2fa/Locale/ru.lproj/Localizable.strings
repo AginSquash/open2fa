@@ -389,3 +389,27 @@
 "Keep encrypted codes synced across your Apple devices" = "Зашифрованная синхронизация между устройствами Apple";
 "Create vault" = "Создать хранилище";
 "No Open2FA vault was found in iCloud." = "В iCloud не найдено хранилище Open2FA.";
+
+/// Calm Vault Settings, Backup & About
+"Security" = "Безопасность";
+"Sync & Backups" = "Синхронизация и копии";
+"Backup" = "Резервная копия";
+"Last backup: %@" = "Последняя копия: %@";
+"About" = "О приложении";
+"About Open2FA" = "О приложении Open2FA";
+"Back up your codes" = "Сохраните копию кодов";
+"%d accounts will be saved to an encrypted file." = "Будет сохранено аккаунтов: %d в зашифрованный файл.";
+"Encrypted .o2fa (AES-256)" = "Зашифрованный .o2fa (AES-256)";
+"All your codes remain encrypted with AES-256 using your master password." = "Все ваши коды останутся зашифрованными алгоритмом AES-256 с помощью вашего мастер-пароля.";
+"Verify master password" = "Подтвердите мастер-пароль";
+"Confirm & Save" = "Подтвердить и сохранить";
+"The system Files dialog will open so you can choose where to store the backup." = "Откроется системное окно «Файлы» для выбора места сохранения резервной копии.";
+"Version %@" = "Версия %@";
+"Privacy by default" = "Приватность по умолчанию";
+"GitHub" = "GitHub";
+"Contact" = "Связаться с автором";
+"Legacy vault & backup decryption helpers" = "Расшифровка старых хранилищ и резервных копий";
+"SwiftUI camera QR code scanner" = "Сканер QR-кодов на SwiftUI";
+"Google Authenticator migration decoder" = "Декодер миграции Google Authenticator";
+"iOS Keychain wrapper" = "Обёртка для iOS Keychain";
+"One-time legacy vault migration" = "Одноразовая миграция старого хранилища";

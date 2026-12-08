@@ -113,6 +113,10 @@
 		61C06C3836FAA9876BB3A967 /* OnboardingPasswordView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E868DAC3B939795A6A2137D1 /* OnboardingPasswordView.swift */; };
 		D9A452AC7AF12DE13BC3E81F /* OnboardingSetupStepView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 360F2E06568D0DBBE7A544EA /* OnboardingSetupStepView.swift */; };
 		6D3A579A49B1FC185862EC5F /* OnboardingFlowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3BBC1A1B548590BB12D3F99 /* OnboardingFlowView.swift */; };
+		9B3F62FA431122E0F30994AF /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5F97447CEA61E40AB2F5237 /* SettingsView.swift */; };
+		418E65992A5E217F610BF47D /* BackupWizardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 544308A34D2E8A0C9CC83F96 /* BackupWizardView.swift */; };
+		DC57E2EABB34DA5CC1163DC0 /* ChangePasswordView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 065198979780F5F35B845652 /* ChangePasswordView.swift */; };
+		E9D25EEE1E2E0393164E8A2F /* AboutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B4B4AC2511929F199336E5F /* AboutView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -239,6 +243,10 @@
 		E868DAC3B939795A6A2137D1 /* OnboardingPasswordView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingPasswordView.swift; sourceTree = "<group>"; };
 		360F2E06568D0DBBE7A544EA /* OnboardingSetupStepView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingSetupStepView.swift; sourceTree = "<group>"; };
 		B3BBC1A1B548590BB12D3F99 /* OnboardingFlowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingFlowView.swift; sourceTree = "<group>"; };
+		A5F97447CEA61E40AB2F5237 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		544308A34D2E8A0C9CC83F96 /* BackupWizardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupWizardView.swift; sourceTree = "<group>"; };
+		065198979780F5F35B845652 /* ChangePasswordView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChangePasswordView.swift; sourceTree = "<group>"; };
+		0B4B4AC2511929F199336E5F /* AboutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -391,6 +399,7 @@
 		CDB6AB8624D6E91E00F552E7 /* Views */ = {
 			isa = PBXGroup;
 			children = (
+				DD121942B13EA02CB22A33BB /* Settings */,
 				0365F82E163DF5D611E4E38C /* Onboarding */,
 				EE162D8B74DE63AAF64472CA /* Unlock */,
 				956FB6D7A47151B100C50886 /* Add */,
@@ -555,6 +564,17 @@
 				6FE3750AEC6E4F37FD8B4F95 /* OnboardingWelcomeView.swift */,
 			);
 			path = Onboarding;
+			sourceTree = "<group>";
+		};
+		DD121942B13EA02CB22A33BB /* Settings */ = {
+			isa = PBXGroup;
+			children = (
+				0B4B4AC2511929F199336E5F /* AboutView.swift */,
+				065198979780F5F35B845652 /* ChangePasswordView.swift */,
+				544308A34D2E8A0C9CC83F96 /* BackupWizardView.swift */,
+				A5F97447CEA61E40AB2F5237 /* SettingsView.swift */,
+			);
+			path = Settings;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -722,6 +742,10 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E9D25EEE1E2E0393164E8A2F /* AboutView.swift in Sources */,
+				DC57E2EABB34DA5CC1163DC0 /* ChangePasswordView.swift in Sources */,
+				418E65992A5E217F610BF47D /* BackupWizardView.swift in Sources */,
+				9B3F62FA431122E0F30994AF /* SettingsView.swift in Sources */,
 				6D3A579A49B1FC185862EC5F /* OnboardingFlowView.swift in Sources */,
 				D9A452AC7AF12DE13BC3E81F /* OnboardingSetupStepView.swift in Sources */,
 				61C06C3836FAA9876BB3A967 /* OnboardingPasswordView.swift in Sources */,
