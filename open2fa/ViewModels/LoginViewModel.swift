@@ -255,6 +255,20 @@ class LoginViewModel: ObservableObject {
             tryBiometricAuth()
         }
     }
+
+    func checkCloudForManualRestore() async -> Bool {
+        if candidate != nil {
+            restoreCloudData()
+            return true
+        }
+        await getSavedFromCloud()
+        if candidate != nil {
+            showCloudLoadedAlert = false
+            restoreCloudData()
+            return true
+        }
+        return false
+    }
     
     private func getSavedFromCloud() async {
         do {

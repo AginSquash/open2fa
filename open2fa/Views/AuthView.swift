@@ -6,6 +6,7 @@
 //  Copyright © 2022 Vlad Vrublevsky. All rights reserved.
 //
 
+import LocalAuthentication
 import SwiftUI
 
 struct AuthView: View {
@@ -105,5 +106,46 @@ struct AuthView: View {
 struct AuthView_Previews: PreviewProvider {
     static var previews: some View {
         AuthView(serviceUUID: "preview").environment(AppModel.preview())
+    }
+}
+
+struct SecureEntryView: View {
+    @Binding var text: String
+    var prompt: LocalizedStringKey
+    var showsBiometric: Bool = false
+    var fieldIdentifier: String = "login.password"
+    var onSubmit: () -> Void
+    var onBiometric: () -> Void = {}
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack {
+            SecureField(prompt, text: $text)
+                .accessibilityIdentifier(fieldIdentifier)
+                .textFieldStyle(.roundedBorder)
+                .focused($focused)
+                .submitLabel(.go)
+                .onSubmit(onSubmit)
+            if showsBiometric {
+                Text("- or -")
+                    .foregroundColor(.secondary)
+                    .padding(.top, 8)
+                Button(action: onBiometric) {
+                    HStack {
+                        Text("Retry")
+                        Image(systemName: Self.biometricSymbol)
+                            .resizable()
+                            .frame(width: 30, height: 30)
+                    }
+                }
+                .accessibilityIdentifier("login.biometricRetry")
+            }
+        }
+        .autofocus($focused)
+    }
+
+    static var biometricSymbol: String {
+        let raw = LAContext().biometricType.rawValue.lowercased()
+        return raw.isEmpty ? "faceid" : raw
     }
 }

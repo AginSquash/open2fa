@@ -104,6 +104,15 @@
 		428A0F48B4B9B271C5A14121 /* ConfirmAccountView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AF2C452E370B25E1CA53338 /* ConfirmAccountView.swift */; };
 		F2D48B3C2D48839901E7277C /* ManualEntryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8DCD6D5933BA36C97A883B8 /* ManualEntryView.swift */; };
 		E2DCEA7A3151CCF64E27250D /* AddMethodSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2E41E8AE284DE245A260FC5 /* AddMethodSheet.swift */; };
+		40C26B3DA562142A1B53C723 /* PasswordChecklistCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 145F2206616BC25F00624B0D /* PasswordChecklistCard.swift */; };
+		10B09B422522B28A8820C61D /* VaultRecoveryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93AA08180CA2805A304EACBC /* VaultRecoveryView.swift */; };
+		4E0E42651B3EDBF8BC778C38 /* UnlockView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C13FE36542BB95A5B8B4E2DC /* UnlockView.swift */; };
+		F5CCDCDDD1F0C78CB1F610B7 /* PasswordUnlockView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D5619F1F87980D28F095C39 /* PasswordUnlockView.swift */; };
+		1F838AB760B3C2C73B49DBA4 /* OnboardingWelcomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FE3750AEC6E4F37FD8B4F95 /* OnboardingWelcomeView.swift */; };
+		EACC9B782F8316145F76796F /* RestoreOptionsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F38302A9CE9877AE28681E1 /* RestoreOptionsSheet.swift */; };
+		61C06C3836FAA9876BB3A967 /* OnboardingPasswordView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E868DAC3B939795A6A2137D1 /* OnboardingPasswordView.swift */; };
+		D9A452AC7AF12DE13BC3E81F /* OnboardingSetupStepView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 360F2E06568D0DBBE7A544EA /* OnboardingSetupStepView.swift */; };
+		6D3A579A49B1FC185862EC5F /* OnboardingFlowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3BBC1A1B548590BB12D3F99 /* OnboardingFlowView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -221,6 +230,15 @@
 		6AF2C452E370B25E1CA53338 /* ConfirmAccountView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfirmAccountView.swift; sourceTree = "<group>"; };
 		E8DCD6D5933BA36C97A883B8 /* ManualEntryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManualEntryView.swift; sourceTree = "<group>"; };
 		B2E41E8AE284DE245A260FC5 /* AddMethodSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddMethodSheet.swift; sourceTree = "<group>"; };
+		145F2206616BC25F00624B0D /* PasswordChecklistCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasswordChecklistCard.swift; sourceTree = "<group>"; };
+		93AA08180CA2805A304EACBC /* VaultRecoveryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultRecoveryView.swift; sourceTree = "<group>"; };
+		C13FE36542BB95A5B8B4E2DC /* UnlockView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnlockView.swift; sourceTree = "<group>"; };
+		7D5619F1F87980D28F095C39 /* PasswordUnlockView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasswordUnlockView.swift; sourceTree = "<group>"; };
+		6FE3750AEC6E4F37FD8B4F95 /* OnboardingWelcomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingWelcomeView.swift; sourceTree = "<group>"; };
+		9F38302A9CE9877AE28681E1 /* RestoreOptionsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestoreOptionsSheet.swift; sourceTree = "<group>"; };
+		E868DAC3B939795A6A2137D1 /* OnboardingPasswordView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingPasswordView.swift; sourceTree = "<group>"; };
+		360F2E06568D0DBBE7A544EA /* OnboardingSetupStepView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingSetupStepView.swift; sourceTree = "<group>"; };
+		B3BBC1A1B548590BB12D3F99 /* OnboardingFlowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingFlowView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -373,6 +391,8 @@
 		CDB6AB8624D6E91E00F552E7 /* Views */ = {
 			isa = PBXGroup;
 			children = (
+				0365F82E163DF5D611E4E38C /* Onboarding */,
+				EE162D8B74DE63AAF64472CA /* Unlock */,
 				956FB6D7A47151B100C50886 /* Add */,
 				83FCAF51F0DA3933B7564CBD /* Detail */,
 				3E04A3D431A5FE5C9C1C48AF /* Codes */,
@@ -461,6 +481,7 @@
 		EC946618A12ABE9EE1808B69 /* DesignSystem */ = {
 			isa = PBXGroup;
 			children = (
+				145F2206616BC25F00624B0D /* PasswordChecklistCard.swift */,
 				0934BDDA98EFF63192031524 /* CodeFormatter.swift */,
 				4E8D11CF9FD5C2EF7D145E92 /* ServiceBadgeView.swift */,
 				A558A2E2737CC2D6980BFB41 /* ServiceIconRegistry.swift */,
@@ -512,6 +533,28 @@
 				EBCD7EA07C342443A547553E /* QRScannerView.swift */,
 			);
 			path = Add;
+			sourceTree = "<group>";
+		};
+		EE162D8B74DE63AAF64472CA /* Unlock */ = {
+			isa = PBXGroup;
+			children = (
+				7D5619F1F87980D28F095C39 /* PasswordUnlockView.swift */,
+				C13FE36542BB95A5B8B4E2DC /* UnlockView.swift */,
+				93AA08180CA2805A304EACBC /* VaultRecoveryView.swift */,
+			);
+			path = Unlock;
+			sourceTree = "<group>";
+		};
+		0365F82E163DF5D611E4E38C /* Onboarding */ = {
+			isa = PBXGroup;
+			children = (
+				B3BBC1A1B548590BB12D3F99 /* OnboardingFlowView.swift */,
+				360F2E06568D0DBBE7A544EA /* OnboardingSetupStepView.swift */,
+				E868DAC3B939795A6A2137D1 /* OnboardingPasswordView.swift */,
+				9F38302A9CE9877AE28681E1 /* RestoreOptionsSheet.swift */,
+				6FE3750AEC6E4F37FD8B4F95 /* OnboardingWelcomeView.swift */,
+			);
+			path = Onboarding;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -679,6 +722,15 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				6D3A579A49B1FC185862EC5F /* OnboardingFlowView.swift in Sources */,
+				D9A452AC7AF12DE13BC3E81F /* OnboardingSetupStepView.swift in Sources */,
+				61C06C3836FAA9876BB3A967 /* OnboardingPasswordView.swift in Sources */,
+				EACC9B782F8316145F76796F /* RestoreOptionsSheet.swift in Sources */,
+				1F838AB760B3C2C73B49DBA4 /* OnboardingWelcomeView.swift in Sources */,
+				F5CCDCDDD1F0C78CB1F610B7 /* PasswordUnlockView.swift in Sources */,
+				4E0E42651B3EDBF8BC778C38 /* UnlockView.swift in Sources */,
+				10B09B422522B28A8820C61D /* VaultRecoveryView.swift in Sources */,
+				40C26B3DA562142A1B53C723 /* PasswordChecklistCard.swift in Sources */,
 				E2DCEA7A3151CCF64E27250D /* AddMethodSheet.swift in Sources */,
 				F2D48B3C2D48839901E7277C /* ManualEntryView.swift in Sources */,
 				428A0F48B4B9B271C5A14121 /* ConfirmAccountView.swift in Sources */,

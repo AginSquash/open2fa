@@ -9,103 +9,86 @@
 import SwiftUI
 
 struct CloudImportView: View {
-    let deleteAction: ()->()
-    let restoreAction: ()->()
-    let disableAction: ()->()
-    
-    @Environment(\.dismiss) var dismiss
-#if os(iOS) && targetEnvironment(macCatalyst)
-    @State private var maxWidth: CGFloat = 275
-#else
-    @State private var maxWidth: CGFloat = .zero
-#endif
-    @State private var isShowDeleteAlert: Bool = false
-    
+    let deleteAction: () -> Void
+    let restoreAction: () -> Void
+    let disableAction: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var isShowDeleteAlert = false
+
     var body: some View {
-        VStack {
-            HStack {
-                Image(systemName: "icloud")
-                    .renderingMode(.original)
-                    .font(.largeTitle)
-                Text("iCloud")
-                    .font(.title)
+        ZStack {
+            CalmColor.canvas.ignoresSafeArea()
+
+            ScrollView {
+                VStack(spacing: 20) {
+                    VStack(spacing: 12) {
+                        Image(systemName: "icloud.and.arrow.down")
+                            .font(.system(size: 32, weight: .medium))
+                            .foregroundStyle(CalmColor.ink)
+                            .frame(width: 64, height: 64)
+                            .background(CalmColor.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                    .strokeBorder(CalmColor.surfaceBorder, lineWidth: 1)
+                            )
+
+                        Text("iCloud data found")
+                            .font(CalmTypography.pageTitle)
+                            .foregroundStyle(CalmColor.ink)
+                    }
+                    .padding(.top, 16)
+
+                    CalmCard(contentPadding: EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16)) {
+                        Text("Open2FA data has been found in iCloud.\nYou can:\n - Delete them and start from scratch.\n - Restore the data from iCloud & enable sync\n - Disable iCloud sync on this device.")
+                            .font(.subheadline)
+                            .foregroundStyle(CalmColor.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    VStack(spacing: 10) {
+                        Button("Restore", action: restoreCloud)
+                            .buttonStyle(.calmPrimary(height: 50))
+                            .accessibilityIdentifier(AccessibilityID.cloudRestore)
+
+                        Button("Disable iCloud", action: disableCloud)
+                            .buttonStyle(.calmGlassSecondary(height: 48))
+                            .accessibilityIdentifier(AccessibilityID.cloudDisable)
+
+                        Button("Delete") {
+                            isShowDeleteAlert = true
+                        }
+                        .buttonStyle(.calmDestructiveCard)
+                        .accessibilityIdentifier(AccessibilityID.cloudDelete)
+                    }
+                }
+                .padding(.horizontal, CalmLayout.screenHorizontalPadding)
+                .padding(.bottom, 24)
             }
-            .padding(.bottom)
-            
-            Group {
-                Text("Open2FA data has been found in iCloud.\nYou can:\n - Delete them and start from scratch.\n - Restore the data from iCloud & enable sync\n - Disable iCloud sync on this device.")
-            }
-            .padding(.horizontal, 0)
-            .multilineTextAlignment(.leading)
-            .padding(.horizontal)
-            .padding(.bottom)
-            
-            HStack {
-                Button(action: { self.isShowDeleteAlert = true }, label: {
-                    Text("Delete")
-                        .frame(maxWidth: .infinity)
-                        .background(rectReader($maxWidth))
-                })
-                    .buttonStyle(.bordered)
-                    .tint(.red)
-                    .accessibilityIdentifier("cloudImport.delete")
-                    .padding(.trailing, 2)
-                Button(action: restoreCloud, label: {
-                    Text("Restore")
-                        .frame(maxWidth: .infinity)
-                })
-                    .buttonStyle(.borderedProminent)
-                    .padding(.leading, 2)
-                    .accessibilityIdentifier("cloudImport.restore")
-            }
-            .padding(.bottom, 4)
-            .padding(.horizontal)
-            
-            Button(action: disableCloud, label: {
-                Text("Disable iCloud")
-                    .background(rectReader($maxWidth))
-                    //.frame(maxWidth: .infinity)
-                    .frame(width: maxWidth)
-            })
-            .buttonStyle(.bordered)
-            .padding(.horizontal)
-            .accessibilityIdentifier("cloudImport.disable")
-            
         }
         .interactiveDismissDisabled()
-        .alert("Are you sure?\nThis action is irreversible",
-               isPresented: $isShowDeleteAlert, actions: {
-            Button("Cancel", role: .cancel, action: { })
+        .alert("Are you sure?\nThis action is irreversible", isPresented: $isShowDeleteAlert) {
+            Button("Cancel", role: .cancel) {}
             Button("Delete", role: .destructive, action: deleteCloud)
-        })
-    }
-    
-    // helper reader of view intrinsic width
-    private func rectReader(_ binding: Binding<CGFloat>) -> some View {
-        return GeometryReader { gp -> Color in
-            DispatchQueue.main.async {
-                binding.wrappedValue = max(binding.wrappedValue, gp.frame(in: .local).width)
-            }
-            return Color.clear
         }
     }
-    
-    func deleteCloud() {
+
+    private func deleteCloud() {
         deleteAction()
         dismiss()
     }
-    
-    func restoreCloud() {
+
+    private func restoreCloud() {
         restoreAction()
         dismiss()
     }
-    
-    func disableCloud() {
+
+    private func disableCloud() {
         disableAction()
         dismiss()
     }
 }
 
 #Preview {
-    CloudImportView(deleteAction: { }, restoreAction: { }, disableAction: { })
+    CloudImportView(deleteAction: {}, restoreAction: {}, disableAction: {})
 }
