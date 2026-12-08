@@ -86,7 +86,7 @@ final class AccountDataTests: XCTestCase {
         let created = Date(timeIntervalSince1970: 10)
         let account = AccountData(id: "id", type: .HOTP, name: "n", issuer: "i", secret: Data([9]),
                                   counter: 4, created: created, digits: 8, period: 60, algorithm: .sha256,
-                                  sortOrder: 3, isFavorite: true, tags: ["work"], steam: true)
+                                  sortOrder: 3, isFavorite: true, tags: ["work"], steam: true, icon: "github")
         let data = try JSONEncoder().encode(account)
         let decoded = try JSONDecoder().decode(AccountData.self, from: data)
         XCTAssertEqual(decoded.digits, 8)
@@ -97,9 +97,14 @@ final class AccountDataTests: XCTestCase {
         XCTAssertEqual(decoded.tags, ["work"])
         XCTAssertTrue(decoded.steam)
         XCTAssertEqual(decoded.counter, 4)
+        XCTAssertEqual(decoded.icon, "github")
+
+        var iconChanged = decoded
+        iconChanged.icon = "google"
+        XCTAssertNotEqual(decoded, iconChanged)
 
         var object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        for key in ["digits", "period", "algorithm", "sortOrder", "isFavorite", "tags", "steam", "counter"] {
+        for key in ["digits", "period", "algorithm", "sortOrder", "isFavorite", "tags", "steam", "counter", "icon"] {
             object.removeValue(forKey: key)
         }
         let stripped = try JSONSerialization.data(withJSONObject: object)
@@ -112,6 +117,7 @@ final class AccountDataTests: XCTestCase {
         XCTAssertEqual(old.tags, [])
         XCTAssertFalse(old.steam)
         XCTAssertEqual(old.counter, 0)
+        XCTAssertNil(old.icon)
     }
 
     func testLegacyCoreAccount() {

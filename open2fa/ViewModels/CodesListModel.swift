@@ -7,6 +7,8 @@ final class CodesListModel {
     private(set) var undecryptableCount = 0
     private(set) var isActive = false
     var query = ""
+    var selectedTag: String? = nil
+    var showFavoritesOnly: Bool = false
 
     private var accounts: [AccountData] = []
     private let clock: any AppClock
@@ -98,13 +100,51 @@ final class CodesListModel {
         }
     }
 
+    var availableTags: [(tag: String, count: Int)] {
+        var counts: [String: Int] = [:]
+        for code in codes {
+            let uniqueTags = Set(
+                code.tags
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty }
+            )
+            for tag in uniqueTags {
+                counts[tag, default: 0] += 1
+            }
+        }
+        return counts
+            .map { (tag: $0.key, count: $0.value) }
+            .sorted { lhs, rhs in
+                if lhs.count != rhs.count { return lhs.count > rhs.count }
+                return lhs.tag.localizedCaseInsensitiveCompare(rhs.tag) == .orderedAscending
+            }
+    }
+
+    var favoritesCount: Int {
+        codes.count { $0.isFavorite }
+    }
+
     func visible() -> [AccountCurrentCode] {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return codes }
-        return codes.filter {
-            $0.name.localizedStandardContains(text)
-                || $0.issuer.localizedStandardContains(text)
-                || $0.tags.contains { $0.localizedStandardContains(text) }
+        let tag = selectedTag?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasTag = tag.map { !$0.isEmpty } ?? false
+        guard showFavoritesOnly || hasTag || !text.isEmpty else { return codes }
+        return codes.filter { code in
+            if showFavoritesOnly && !code.isFavorite { return false }
+            if let tag, hasTag {
+                let matchesTag = code.tags.contains {
+                    $0.trimmingCharacters(in: .whitespacesAndNewlines)
+                        .localizedCaseInsensitiveCompare(tag) == .orderedSame
+                }
+                if !matchesTag { return false }
+            }
+            if !text.isEmpty {
+                let matchesQuery = code.name.localizedStandardContains(text)
+                    || code.issuer.localizedStandardContains(text)
+                    || code.tags.contains { $0.localizedStandardContains(text) }
+                if !matchesQuery { return false }
+            }
+            return true
         }
     }
 
@@ -128,5 +168,7 @@ final class CodesListModel {
         codes = []
         undecryptableCount = 0
         isActive = false
+        selectedTag = nil
+        showFavoritesOnly = false
     }
 }

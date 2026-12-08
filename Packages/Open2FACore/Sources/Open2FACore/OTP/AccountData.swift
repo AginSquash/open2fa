@@ -16,10 +16,11 @@ public struct AccountData: Codable, Identifiable, Sendable {
     public var isFavorite: Bool = false
     public var tags: [String] = []
     public var steam: Bool = false
+    public var icon: String? = nil
 
     public init(id: String = UUID().uuidString, type: OTP_Type = .TOTP, name: String, issuer: String, secret: Data,
                 counter: UInt = 0, created: Date = Date(), digits: Int = 6, period: Int = 30, algorithm: OTPHashAlgorithm = .sha1,
-                sortOrder: Int = 0, isFavorite: Bool = false, tags: [String] = [], steam: Bool = false) {
+                sortOrder: Int = 0, isFavorite: Bool = false, tags: [String] = [], steam: Bool = false, icon: String? = nil) {
         self.id = id
         self.type = type
         self.name = name
@@ -35,6 +36,7 @@ public struct AccountData: Codable, Identifiable, Sendable {
         self.isFavorite = isFavorite
         self.tags = tags
         self.steam = steam
+        self.icon = icon
     }
 
     public init(from decoder: Decoder) throws {
@@ -54,6 +56,7 @@ public struct AccountData: Codable, Identifiable, Sendable {
         isFavorite = try c.decodeIfPresent(Bool.self, forKey: .isFavorite) ?? false
         tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
         steam = try c.decodeIfPresent(Bool.self, forKey: .steam) ?? false
+        icon = try c.decodeIfPresent(String.self, forKey: .icon)
     }
 
     public var effectivePeriod: Int { steam ? 30 : period }

@@ -117,4 +117,28 @@ final class AccountEditorModelTests: AppTestCase {
         XCTAssertEqual(app.codes.accountData.first { $0.name == "six" }?.digits, 6)
         XCTAssertEqual(app.codes.accountData.first { $0.name == "eight" }?.digits, 8)
     }
+
+    func testIconOnlyAndFavoriteOnlyEditsPersistAndPropagate() async throws {
+        let app = try await TestVault.unlockedApp(env: env, accounts: [Sample.totp(name: "alice", issuer: "GitHub")])
+        let editor = try XCTUnwrap(app.editor)
+
+        var account = try XCTUnwrap(app.codes.accountData.first)
+        account.icon = "github"
+        account.modified_date = .distantPast
+        try editor.edit(account)
+
+        XCTAssertEqual(app.codes.codes.first?.icon, "github")
+
+        let reader = AccountRepository(storage: env.storage)
+        let header = try XCTUnwrap(env.storage.vaultHeader())
+        reader.bind(VaultSession(dek: Data(repeating: 0x11, count: 32), legacyKey: nil, header: header)) {}
+        try await reader.refresh()
+        let persisted = try XCTUnwrap(reader.account(id: account.id))
+        XCTAssertEqual(persisted.icon, "github")
+        XCTAssertGreaterThan(persisted.modified_date, .distantPast)
+
+        try editor.setFavorite(id: account.id, true)
+        XCTAssertEqual(app.codes.codes.first?.isFavorite, true)
+        XCTAssertEqual(app.codes.favoritesCount, 1)
+    }
 }

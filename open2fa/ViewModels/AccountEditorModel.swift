@@ -32,14 +32,14 @@ final class AccountEditorModel {
 
     func add(name: String, issuer: String, secret: String, digits: Int = 6, period: Int = 30,
              algorithm: OTPHashAlgorithm = .sha1, type: OTP_Type = .TOTP, counter: UInt = 0,
-             steam: Bool = false, tags: [String] = []) throws {
+             steam: Bool = false, tags: [String] = [], icon: String? = nil) throws {
         if name.trimmingCharacters(in: .whitespaces).isEmpty { throw AccountEditorError.emptyName }
         guard let decoded = secret.base32DecodedData else { throw AccountEditorError.incorrectSecret }
         let (order, overflow) = (codes.accountData.map(\.sortOrder).max() ?? -1).addingReportingOverflow(1)
         guard !overflow else { throw OTPAuthURL.ParseError.invalidParameter("order") }
         let account = AccountData(type: type, name: name, issuer: issuer, secret: decoded, counter: counter,
                                   digits: digits, period: period, algorithm: algorithm,
-                                  sortOrder: order, tags: tags, steam: steam)
+                                  sortOrder: order, tags: tags, steam: steam, icon: icon)
         try account.validateOTP()
         do { try repository.add(account) } catch { throw AccountEditorError.cannotEncrypt }
         publish()

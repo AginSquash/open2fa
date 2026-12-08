@@ -28,6 +28,8 @@ struct AccountCurrentCode: Identifiable, Hashable, Sendable {
     var upcomingCode: String?
     /// HOTP counter stored on the account. TOTP uses `counter` as the time step.
     var hotpCounter: UInt = 0
+    /// Optional custom icon identifier chosen by the user.
+    var icon: String? = nil
 }
 
 extension AccountCurrentCode: Comparable {
@@ -58,6 +60,7 @@ extension AccountCurrentCode {
         self.steam = accountData.steam
         self.hotpCounter = accountData.counter
         self.upcomingCode = upcomingCode
+        self.icon = accountData.icon
     }
 
     /// Seconds left in the current step, fractional (drives the ring).

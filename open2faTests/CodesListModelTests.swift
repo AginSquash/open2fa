@@ -174,4 +174,53 @@ final class CodesListModelTests: XCTestCase {
         model.setActive(true)
         XCTAssertTrue(model.isActive)
     }
+
+    func testTagAndFavoritesFilteringDoesNotRecomputeHMAC() {
+        let clock = ManualClock(Date(timeIntervalSince1970: 40))
+        var calls = 0
+        let model = CodesListModel(clock: clock) { account, date in
+            calls += 1
+            return account.code(at: date)
+        }
+
+        var github = Sample.totp(name: "alice", issuer: "GitHub")
+        github.tags = ["Work", "Dev"]
+        github.isFavorite = true
+        var mail = Sample.totp(name: "bob", issuer: "Mail")
+        mail.tags = ["Work", "Work", " "]
+        var bank = Sample.totp(name: "cara", issuer: "Bank")
+        bank.tags = ["Finance"]
+        bank.isFavorite = true
+
+        model.apply([github, mail, bank], failed: 0)
+        XCTAssertEqual(calls, 3)
+
+        let tags = model.availableTags
+        XCTAssertEqual(tags.map(\.tag), ["Work", "Dev", "Finance"])
+        XCTAssertEqual(tags.map(\.count), [2, 1, 1])
+        XCTAssertEqual(model.favoritesCount, 2)
+
+        model.selectedTag = "Work"
+        XCTAssertEqual(model.visible().map(\.name), ["alice", "bob"])
+
+        model.selectedTag = "work"
+        XCTAssertEqual(model.visible().map(\.name), ["alice", "bob"])
+
+        model.query = "mail"
+        XCTAssertEqual(model.visible().map(\.name), ["bob"])
+
+        model.query = ""
+        model.showFavoritesOnly = true
+        XCTAssertEqual(model.visible().map(\.name), ["alice"])
+
+        model.selectedTag = nil
+        XCTAssertEqual(model.visible().map(\.name), ["alice", "cara"])
+
+        XCTAssertEqual(calls, 3, "Filtering must not trigger HMAC recomputation")
+
+        model.wipe()
+        XCTAssertNil(model.selectedTag)
+        XCTAssertFalse(model.showFavoritesOnly)
+        XCTAssertTrue(model.availableTags.isEmpty)
+    }
 }
