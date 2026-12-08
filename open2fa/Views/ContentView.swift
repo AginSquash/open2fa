@@ -12,6 +12,7 @@ struct ContentView: View {
     enum Route: Hashable {
         case preferences
         case add
+        case detail(id: String)
         case edit(id: String)
         case importBackup
     }
@@ -64,9 +65,11 @@ struct ContentView: View {
             PreferencesView()
         case .add:
             AddCodeView()
+        case .detail(let id):
+            AccountDetailView(accountID: id)
         case .edit(let id):
             if let code = app.codes.codes.first(where: { $0.id == id }) {
-                EditCodeView(service: code)
+                EditAccountView(service: code)
             }
         case .importBackup:
             ImportView(app: app, merge: true, importedSuccessfully: { _ in })

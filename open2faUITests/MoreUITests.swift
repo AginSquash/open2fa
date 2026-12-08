@@ -261,6 +261,55 @@ final class MoreUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)[A11y.copiedToast].waitForExistence(timeout: 5))
     }
 
+    func testAccountDetailMetadataPinAndDelete() {
+        let app = unlocked(accounts: [
+            SeedAccount(name: "alice", issuer: "GitHub", secret: "JBSWY3DPEHPK3PXP", tags: ["Work"])
+        ])
+        let row = id(A11y.row("GitHub", "alice"), in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.press(forDuration: 1)
+        id(A11y.menuDetails, in: app).tap()
+
+        XCTAssertTrue(app.buttons[A11y.detailPin].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons[A11y.detailShortcutsID].exists)
+        app.buttons[A11y.detailPin].tap()
+
+        let deleteBtn = app.buttons[A11y.detailDelete]
+        scrollTo(deleteBtn, in: app)
+        deleteBtn.tap()
+        app.alerts.buttons["Cancel"].tap()
+        XCTAssertTrue(deleteBtn.exists)
+
+        deleteBtn.tap()
+        app.alerts.buttons["Delete"].tap()
+        XCTAssertTrue(id(A11y.listEmpty, in: app).waitForExistence(timeout: 5))
+    }
+
+    func testTransferQRAfterReauth() {
+        let app = unlocked(accounts: [
+            SeedAccount(name: "alice", issuer: "GitHub", secret: "JBSWY3DPEHPK3PXP")
+        ])
+        let row = id(A11y.row("GitHub", "alice"), in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.press(forDuration: 1)
+        id(A11y.menuDetails, in: app).tap()
+
+        let reveal = app.buttons[A11y.detailRevealSecret]
+        scrollTo(reveal, in: app)
+        XCTAssertTrue(reveal.waitForExistence(timeout: 5))
+        reveal.tap()
+
+        let password = app.secureTextFields[A11y.authPassword]
+        XCTAssertTrue(password.waitForExistence(timeout: 5))
+        typeSecure("correct horse battery", into: password)
+        app.buttons[A11y.authUnlock].tap()
+
+        XCTAssertTrue(app.descendants(matching: .any)[A11y.transferQR].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)[A11y.transferTimer].exists)
+        XCTAssertTrue(app.buttons[A11y.transferCopySecret].exists)
+        app.buttons[A11y.transferClose].tap()
+    }
+
     private func unlocked(accounts: [SeedAccount] = [], cloud: CloudMode = .off) -> XCUIApplication {
         let app = launchApp(seedPassword: "correct horse battery", accounts: accounts, cloud: cloud)
         unlock(app)

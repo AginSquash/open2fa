@@ -292,3 +292,34 @@
 "Edit" = "Изменить";
 "No accounts yet" = "Пока нет аккаунтов";
 "Add your accounts using the button below" = "Добавьте аккаунты с помощью кнопки ниже";
+
+/// Calm Vault Detail, Edit & Transfer
+"None" = "Нет";
+"Parameters" = "Параметры";
+"Added" = "Добавлен";
+"Shortcuts ID" = "ID для Команд";
+"Secret key" = "Секретный ключ";
+"Reveal" = "Показать";
+"Delete account" = "Удалить аккаунт";
+"Steam Guard · %d s" = "Steam Guard · %d с";
+"HOTP · %@ · %d digits" = "HOTP · %@ · %d цифр";
+"TOTP · %@ · %d digits · %d s" = "TOTP · %@ · %d цифр · %d с";
+"Choose icon" = "Выбрать значок";
+"Search icons" = "Поиск значков";
+"Icons" = "Значки";
+"Automatic" = "Автоматически";
+"Uses service icon or monogram" = "Иконка сервиса или монограмма";
+"Done" = "Готово";
+"Service" = "Сервис";
+"Account" = "Аккаунт";
+"Pin to top" = "Закрепить сверху";
+"OTP Parameters" = "Параметры OTP";
+"Remove %@" = "Удалить %@";
+"Verify your identity" = "Подтвердите личность";
+"Enter your master password to view the secret key." = "Введите мастер-пароль, чтобы увидеть секретный ключ.";
+"Use biometrics" = "Использовать биометрию";
+"Transfer" = "Перенос";
+"Transfer · %@" = "Перенос · %@";
+"Anyone who sees this QR code can generate your codes. Show it only to your own device." = "Кто увидит этот QR-код, сможет получать ваши коды. Показывайте только своему устройству.";
+"Hides in %@" = "Скроется через %@";
+"Manual entry key" = "Ключ для ручного ввода";

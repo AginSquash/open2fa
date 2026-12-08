@@ -178,7 +178,7 @@ struct CodesListView: View {
                 paused: !app.codes.isActive,
                 onCopy: handleCopy,
                 onAdvanceHOTP: onAdvanceHOTP,
-                onOpenDetails: { path.append(.edit(id: $0.id)) },
+                onOpenDetails: { path.append(.detail(id: $0.id)) },
                 onToggleFavorite: onToggleFavorite,
                 onEdit: { path.append(.edit(id: $0.id)) },
                 onDelete: onRequestDelete
@@ -228,9 +228,9 @@ struct CodesListView: View {
             }
 
             Button {
-                path.append(.edit(id: code.id))
+                path.append(.detail(id: code.id))
             } label: {
-                Label("Edit", systemImage: "slider.horizontal.3")
+                Label("Details", systemImage: "slider.horizontal.3")
             }
             .tint(CalmColor.secondary)
         }
@@ -246,6 +246,9 @@ struct CodesListView: View {
             Button("Next code", systemImage: "arrow.clockwise") { onAdvanceHOTP(code.id) }
                 .accessibilityIdentifier(AccessibilityID.menuNext)
         }
+        Button("Details", systemImage: "info.circle") { path.append(.detail(id: code.id)) }
+            .accessibilityIdentifier(AccessibilityID.menuDetails)
+
         Button(
             code.isFavorite ? "Unfavorite" : "Favorite",
             systemImage: code.isFavorite ? "star.slash" : "star"

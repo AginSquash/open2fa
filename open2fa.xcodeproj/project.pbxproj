@@ -95,6 +95,11 @@
 		9E1595D7FDE4DC36FAF73DB6 /* VaultBannersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0996425CB6238383D29265A4 /* VaultBannersView.swift */; };
 		CDDCC24D65307FAE428B3BBF /* AccountRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 627EF0C1251A67EAA2FC2515 /* AccountRowView.swift */; };
 		C87C49FD257908C7CED787F7 /* CodesListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB3C09B33EA745922043C8E9 /* CodesListView.swift */; };
+		D470439E68557C5ED0DAA51F /* IconPickerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A099CB560C35CC5C91145CB /* IconPickerSheet.swift */; };
+		AB965D6AE1317B9809E9AFFB /* EditAccountView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69FABE4DFEB59A8D917514D1 /* EditAccountView.swift */; };
+		A5E3DD2727FE99B7AC0E5F4F /* ReauthSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA71A7289BAB40E2294234D1 /* ReauthSheet.swift */; };
+		0B301BE0369C0684EBFD0EC4 /* TransferQRSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00B5D5A94F54822635EA38F8 /* TransferQRSheet.swift */; };
+		511974B0839D13EC2C94D809 /* AccountDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4387A339F0A07E77EC86678E /* AccountDetailView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -203,6 +208,11 @@
 		0996425CB6238383D29265A4 /* VaultBannersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultBannersView.swift; sourceTree = "<group>"; };
 		627EF0C1251A67EAA2FC2515 /* AccountRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountRowView.swift; sourceTree = "<group>"; };
 		CB3C09B33EA745922043C8E9 /* CodesListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodesListView.swift; sourceTree = "<group>"; };
+		0A099CB560C35CC5C91145CB /* IconPickerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IconPickerSheet.swift; sourceTree = "<group>"; };
+		69FABE4DFEB59A8D917514D1 /* EditAccountView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditAccountView.swift; sourceTree = "<group>"; };
+		DA71A7289BAB40E2294234D1 /* ReauthSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReauthSheet.swift; sourceTree = "<group>"; };
+		00B5D5A94F54822635EA38F8 /* TransferQRSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransferQRSheet.swift; sourceTree = "<group>"; };
+		4387A339F0A07E77EC86678E /* AccountDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountDetailView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -355,6 +365,7 @@
 		CDB6AB8624D6E91E00F552E7 /* Views */ = {
 			isa = PBXGroup;
 			children = (
+				83FCAF51F0DA3933B7564CBD /* Detail */,
 				3E04A3D431A5FE5C9C1C48AF /* Codes */,
 				CD8DEC61249A5CEB00CF7F98 /* LoginView.swift */,
 				CD8D71B324A3B7BA00A2C133 /* ImportView.swift */,
@@ -469,6 +480,18 @@
 				6E50EE583E89613299FB938C /* FilterPillsBar.swift */,
 			);
 			path = Codes;
+			sourceTree = "<group>";
+		};
+		83FCAF51F0DA3933B7564CBD /* Detail */ = {
+			isa = PBXGroup;
+			children = (
+				4387A339F0A07E77EC86678E /* AccountDetailView.swift */,
+				00B5D5A94F54822635EA38F8 /* TransferQRSheet.swift */,
+				DA71A7289BAB40E2294234D1 /* ReauthSheet.swift */,
+				69FABE4DFEB59A8D917514D1 /* EditAccountView.swift */,
+				0A099CB560C35CC5C91145CB /* IconPickerSheet.swift */,
+			);
+			path = Detail;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -636,6 +659,11 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				511974B0839D13EC2C94D809 /* AccountDetailView.swift in Sources */,
+				0B301BE0369C0684EBFD0EC4 /* TransferQRSheet.swift in Sources */,
+				A5E3DD2727FE99B7AC0E5F4F /* ReauthSheet.swift in Sources */,
+				AB965D6AE1317B9809E9AFFB /* EditAccountView.swift in Sources */,
+				D470439E68557C5ED0DAA51F /* IconPickerSheet.swift in Sources */,
 				C87C49FD257908C7CED787F7 /* CodesListView.swift in Sources */,
 				CDDCC24D65307FAE428B3BBF /* AccountRowView.swift in Sources */,
 				9E1595D7FDE4DC36FAF73DB6 /* VaultBannersView.swift in Sources */,

@@ -288,3 +288,34 @@
 "Edit" = "Edit";
 "No accounts yet" = "No accounts yet";
 "Add your accounts using the button below" = "Add your accounts using the button below";
+
+/// Calm Vault Detail, Edit & Transfer
+"None" = "None";
+"Parameters" = "Parameters";
+"Added" = "Added";
+"Shortcuts ID" = "Shortcuts ID";
+"Secret key" = "Secret key";
+"Reveal" = "Reveal";
+"Delete account" = "Delete account";
+"Steam Guard · %d s" = "Steam Guard · %d s";
+"HOTP · %@ · %d digits" = "HOTP · %@ · %d digits";
+"TOTP · %@ · %d digits · %d s" = "TOTP · %@ · %d digits · %d s";
+"Choose icon" = "Choose icon";
+"Search icons" = "Search icons";
+"Icons" = "Icons";
+"Automatic" = "Automatic";
+"Uses service icon or monogram" = "Uses service icon or monogram";
+"Done" = "Done";
+"Service" = "Service";
+"Account" = "Account";
+"Pin to top" = "Pin to top";
+"OTP Parameters" = "OTP Parameters";
+"Remove %@" = "Remove %@";
+"Verify your identity" = "Verify your identity";
+"Enter your master password to view the secret key." = "Enter your master password to view the secret key.";
+"Use biometrics" = "Use biometrics";
+"Transfer" = "Transfer";
+"Transfer · %@" = "Transfer · %@";
+"Anyone who sees this QR code can generate your codes. Show it only to your own device." = "Anyone who sees this QR code can generate your codes. Show it only to your own device.";
+"Hides in %@" = "Hides in %@";
+"Manual entry key" = "Manual entry key";
