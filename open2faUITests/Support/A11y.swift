@@ -29,6 +29,8 @@ enum A11y {
     static let addType = "add.type"
     static let addCounter = "add.counter"
     static let addSave = "add.save"
+    static let addLivePreview = "add.livePreview"
+    static let addSheetManual = "addSheet.manual"
     static let editName = "edit.name"
     static let editTags = "edit.tags"
     static let editSave = "edit.save"

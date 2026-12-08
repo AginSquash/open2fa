@@ -7,13 +7,13 @@ final class MoreUITests: XCTestCase {
     func testU5HOTP() {
         let app = unlocked()
         id(A11y.listAdd, in: app).tap()
+        let manual = id(A11y.addSheetManual, in: app)
+        XCTAssertTrue(manual.waitForExistence(timeout: 5))
+        manual.tap()
         typeSecure("hot", into: app.textFields[A11y.addName])
         typeSecure("JBSWY3DPEHPK3PXP", into: app.textFields[A11y.addSecret])
-        let type = id(A11y.addType, in: app)
-        scrollTo(type, in: app)
-        type.tap()
         let hotp = app.buttons["HOTP"]
-        XCTAssertTrue(hotp.waitForExistence(timeout: 3))
+        XCTAssertTrue(hotp.waitForExistence(timeout: 5))
         hotp.tap()
         XCTAssertTrue(app.textFields[A11y.addCounter].waitForExistence(timeout: 3))
         let save = id(A11y.addSave, in: app)
@@ -308,6 +308,26 @@ final class MoreUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)[A11y.transferTimer].exists)
         XCTAssertTrue(app.buttons[A11y.transferCopySecret].exists)
         app.buttons[A11y.transferClose].tap()
+    }
+
+    func testManualEntryTypeSwitchAndLivePreview() {
+        let app = unlocked()
+        id(A11y.listAdd, in: app).tap()
+        let manual = id(A11y.addSheetManual, in: app)
+        XCTAssertTrue(manual.waitForExistence(timeout: 5))
+        manual.tap()
+
+        typeSecure("gamer", into: app.textFields[A11y.addName])
+        typeSecure("JBSWY3DPEHPK3PXP", into: app.textFields[A11y.addSecret])
+        let preview = app.descendants(matching: .any)[A11y.addLivePreview]
+        scrollTo(preview, in: app)
+        XCTAssertTrue(preview.waitForExistence(timeout: 5))
+
+        let steam = app.buttons["Steam Guard"]
+        scrollTo(steam, in: app)
+        steam.tap()
+        scrollTo(preview, in: app)
+        XCTAssertTrue(preview.waitForExistence(timeout: 5))
     }
 
     private func unlocked(accounts: [SeedAccount] = [], cloud: CloudMode = .off) -> XCUIApplication {

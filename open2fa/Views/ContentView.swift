@@ -20,6 +20,8 @@ struct ContentView: View {
     @Environment(AppModel.self) private var app
 
     @State private var path: [Route] = []
+    @State private var showAddSheet = false
+    @State private var addSheetDetent: PresentationDetent = .medium
     @State private var actionError: String?
     @State private var pendingDelete: AccountCurrentCode?
 
@@ -27,6 +29,7 @@ struct ContentView: View {
         NavigationStack(path: $path) {
             CodesListView(
                 path: $path,
+                onAdd: { showAddSheet = true },
                 onCopy: copy(_:),
                 onAdvanceHOTP: advance(_:),
                 onToggleFavorite: favorite(_:),
@@ -39,8 +42,13 @@ struct ContentView: View {
         .tint(CalmColor.ink)
         .onAppear { app.dependencies.sync.pull() }
         .blur(radius: app.codes.isActive ? 0 : 5)
+        .sheet(isPresented: $showAddSheet, onDismiss: { addSheetDetent = .medium }) {
+            AddMethodSheet(selectedDetent: $addSheetDetent)
+                .presentationDetents([.medium, .large], selection: $addSheetDetent)
+                .presentationDragIndicator(.visible)
+        }
         .onReceive(NotificationCenter.default.publisher(for: .addAccountRequested)) { _ in
-            if path.last != .add { path.append(.add) }
+            showAddSheet = true
         }
         .onReceive(NotificationCenter.default.publisher(for: .preferencesRequested)) { _ in
             if path.last != .preferences { path.append(.preferences) }

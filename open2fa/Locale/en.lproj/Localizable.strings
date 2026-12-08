@@ -319,3 +319,28 @@
 "Anyone who sees this QR code can generate your codes. Show it only to your own device." = "Anyone who sees this QR code can generate your codes. Show it only to your own device.";
 "Hides in %@" = "Hides in %@";
 "Manual entry key" = "Manual entry key";
+
+/// Calm Vault Add Flows
+"otpauth:// link or QR image" = "otpauth:// link or QR image";
+"Paste" = "Paste";
+"Use your camera" = "Use your camera";
+"QR image" = "QR image";
+"Choose from Photos" = "Choose from Photos";
+"Choose an image file" = "Choose an image file";
+"Enter key manually" = "Enter key manually";
+"TOTP, HOTP, or Steam Guard" = "TOTP, HOTP, or Steam Guard";
+"Import from app" = "Import from app";
+".o2fa, Aegis, 2FAS, Raivo, Bitwarden" = ".o2fa, Aegis, 2FAS, Raivo, Bitwarden";
+"Point the camera at a QR code" = "Point the camera at a QR code";
+"Flashlight" = "Flashlight";
+"From Photos" = "From Photos";
+"Manual" = "Manual";
+"Camera access is turned off" = "Camera access is turned off";
+"Allow camera access in Settings to scan QR codes, or enter the key manually." = "Allow camera access in Settings to scan QR codes, or enter the key manually.";
+"Open Settings" = "Open Settings";
+"Camera scanning is available on iPhone and iPad." = "Camera scanning is available on iPhone and iPad.";
+"Confirm Account" = "Confirm Account";
+"New account" = "New account";
+"Manual entry" = "Manual entry";
+"Secret key (Base32)" = "Secret key (Base32)";
+"Live preview" = "Live preview";

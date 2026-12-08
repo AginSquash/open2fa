@@ -100,6 +100,10 @@
 		A5E3DD2727FE99B7AC0E5F4F /* ReauthSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA71A7289BAB40E2294234D1 /* ReauthSheet.swift */; };
 		0B301BE0369C0684EBFD0EC4 /* TransferQRSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00B5D5A94F54822635EA38F8 /* TransferQRSheet.swift */; };
 		511974B0839D13EC2C94D809 /* AccountDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4387A339F0A07E77EC86678E /* AccountDetailView.swift */; };
+		3EA9D081CEE5558FB82BCCFF /* QRScannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBCD7EA07C342443A547553E /* QRScannerView.swift */; };
+		428A0F48B4B9B271C5A14121 /* ConfirmAccountView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AF2C452E370B25E1CA53338 /* ConfirmAccountView.swift */; };
+		F2D48B3C2D48839901E7277C /* ManualEntryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8DCD6D5933BA36C97A883B8 /* ManualEntryView.swift */; };
+		E2DCEA7A3151CCF64E27250D /* AddMethodSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2E41E8AE284DE245A260FC5 /* AddMethodSheet.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -213,6 +217,10 @@
 		DA71A7289BAB40E2294234D1 /* ReauthSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReauthSheet.swift; sourceTree = "<group>"; };
 		00B5D5A94F54822635EA38F8 /* TransferQRSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransferQRSheet.swift; sourceTree = "<group>"; };
 		4387A339F0A07E77EC86678E /* AccountDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountDetailView.swift; sourceTree = "<group>"; };
+		EBCD7EA07C342443A547553E /* QRScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRScannerView.swift; sourceTree = "<group>"; };
+		6AF2C452E370B25E1CA53338 /* ConfirmAccountView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfirmAccountView.swift; sourceTree = "<group>"; };
+		E8DCD6D5933BA36C97A883B8 /* ManualEntryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManualEntryView.swift; sourceTree = "<group>"; };
+		B2E41E8AE284DE245A260FC5 /* AddMethodSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddMethodSheet.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -365,6 +373,7 @@
 		CDB6AB8624D6E91E00F552E7 /* Views */ = {
 			isa = PBXGroup;
 			children = (
+				956FB6D7A47151B100C50886 /* Add */,
 				83FCAF51F0DA3933B7564CBD /* Detail */,
 				3E04A3D431A5FE5C9C1C48AF /* Codes */,
 				CD8DEC61249A5CEB00CF7F98 /* LoginView.swift */,
@@ -492,6 +501,17 @@
 				0A099CB560C35CC5C91145CB /* IconPickerSheet.swift */,
 			);
 			path = Detail;
+			sourceTree = "<group>";
+		};
+		956FB6D7A47151B100C50886 /* Add */ = {
+			isa = PBXGroup;
+			children = (
+				B2E41E8AE284DE245A260FC5 /* AddMethodSheet.swift */,
+				E8DCD6D5933BA36C97A883B8 /* ManualEntryView.swift */,
+				6AF2C452E370B25E1CA53338 /* ConfirmAccountView.swift */,
+				EBCD7EA07C342443A547553E /* QRScannerView.swift */,
+			);
+			path = Add;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -659,6 +679,10 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E2DCEA7A3151CCF64E27250D /* AddMethodSheet.swift in Sources */,
+				F2D48B3C2D48839901E7277C /* ManualEntryView.swift in Sources */,
+				428A0F48B4B9B271C5A14121 /* ConfirmAccountView.swift in Sources */,
+				3EA9D081CEE5558FB82BCCFF /* QRScannerView.swift in Sources */,
 				511974B0839D13EC2C94D809 /* AccountDetailView.swift in Sources */,
 				0B301BE0369C0684EBFD0EC4 /* TransferQRSheet.swift in Sources */,
 				A5E3DD2727FE99B7AC0E5F4F /* ReauthSheet.swift in Sources */,

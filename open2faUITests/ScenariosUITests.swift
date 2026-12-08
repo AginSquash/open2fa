@@ -51,6 +51,9 @@ final class ScenariosUITests: XCTestCase {
     func testU4AddAccount() {
         let app = unlocked()
         id(A11y.listAdd, in: app).tap()
+        let manual = id(A11y.addSheetManual, in: app)
+        XCTAssertTrue(manual.waitForExistence(timeout: 5))
+        manual.tap()
         typeSecure("alice", into: app.textFields[A11y.addName])
         typeSecure("GitHub", into: app.textFields[A11y.addIssuer])
         typeSecure("JBSWY3DPEHPK3PXP", into: app.textFields[A11y.addSecret])

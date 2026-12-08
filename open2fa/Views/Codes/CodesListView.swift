@@ -6,6 +6,7 @@ struct CodesListView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @Binding var path: [ContentView.Route]
+    let onAdd: () -> Void
     let onCopy: (AccountCurrentCode) -> Date?
     let onAdvanceHOTP: (String) -> Void
     let onToggleFavorite: (AccountCurrentCode) -> Void
@@ -293,9 +294,7 @@ struct CodesListView: View {
                             .multilineTextAlignment(.center)
                             .accessibilityIdentifier(AccessibilityID.listEmpty)
 
-                        Button {
-                            path.append(.add)
-                        } label: {
+                        Button(action: onAdd) {
                             Label("Add Account", systemImage: "plus")
                         }
                         .buttonStyle(.calmPrimary(height: 46))
@@ -326,7 +325,7 @@ struct CodesListView: View {
                 BottomGlassDock(
                     query: queryBinding,
                     isSearchFocused: $isSearchFocused,
-                    onAdd: { path.append(.add) }
+                    onAdd: onAdd
                 )
             }
             .animation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.3, dampingFraction: 0.82), value: toastExpiry != nil)
