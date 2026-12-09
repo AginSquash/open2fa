@@ -24,6 +24,10 @@ enum A11y {
     static let copiedToast = "list.copiedToast"
     static let filterAll = "filter.all"
     static func filterPill(_ tag: String) -> String { "filter.\(tag)" }
+    static let sidebarAll = "sidebar.all"
+    static let sidebarPinned = "sidebar.pinned"
+    static func sidebarTag(_ tag: String) -> String { "sidebar.tag.\(tag)" }
+    static let toggleInspector = "toolbar.inspector"
     static let menuCopy = "menu.copy"
     static let menuNext = "menu.next"
     static let menuFavorite = "menu.favorite"
@@ -43,6 +47,7 @@ enum A11y {
     static let editSave = "edit.save"
     static let editDelete = "edit.delete"
     static let detailEdit = "detail.edit"
+    static let detailCopy = "detail.copy"
     static let detailPin = "detail.pin"
     static let detailRevealSecret = "detail.revealSecret"
     static let detailDelete = "detail.delete"

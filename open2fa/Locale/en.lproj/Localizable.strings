@@ -409,3 +409,12 @@
 "Google Authenticator migration decoder" = "Google Authenticator migration decoder";
 "iOS Keychain wrapper" = "iOS Keychain wrapper";
 "One-time legacy vault migration" = "One-time legacy vault migration";
+
+/// Calm Vault iPad & Mac Catalyst Workspace
+"All accounts" = "All accounts";
+"Pinned" = "Pinned";
+"Inspector" = "Inspector";
+"Toggle Inspector" = "Toggle Inspector";
+"iCloud sync is off" = "iCloud sync is off";
+"Select an account" = "Select an account";
+"Choose a card to inspect its details and secret key." = "Choose a card to inspect its details and secret key.";

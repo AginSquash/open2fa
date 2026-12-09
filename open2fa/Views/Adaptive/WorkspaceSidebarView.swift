@@ -1,0 +1,179 @@
+import SwiftUI
+
+/// Sidebar navigation for iPadOS (`260 pt`) and Mac Catalyst (`212 pt`).
+struct WorkspaceSidebarView: View {
+    @Environment(AppModel.self) private var app
+    @AppStorage("cloudSync") private var cloudEnabled = false
+
+    let width: CGFloat
+    let onOpenSettings: () -> Void
+
+    private var isAllSelected: Bool {
+        !app.codes.showFavoritesOnly && app.codes.selectedTag == nil
+    }
+
+    private var isPinnedSelected: Bool {
+        app.codes.showFavoritesOnly && app.codes.selectedTag == nil
+    }
+
+    private var syncSummary: String {
+        if cloudEnabled, let settings = app.settings, settings.isEnableCloudSync {
+            return settings.syncStatusText
+        }
+        return String(localized: "iCloud sync is off")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                VaultMarkView(size: 28)
+                Text("Open2FA")
+                    .font(.headline.weight(.bold))
+                    .foregroundStyle(CalmColor.ink)
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 18)
+            .padding(.bottom, 16)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 4) {
+                    sidebarRow(
+                        icon: "square.grid.2x2",
+                        iconColor: isAllSelected ? CalmColor.inkOnPrimary : CalmColor.ink,
+                        title: String(localized: "All accounts"),
+                        count: app.codes.codes.count,
+                        isSelected: isAllSelected,
+                        identifier: AccessibilityID.sidebarAll
+                    ) {
+                        app.codes.showFavoritesOnly = false
+                        app.codes.selectedTag = nil
+                    }
+
+                    sidebarRow(
+                        icon: "star.fill",
+                        iconColor: isPinnedSelected ? CalmColor.inkOnPrimary : CalmColor.accent,
+                        title: String(localized: "Pinned"),
+                        count: app.codes.favoritesCount,
+                        isSelected: isPinnedSelected,
+                        identifier: AccessibilityID.sidebarPinned
+                    ) {
+                        app.codes.showFavoritesOnly = true
+                        app.codes.selectedTag = nil
+                    }
+
+                    if !app.codes.availableTags.isEmpty {
+                        Text("Tags")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(CalmColor.secondary)
+                            .padding(.horizontal, 12)
+                            .padding(.top, 16)
+                            .padding(.bottom, 4)
+
+                        ForEach(app.codes.availableTags, id: \.tag) { item in
+                            let selected = app.codes.selectedTag?.localizedCaseInsensitiveCompare(item.tag) == .orderedSame
+                            sidebarRow(
+                                icon: "tag",
+                                iconColor: selected ? CalmColor.inkOnPrimary : CalmColor.secondary,
+                                title: item.tag,
+                                count: item.count,
+                                isSelected: selected,
+                                identifier: AccessibilityID.sidebarTag(item.tag)
+                            ) {
+                                app.codes.showFavoritesOnly = false
+                                app.codes.selectedTag = item.tag
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 10)
+            }
+
+            Spacer(minLength: 8)
+
+            CalmDivider(leadingInset: 14, trailingInset: 14)
+
+            VStack(alignment: .leading, spacing: 8) {
+                Button(action: onOpenSettings) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "gearshape")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(CalmColor.ink)
+                        Text("Settings")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(CalmColor.ink)
+                        Spacer()
+                        Text("⌘,")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(CalmColor.secondary)
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(height: 36)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier(AccessibilityID.listPreferences)
+
+                HStack(spacing: 6) {
+                    Image(systemName: cloudEnabled && app.settings?.isEnableCloudSync == true ? "icloud" : "icloud.slash")
+                        .font(.caption2)
+                        .foregroundStyle(CalmColor.secondary)
+                    Text(syncSummary)
+                        .font(.caption2)
+                        .foregroundStyle(CalmColor.secondary)
+                        .lineLimit(2)
+                }
+                .padding(.horizontal, 12)
+            }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 12)
+        }
+        .frame(width: width)
+        .background(CalmColor.sidebar)
+        .overlay(alignment: .trailing) {
+            Rectangle()
+                .fill(CalmColor.divider)
+                .frame(width: 1)
+        }
+    }
+
+    private func sidebarRow(
+        icon: String,
+        iconColor: Color,
+        title: String,
+        count: Int,
+        isSelected: Bool,
+        identifier: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: icon)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(iconColor)
+                    .frame(width: 18)
+
+                Text(title)
+                    .font(.subheadline.weight(isSelected ? .semibold : .medium))
+                    .foregroundStyle(isSelected ? CalmColor.inkOnPrimary : CalmColor.ink)
+                    .lineLimit(1)
+
+                Spacer(minLength: 4)
+
+                Text("\(count)")
+                    .font(.caption.weight(.medium).monospacedDigit())
+                    .foregroundStyle(isSelected ? CalmColor.inkOnPrimary.opacity(0.75) : CalmColor.secondary)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 38)
+            .background(
+                isSelected ? CalmColor.ink : Color.clear,
+                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(identifier)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}

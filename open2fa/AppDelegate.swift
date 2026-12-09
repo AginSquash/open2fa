@@ -55,16 +55,23 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
         let add = UIKeyCommand(title: NSLocalizedString("Add Account", comment: ""), action: #selector(menuAdd), input: "n", modifierFlags: .command)
         let find = UIKeyCommand(title: NSLocalizedString("Find", comment: ""), action: #selector(menuFind), input: "f", modifierFlags: .command)
+        let inspector = UIKeyCommand(title: NSLocalizedString("Toggle Inspector", comment: ""), action: #selector(menuInspector), input: "i", modifierFlags: .command)
+        let showAll = UIKeyCommand(title: NSLocalizedString("All accounts", comment: ""), action: #selector(menuAllAccounts), input: "1", modifierFlags: .command)
+        let showPinned = UIKeyCommand(title: NSLocalizedString("Pinned", comment: ""), action: #selector(menuPinnedAccounts), input: "2", modifierFlags: .command)
         let lock = UIKeyCommand(title: NSLocalizedString("Lock Open2FA", comment: ""), action: #selector(menuLock), input: "l", modifierFlags: .command)
         let prefs = UIKeyCommand(title: NSLocalizedString("Preferences", comment: "") + "…", action: #selector(menuPreferences), input: ",", modifierFlags: .command)
 
         builder.insertChild(UIMenu(options: .displayInline, children: [add, find]), atStartOfMenu: .file)
+        builder.insertChild(UIMenu(options: .displayInline, children: [showAll, showPinned, inspector]), atStartOfMenu: .view)
         builder.insertChild(UIMenu(options: .displayInline, children: [lock]), atEndOfMenu: .file)
         builder.insertChild(UIMenu(options: .displayInline, children: [prefs]), atStartOfMenu: .application)
     }
 
     @objc private func menuAdd() { NotificationCenter.default.post(name: .addAccountRequested, object: nil) }
     @objc private func menuFind() { NotificationCenter.default.post(name: .focusSearchRequested, object: nil) }
+    @objc private func menuInspector() { NotificationCenter.default.post(name: .toggleInspectorRequested, object: nil) }
+    @objc private func menuAllAccounts() { NotificationCenter.default.post(name: .selectAllAccountsRequested, object: nil) }
+    @objc private func menuPinnedAccounts() { NotificationCenter.default.post(name: .selectPinnedAccountsRequested, object: nil) }
     @objc private func menuLock() { NotificationCenter.default.post(name: .lockVaultRequested, object: nil) }
     @objc private func menuPreferences() { NotificationCenter.default.post(name: .preferencesRequested, object: nil) }
 }

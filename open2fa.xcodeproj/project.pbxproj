@@ -117,6 +117,11 @@
 		418E65992A5E217F610BF47D /* BackupWizardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 544308A34D2E8A0C9CC83F96 /* BackupWizardView.swift */; };
 		DC57E2EABB34DA5CC1163DC0 /* ChangePasswordView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 065198979780F5F35B845652 /* ChangePasswordView.swift */; };
 		E9D25EEE1E2E0393164E8A2F /* AboutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B4B4AC2511929F199336E5F /* AboutView.swift */; };
+		68BE0EB815848223BE8CB8CE /* ShortcutsHintBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5ED587C083E05DFAD3C6CA3A /* ShortcutsHintBar.swift */; };
+		FA03B843FF3577DA21F43305 /* WorkspaceSidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 201F070ADC6FE607FF93B31A /* WorkspaceSidebarView.swift */; };
+		D0C1AEDB9B9E7BC3BB92126F /* IPadCodeCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C443B7891BB8C1047F7C7F4E /* IPadCodeCardView.swift */; };
+		5999CB8D3DBE69CC3EA08DA4 /* MacCodeCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51B30DC27197F80FB60816E1 /* MacCodeCardView.swift */; };
+		F996F2BE53806D7939D9DC9B /* SplitWorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5556C2C960DAB807EC82C3A9 /* SplitWorkspaceView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -247,6 +252,11 @@
 		544308A34D2E8A0C9CC83F96 /* BackupWizardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupWizardView.swift; sourceTree = "<group>"; };
 		065198979780F5F35B845652 /* ChangePasswordView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChangePasswordView.swift; sourceTree = "<group>"; };
 		0B4B4AC2511929F199336E5F /* AboutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutView.swift; sourceTree = "<group>"; };
+		5ED587C083E05DFAD3C6CA3A /* ShortcutsHintBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutsHintBar.swift; sourceTree = "<group>"; };
+		201F070ADC6FE607FF93B31A /* WorkspaceSidebarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceSidebarView.swift; sourceTree = "<group>"; };
+		C443B7891BB8C1047F7C7F4E /* IPadCodeCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IPadCodeCardView.swift; sourceTree = "<group>"; };
+		51B30DC27197F80FB60816E1 /* MacCodeCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacCodeCardView.swift; sourceTree = "<group>"; };
+		5556C2C960DAB807EC82C3A9 /* SplitWorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SplitWorkspaceView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -399,6 +409,7 @@
 		CDB6AB8624D6E91E00F552E7 /* Views */ = {
 			isa = PBXGroup;
 			children = (
+				EEAE71C86F9FF14A35090DF1 /* Adaptive */,
 				DD121942B13EA02CB22A33BB /* Settings */,
 				0365F82E163DF5D611E4E38C /* Onboarding */,
 				EE162D8B74DE63AAF64472CA /* Unlock */,
@@ -577,6 +588,18 @@
 			path = Settings;
 			sourceTree = "<group>";
 		};
+		EEAE71C86F9FF14A35090DF1 /* Adaptive */ = {
+			isa = PBXGroup;
+			children = (
+				5556C2C960DAB807EC82C3A9 /* SplitWorkspaceView.swift */,
+				51B30DC27197F80FB60816E1 /* MacCodeCardView.swift */,
+				C443B7891BB8C1047F7C7F4E /* IPadCodeCardView.swift */,
+				201F070ADC6FE607FF93B31A /* WorkspaceSidebarView.swift */,
+				5ED587C083E05DFAD3C6CA3A /* ShortcutsHintBar.swift */,
+			);
+			path = Adaptive;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -742,6 +765,11 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F996F2BE53806D7939D9DC9B /* SplitWorkspaceView.swift in Sources */,
+				5999CB8D3DBE69CC3EA08DA4 /* MacCodeCardView.swift in Sources */,
+				D0C1AEDB9B9E7BC3BB92126F /* IPadCodeCardView.swift in Sources */,
+				FA03B843FF3577DA21F43305 /* WorkspaceSidebarView.swift in Sources */,
+				68BE0EB815848223BE8CB8CE /* ShortcutsHintBar.swift in Sources */,
 				E9D25EEE1E2E0393164E8A2F /* AboutView.swift in Sources */,
 				DC57E2EABB34DA5CC1163DC0 /* ChangePasswordView.swift in Sources */,
 				418E65992A5E217F610BF47D /* BackupWizardView.swift in Sources */,

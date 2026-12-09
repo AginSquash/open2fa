@@ -330,6 +330,28 @@ final class MoreUITests: XCTestCase {
         XCTAssertTrue(preview.waitForExistence(timeout: 5))
     }
 
+    func testIPadSplitViewSidebarNavigation() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else {
+            throw XCTSkip("Split workspace sidebar test runs on iPad")
+        }
+        let app = unlocked(accounts: [
+            SeedAccount(name: "alice", issuer: "GitHub", secret: "JBSWY3DPEHPK3PXP", favorite: true, tags: ["Work"]),
+            SeedAccount(name: "bob", issuer: "Mail", secret: "JBSWY3DPEHPK3PXP", tags: ["Personal"])
+        ])
+        XCTAssertTrue(app.buttons[A11y.sidebarAll].waitForExistence(timeout: 5))
+        app.buttons[A11y.sidebarPinned].tap()
+        XCTAssertTrue(app.otherElements[A11y.row("GitHub", "alice")].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.otherElements[A11y.row("Mail", "bob")].exists)
+
+        app.buttons[A11y.sidebarTag("Personal")].tap()
+        XCTAssertTrue(app.otherElements[A11y.row("Mail", "bob")].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.otherElements[A11y.row("GitHub", "alice")].exists)
+
+        app.buttons[A11y.sidebarAll].tap()
+        app.buttons[A11y.toggleInspector].tap()
+        XCTAssertTrue(app.buttons[A11y.detailCopy].waitForExistence(timeout: 5))
+    }
+
     private func unlocked(accounts: [SeedAccount] = [], cloud: CloudMode = .off) -> XCUIApplication {
         let app = launchApp(seedPassword: "correct horse battery", accounts: accounts, cloud: cloud)
         unlock(app)
