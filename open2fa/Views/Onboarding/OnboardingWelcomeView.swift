@@ -48,8 +48,10 @@ struct OnboardingWelcomeView: View {
                             )
                         }
                     }
+                    .frame(maxWidth: 480)
                     .padding(.horizontal, CalmLayout.screenHorizontalPadding)
                     .padding(.bottom, 20)
+                    .frame(maxWidth: .infinity)
                 }
 
                 VStack(spacing: 12) {
@@ -64,6 +66,7 @@ struct OnboardingWelcomeView: View {
                         .buttonStyle(.plain)
                         .accessibilityIdentifier(AccessibilityID.onboardingRestore)
                 }
+                .frame(maxWidth: 440)
                 .padding(.horizontal, 20)
                 .padding(.top, 8)
                 .padding(.bottom, 20)

@@ -170,8 +170,10 @@ struct SplitWorkspaceView: View {
                 .font(CalmTypography.pageTitle)
                 .foregroundStyle(CalmColor.ink)
                 .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .layoutPriority(1)
 
-            Spacer(minLength: 12)
+            Spacer(minLength: 8)
 
             CalmGlassContainer(spacing: 8) {
                 HStack(spacing: 8) {
@@ -252,7 +254,8 @@ struct SplitWorkspaceView: View {
             }
         }
         .padding(.horizontal, 12)
-        .frame(width: layout == .ipad ? 220 : 200, height: 38)
+        .frame(minWidth: 130, idealWidth: layout == .ipad ? 220 : 200, maxWidth: layout == .ipad ? 220 : 200)
+        .frame(height: 38)
         .calmGlassCapsule(interactive: true)
     }
 

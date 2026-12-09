@@ -72,6 +72,7 @@ struct UnlockView: View {
                         .buttonStyle(.calmGlassSecondary(height: 50))
                         .accessibilityIdentifier(AccessibilityID.loginSwitchToPassword)
                 }
+                .frame(maxWidth: 440)
                 .padding(.horizontal, 20)
                 .padding(.bottom, 28)
             }

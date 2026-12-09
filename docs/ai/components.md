@@ -20,10 +20,11 @@
 - `SyncCoordinator` — единственный владелец `CKSyncEngine`. Вью-модели не читают `UIApplication.shared.delegate`.
 - `QRImageEncoder` — QR для экспорта, `UIImage?`.
 - `RootView` — переключение логин ↔ главный экран по фазе `AppModel`.
+- `DesignSystem/` — дизайн-система «Calm Vault»: токены (`CalmColors`, `CalmTypography`, `CalmLayout`), адаптивный Liquid Glass (`CalmGlass`: нативный `.glassEffect` / `GlassEffectContainer` на iOS 26+, `.ultraThinMaterial` fallback на iOS 17–18, непрозрачная поверхность при `accessibilityReduceTransparency`), `AccessibilityID` (зеркало `A11y`), `CodeFormatter`, `ServiceIconRegistry` / `ServiceBadgeView`, `LiveCyclePill` (`CycleClockState`), `VaultMarkView`, `CalmToastView`, `PasswordChecklistCard`.
+- `Views/` — экраны Calm Vault: `Codes/` (`CodesListView`, `AccountRowView`, `FilterPillsBar`, `BottomGlassDock`, `VaultBannersView`), `Detail/` (`AccountDetailView`, `EditAccountView`, `IconPickerSheet`, `ReauthSheet`, `TransferQRSheet` с 45-секундным автоскрытием `TransferSecretSession`), `Add/` (`AddMethodSheet`, `QRScannerView`, `ConfirmAccountView`, `ManualEntryView`), `Unlock/` (`UnlockView`, `PasswordUnlockView`, `VaultRecoveryView`), `Onboarding/` (`OnboardingFlowView`, `OnboardingWelcomeView`, `RestoreOptionsSheet`, `OnboardingPasswordView`, `OnboardingSetupStepView`), `Settings/` (`SettingsView`, `BackupWizardView`, `ChangePasswordView`, `AboutView`), `Adaptive/` (`SplitWorkspaceView`, `WorkspaceSidebarView`, `IPadCodeCardView`, `MacCodeCardView`, `ShortcutsHintBar`).
 - `OTPCode` — TOTP/HOTP на CryptoKit.HMAC. SwiftOTP удалён. Base32 — свой кодек.
 - `OTPAuthURL` — разбор/сборка `otpauth://` (digits/period/algorithm). `QRImageDecoder` — QR из картинки.
-- `SensitivePasteboard` — `localOnly` + TTL.
+- `SensitivePasteboard` (`Services/SensitivePasteboard.swift`) — `localOnly` + TTL.
 - `SceneDelegate` — privacy shield (iOS: resign; Mac: background; запись экрана), минимальный размер окна на Mac.
-- `AppDelegate.buildMenu` — ⌘N, ⌘F, ⌘L, ⌘, (уведомления `.addAccountRequested` и др.).
-- `ChangePasswordView` — смена пароля (rewrap DEK).
+- `AppDelegate.buildMenu` — ⌘N, ⌘F, ⌘I, ⌘1, ⌘2, ⌘L, ⌘, (уведомления `.addAccountRequested`, `.toggleInspectorRequested` и др.).
 - Тесты: `open2faTests` (XCTest) и `open2faUITests` (локально, схема `open2faUITests`). OTP и бэкап ещё и в пакете `Open2FACore`.

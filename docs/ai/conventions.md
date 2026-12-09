@@ -2,7 +2,7 @@
 
 - ViewModels и сервисы с UI-состоянием — `@MainActor`.
 - PBKDF2 не на main: `CryptoService.deriveKey` считает в `Task.detached`.
-- Новые пароли (создание и смена): минимум 12 символов, не меньше 4 разных символов, короткий denylist. Импорт backup и unlock старого vault политику не применяют — иначе пользователь не восстановит данные.
+- Новые пароли (создание и смена): минимум 12 символов, не меньше 4 разных символов, короткий denylist (`PasswordPolicy.evaluate(_:)` для живого чеклиста, `rejectionReason(_:)` для валидации). Импорт backup и unlock старого vault политику не применяют — иначе пользователь не восстановит данные.
 - Локализация: ключ = английская строка в `Localizable.strings` (en + ru).
 - Секреты, пароли, пути импорта не логировать. `_debugPrint` только в DEBUG.
 - Keychain service `com.vladvrublevsky.open2fa.local`: только материал v1 (salt, IV, KVC, params) до миграции. Без iCloud Keychain (`synchronizable(false)`, `whenUnlockedThisDeviceOnly`).
@@ -22,6 +22,7 @@
 - Фейки собираются в `Dependencies.make` (`InMemoryCloudGateway`, `StubBiometrics`, свой `UserDefaults`, временная `extensionFolder`). Хелпер — `makeTestDependencies` / `AppTestCase`.
 - Ждать состояние через `waitUntil`. `Task.sleep` в тестах только внутри `waitUntil`.
 - Тесты не пишут в `UserDefaults.standard`, реальный Keychain, CloudKit, App Group и `Documents/default.realm`.
+- Идентификаторы доступности в `open2fa/DesignSystem/AccessibilityID.swift` должны оставаться синхронными с `open2faUITests/Support/A11y.swift`. Стеклянные поверхности оформлять исключительно через `CalmGlass.swift` (нативный Liquid Glass на iOS 26+, fallback на iOS 17–18, непрозрачная поверхность при `accessibilityReduceTransparency`).
 - UI-тесты — схема `open2faUITests`, только локально. Запуск с `-uiTesting` (in-memory граф). В симуляторе выключить I/O → Keyboard → Connect Hardware Keyboard. Тумблер жать по правой кромке (координата ~0.92): внешняя ячейка Switch не переключает внутренний. `typeSecure` скроллит поле выше клавиатуры и тапает, пока в дереве нет `Keyboard Focused`.
 - `UITestLaunch.applyStandardDefaults` пишет `-uiDefaults` до сида. Перед `vault.unlock` сид сбрасывает `alreadyInited`, иначе создание vault падает `needsRecovery`. Чужой iCloud-заголовок ставится заменой `dekCheck`, без второго unlock.
 - Пакет: `swift test --package-path Packages/Open2FACore`. Приложение: `xcodebuild -project open2fa.xcodeproj -scheme open2fa -destination 'platform=iOS Simulator,name=iPhone 17' -collect-test-diagnostics never test` (на этой машине iPhone 16 нет; CI берёт iPhone 16 или первый доступный). Покрытие печатается, порога нет.
