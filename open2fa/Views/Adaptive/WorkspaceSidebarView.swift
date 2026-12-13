@@ -67,7 +67,7 @@ struct WorkspaceSidebarView: View {
                             .padding(.bottom, 4)
 
                         ForEach(app.codes.availableTags, id: \.tag) { item in
-                            let selected = app.codes.selectedTag?.localizedCaseInsensitiveCompare(item.tag) == .orderedSame
+                            let selected = CodesListModel.matches(app.codes.selectedTag, item.tag)
                             sidebarRow(
                                 icon: "tag",
                                 iconColor: selected ? CalmColor.inkOnPrimary : CalmColor.secondary,

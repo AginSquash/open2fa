@@ -8,6 +8,7 @@ struct SeedAccount: Encodable {
     var counter: UInt = 0
     var favorite: Bool = false
     var tags: [String] = []
+    var period: Int = 30
 }
 
 enum CloudMode: String { case off, empty, sameVault, foreignVault, offline, conflict }

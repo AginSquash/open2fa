@@ -3,6 +3,56 @@ import XCTest
 
 @MainActor
 final class CodesListModelTests: XCTestCase {
+    func testListStatesAndTagCountsShareOneFilterRule() {
+        let model = CodesListModel(clock: ManualClock(.now))
+        XCTAssertEqual(model.presentation.state, .empty)
+        model.apply([], failed: 2)
+        XCTAssertEqual(model.presentation.state, .unreadable)
+        var a = Sample.totp(name: "a")
+        var b = Sample.totp(name: "b")
+        a.tags = [" Work ", "work"]
+        b.tags = ["WORK"]
+        model.apply([a, b], failed: 1)
+        XCTAssertEqual(model.availableTags.count, 1)
+        XCTAssertEqual(model.availableTags.first?.count, 2)
+        model.selectedTag = "WoRk"
+        XCTAssertEqual(model.presentation.rows.count, 2)
+        XCTAssertEqual(model.undecryptableCount, 1)
+        model.query = "missing"
+        model.showFavoritesOnly = true
+        XCTAssertEqual(model.presentation.state, .filtered)
+        model.resetFilters()
+        XCTAssertFalse(model.hasFilters)
+        XCTAssertEqual(model.presentation.state, .populated)
+        XCTAssertEqual(model.presentation.rows.count, 2)
+    }
+
+    func testCountdownUsesOnlyVisibleTimedRowsAndEffectivePeriods() throws {
+        let clock = ManualClock(Date(timeIntervalSince1970: 29))
+        let model = CodesListModel(clock: clock)
+        var slow = Sample.totp(name: "slow")
+        slow.period = 60
+        var steam = Sample.steam()
+        steam.period = 60
+        model.apply([slow, Sample.hotp()], failed: 0)
+        guard case .shared(let period) = model.presentation.countdown else { return XCTFail() }
+        XCTAssertEqual(period, 60)
+        XCTAssertEqual(CycleClockState.evaluate(at: clock.now(), period: period).remainingSeconds, 31)
+        clock.advance(31)
+        model.rebuild()
+        XCTAssertEqual(CycleClockState.evaluate(at: clock.now(), period: period).remainingSeconds, 60)
+        model.apply([slow, steam, Sample.hotp()], failed: 0)
+        XCTAssertEqual(model.presentation.countdown, .individual)
+        model.query = "steam"
+        XCTAssertEqual(model.presentation.countdown, .shared(30))
+        model.query = "hotp"
+        XCTAssertEqual(model.presentation.countdown, .none)
+        model.query = "slow"
+        XCTAssertEqual(model.presentation.countdown, .shared(60))
+        model.query = "missing"
+        XCTAssertEqual(model.presentation.countdown, .none)
+    }
+
     func testHashCountAtPreviewBoundaryClockChangesAndReset() {
         for size in [10, 100, 1_000] {
             let clock = ManualClock(Date(timeIntervalSince1970: 40))

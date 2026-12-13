@@ -4,6 +4,102 @@ import XCTest
 final class MoreUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
+    private func capture(_ name: String) {
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    func testUnreadableVaultDoesNotInviteFirstAccount() {
+        let app = launchApp(seedPassword: "correct horse battery", biometrics: .success, broken: 2)
+        XCTAssertTrue(app.buttons[A11y.listAdd].firstMatch.waitForExistence(timeout: 12))
+        let banner = app.staticTexts[A11y.listUndecryptable]
+        capture("Unreadable")
+        XCTAssertTrue(banner.waitForExistence(timeout: 3))
+        XCTAssertTrue(banner.label.contains("2"))
+        XCTAssertFalse(app.staticTexts["No accounts yet"].exists)
+        XCTAssertFalse(id(A11y.listEmpty, in: app).exists)
+    }
+
+    func testResetFiltersRestoresReadableAccounts() {
+        let app = launchApp(seedPassword: "correct horse battery", accounts: [
+            SeedAccount(name: "alice", issuer: "Alpha", secret: "JBSWY3DPEHPK3PXP"),
+            SeedAccount(name: "bob", issuer: "Beta", secret: "JBSWY3DPEHPK3PXP")
+        ], biometrics: .success, broken: 1)
+        XCTAssertTrue(app.staticTexts[A11y.listUndecryptable].waitForExistence(timeout: 12))
+        let search = id(A11y.dockSearch, in: app)
+        search.tap()
+        search.typeText("nothing")
+        let reset = app.buttons[A11y.resetFilters]
+        XCTAssertTrue(reset.waitForExistence(timeout: 3))
+        reset.tap()
+        XCTAssertTrue(app.otherElements[A11y.row("Alpha", "alice")].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.otherElements[A11y.row("Beta", "bob")].exists)
+    }
+
+    func testLandscapePinnedFilterCanBeResetInPortrait() throws {
+        guard UIDevice.current.userInterfaceIdiom == .phone else { throw XCTSkip("Requires a large iPhone") }
+        let app = launchApp(seedPassword: "correct horse battery", accounts: [
+            SeedAccount(name: "alice", issuer: "Alpha", secret: "JBSWY3DPEHPK3PXP")
+        ], biometrics: .success)
+        defer { XCUIDevice.shared.orientation = .portrait }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let pinned = app.buttons[A11y.sidebarPinned]
+        guard pinned.waitForExistence(timeout: 10) else { throw XCTSkip("No regular size class in landscape") }
+        pinned.tap()
+        let reset = app.buttons[A11y.resetFilters]
+        XCTAssertTrue(reset.waitForExistence(timeout: 4))
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(pinned.waitForNonExistence(timeout: 4))
+        XCTAssertTrue(reset.waitForExistence(timeout: 4))
+        reset.tap()
+        XCTAssertTrue(app.otherElements[A11y.row("Alpha", "alice")].waitForExistence(timeout: 4))
+    }
+
+    func testMixedPeriodsShowPerCardTimersAndFilterByType() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("Requires iPad sidebar") }
+        let app = launchApp(seedPassword: "correct horse battery", accounts: [
+            SeedAccount(name: "short", issuer: "Alpha", secret: "JBSWY3DPEHPK3PXP"),
+            SeedAccount(name: "long", issuer: "Beta", secret: "JBSWY3DPEHPK3PXP", tags: ["Slow"], period: 60),
+            SeedAccount(name: "counter", issuer: "Gamma", secret: "JBSWY3DPEHPK3PXP", type: "hotp", tags: ["Counter"])
+        ], biometrics: .success)
+        let timers = app.descendants(matching: .any).matching(identifier: A11y.rowCountdown)
+        XCTAssertTrue(timers.firstMatch.waitForExistence(timeout: 12))
+        XCTAssertEqual(timers.count, 2)
+        XCTAssertFalse(id(A11y.liveCyclePill, in: app).exists)
+        capture("Mixed")
+        app.buttons[A11y.sidebarTag("Slow")].tap()
+        XCTAssertTrue(id(A11y.liveCyclePill, in: app).waitForExistence(timeout: 4))
+        XCTAssertEqual(timers.count, 0)
+        app.buttons[A11y.sidebarTag("Counter")].tap()
+        XCTAssertFalse(id(A11y.liveCyclePill, in: app).exists)
+        XCTAssertEqual(timers.count, 0)
+    }
+
+    func testInspectorMasksReplacementAccount() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("Requires iPad inspector") }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = launchApp(seedPassword: "correct horse battery", accounts: [
+            SeedAccount(name: "alice", issuer: "Alpha", secret: "JBSWY3DPEHPK3PXP"),
+            SeedAccount(name: "bob", issuer: "Beta", secret: "JBSWY3DPEHPK3PXP")
+        ], biometrics: .success, defaults: ["hideCodesUntilTap": true])
+        let first = app.otherElements[A11y.row("Alpha", "alice")]
+        let second = app.otherElements[A11y.row("Beta", "bob")]
+        XCTAssertTrue(first.waitForExistence(timeout: 12))
+        first.buttons["Details"].tap()
+        let copy = app.buttons[A11y.detailCopy]
+        XCTAssertTrue(copy.waitForExistence(timeout: 5))
+        let mask = app.staticTexts.matching(identifier: "••• •••")
+        XCTAssertEqual(mask.count, 3)
+        copy.tap()
+        XCTAssertEqual(mask.count, 2)
+        second.buttons["Details"].tap()
+        XCTAssertTrue(app.staticTexts.matching(identifier: "Beta").count >= 2)
+        XCTAssertEqual(mask.count, 3)
+    }
+
     func testU5HOTP() {
         let app = unlocked()
         id(A11y.listAdd, in: app).tap()

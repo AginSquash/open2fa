@@ -10,11 +10,11 @@ struct VaultBannersView: View {
     var body: some View {
         if showBackupReminder || undecryptableCount > 0 {
             VStack(spacing: 10) {
-                if showBackupReminder {
-                    backupBanner
-                }
                 if undecryptableCount > 0 {
                     undecryptableBanner
+                }
+                if showBackupReminder {
+                    backupBanner
                 }
             }
             .padding(.horizontal, CalmLayout.screenHorizontalPadding)
@@ -81,5 +81,24 @@ struct VaultBannersView: View {
             RoundedRectangle(cornerRadius: CalmLayout.bannerCornerRadius, style: .continuous)
                 .strokeBorder(CalmColor.expiringBorder, lineWidth: 1)
         )
+    }
+}
+
+struct VaultFilterReset: View {
+    @Environment(AppModel.self) private var app
+    let noMatches: Bool
+
+    var body: some View {
+        VStack(spacing: 8) {
+            if noMatches {
+                Label("No matching accounts", systemImage: "magnifyingglass")
+                    .font(.headline)
+                    .foregroundStyle(CalmColor.ink)
+            }
+            Button("Reset filters") { app.codes.resetFilters() }
+                .frame(minHeight: 44)
+                .accessibilityIdentifier(AccessibilityID.resetFilters)
+        }
+        .frame(maxWidth: .infinity)
     }
 }

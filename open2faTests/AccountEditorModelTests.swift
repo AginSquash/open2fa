@@ -3,6 +3,16 @@ import XCTest
 
 @MainActor
 final class AccountEditorModelTests: AppTestCase {
+    func testLastTagRemovalMustNotHideEverything() async throws {
+        var tagged = Sample.totp()
+        tagged.tags = ["Work"]
+        let app = try await TestVault.unlockedApp(env: env, accounts: [tagged, Sample.totp(name: "second")])
+        app.codes.selectedTag = "Work"
+        try app.editor?.delete(id: tagged.id)
+        XCTAssertTrue(app.codes.availableTags.isEmpty)
+        XCTAssertEqual(app.codes.visible().count, 1)
+    }
+
     func testHigherCounterFromGoogleMustNotBeSilentlySkipped() async throws {
         let account = Sample.hotp(counter: 1)
         let app = try await TestVault.unlockedApp(env: env, accounts: [account])

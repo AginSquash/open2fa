@@ -21,10 +21,10 @@ struct FilterPillsBar: View {
                     ForEach(tags, id: \.tag) { item in
                         chip(
                             title: item.tag,
-                            isSelected: selectedTag?.localizedCaseInsensitiveCompare(item.tag) == .orderedSame,
+                            isSelected: CodesListModel.matches(selectedTag, item.tag),
                             identifier: AccessibilityID.filterPill(item.tag)
                         ) {
-                            if selectedTag?.localizedCaseInsensitiveCompare(item.tag) == .orderedSame {
+                            if CodesListModel.matches(selectedTag, item.tag) {
                                 selectedTag = nil
                             } else {
                                 selectedTag = item.tag

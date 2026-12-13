@@ -466,3 +466,6 @@
 "Duplicates: %d" = "Дубликатов — %d";
 "Updates declined: %d" = "Отклонено обновлений — %d";
 "The QR code would change the name or issuer. Edit the label or use an encrypted backup." = "При переносе через QR-код изменится имя или сервис. Измените подпись или используйте зашифрованную резервную копию.";
+"Reset filters" = "Сбросить фильтры";
+"No matching accounts" = "Нет подходящих аккаунтов";
+"Copy secret key" = "Скопировать секретный ключ";

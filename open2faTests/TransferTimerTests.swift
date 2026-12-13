@@ -24,6 +24,16 @@ final class TransferTimerTests: AppTestCase {
         XCTAssertEqual(session.remainingSeconds(at: start), 45)
         XCTAssertFalse(session.isExpired)
 
+        var writes = 0
+        XCTAssertTrue(session.copyKey(at: start) { value, lifetime in
+            writes += 1
+            XCTAssertEqual(value, account.secret.base32EncodedString)
+            XCTAssertFalse(value.contains(" "))
+            XCTAssertEqual(lifetime, 60)
+        })
+        XCTAssertFalse(session.copyKey(at: start.addingTimeInterval(45)) { _, _ in writes += 1 })
+        XCTAssertEqual(writes, 1)
+
         clock.advance(44)
         session.tick(at: clock.now())
         XCTAssertEqual(session.remainingSeconds(at: clock.now()), 1)

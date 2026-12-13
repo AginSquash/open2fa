@@ -19,20 +19,6 @@ struct CodesListView: View {
     @State private var copiedClearTask: Task<Void, Never>?
     @State private var toastClearTask: Task<Void, Never>?
 
-    private var visibleCodes: [AccountCurrentCode] {
-        app.codes.visible()
-    }
-
-    private var hasTimedAccounts: Bool {
-        app.codes.codes.contains { $0.type == .TOTP || $0.steam }
-    }
-
-    private var canReorder: Bool {
-        app.codes.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && app.codes.selectedTag == nil
-            && !app.codes.showFavoritesOnly
-    }
-
     private var queryBinding: Binding<String> {
         Binding(
             get: { app.codes.query },
@@ -48,20 +34,21 @@ struct CodesListView: View {
     }
 
     var body: some View {
+        let list = app.codes.presentation
         ZStack {
             CalmColor.canvas
                 .ignoresSafeArea()
 
             VStack(spacing: 0) {
-                headerBar
+                headerBar(list.countdown)
                     .padding(.horizontal, CalmLayout.screenHorizontalPadding)
                     .padding(.top, 8)
                     .padding(.bottom, 10)
 
-                if app.codes.codes.isEmpty {
+                if list.state == .empty {
                     emptyVaultState
                 } else {
-                    mainList
+                    mainList(list)
                 }
             }
         }
@@ -89,7 +76,7 @@ struct CodesListView: View {
         }
     }
 
-    private var headerBar: some View {
+    private func headerBar(_ countdown: CodesListModel.Countdown) -> some View {
         HStack(spacing: 12) {
             Text("Open2FA")
                 .font(CalmTypography.screenTitle)
@@ -99,8 +86,8 @@ struct CodesListView: View {
 
             CalmGlassContainer(spacing: 8) {
                 HStack(spacing: 8) {
-                    if hasTimedAccounts {
-                        LiveCyclePill(period: 30, size: .header, paused: !app.codes.isActive)
+                    if case .shared(let period) = countdown {
+                        LiveCyclePill(period: period, size: .header, paused: !app.codes.isActive)
                     }
 
                     Button {
@@ -117,8 +104,8 @@ struct CodesListView: View {
         }
     }
 
-    private var mainList: some View {
-        let codes = visibleCodes
+    private func mainList(_ list: CodesListModel.Presentation) -> some View {
+        let codes = list.rows
         return List {
             if !app.codes.availableTags.isEmpty {
                 FilterPillsBar(tags: app.codes.availableTags, selectedTag: selectedTagBinding)
@@ -139,19 +126,20 @@ struct CodesListView: View {
                 .listRowSeparator(.hidden)
             }
 
-            if codes.isEmpty {
-                emptySearchState
+            if list.state == .filtered || app.codes.showFavoritesOnly {
+                VaultFilterReset(noMatches: list.state == .filtered)
                     .listRowInsets(EdgeInsets(top: 24, leading: 16, bottom: 24, trailing: 16))
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
-            } else {
+            }
+            if list.state == .populated {
                 ForEach(Array(codes.enumerated()), id: \.element.id) { index, code in
                     let isFirst = index == 0
                     let isLast = index == codes.count - 1
-                    rowCell(code: code, isFirst: isFirst, isLast: isLast)
+                    rowCell(code: code, individual: list.countdown == .individual, isFirst: isFirst, isLast: isLast)
                 }
                 .onMove { indices, destination in
-                    guard canReorder else { return }
+                    guard !app.codes.hasFilters else { return }
                     onMove(indices, destination)
                 }
             }
@@ -161,7 +149,7 @@ struct CodesListView: View {
         .environment(\.defaultMinListRowHeight, 1)
     }
 
-    private func rowCell(code: AccountCurrentCode, isFirst: Bool, isLast: Bool) -> some View {
+    private func rowCell(code: AccountCurrentCode, individual: Bool, isFirst: Bool, isLast: Bool) -> some View {
         let topRadius: CGFloat = isFirst ? CalmLayout.cardCornerRadius : 0
         let bottomRadius: CGFloat = isLast ? CalmLayout.cardCornerRadius : 0
         let shape = UnevenRoundedRectangle(
@@ -177,6 +165,7 @@ struct CodesListView: View {
                 code: code,
                 isCopied: copiedID == code.id,
                 paused: !app.codes.isActive,
+                individualCountdown: individual,
                 onCopy: handleCopy,
                 onAdvanceHOTP: onAdvanceHOTP,
                 onOpenDetails: { path.append(.detail(id: $0.id)) },
@@ -306,10 +295,6 @@ struct CodesListView: View {
                 .padding(.top, 24)
             }
         }
-    }
-
-    private var emptySearchState: some View {
-        ContentUnavailableView.search(text: app.codes.query.isEmpty ? (app.codes.selectedTag ?? "") : app.codes.query)
     }
 
     private var bottomOverlay: some View {

@@ -111,9 +111,10 @@ struct UITestLaunch {
         var counter: UInt
         var favorite: Bool
         var tags: [String]
+        var period: Int
 
         enum CodingKeys: String, CodingKey {
-            case name, issuer, secret, type, counter, favorite, tags
+            case name, issuer, secret, type, counter, favorite, tags, period
         }
 
         init(from decoder: Decoder) throws {
@@ -124,6 +125,7 @@ struct UITestLaunch {
             type = try container.decodeIfPresent(String.self, forKey: .type) ?? "totp"
             counter = try container.decodeIfPresent(UInt.self, forKey: .counter) ?? 0
             favorite = try container.decodeIfPresent(Bool.self, forKey: .favorite) ?? false
+            period = try container.decodeIfPresent(Int.self, forKey: .period) ?? 30
             tags = try container.decodeIfPresent([String].self, forKey: .tags) ?? []
         }
     }
@@ -221,7 +223,7 @@ struct UITestLaunch {
         let accounts = launch.accounts.compactMap { seed -> AccountData? in
             guard let secret = seed.secret.base32DecodedData else { return nil }
             return AccountData(type: seed.type == "hotp" ? .HOTP : .TOTP, name: seed.name, issuer: seed.issuer, secret: secret,
-                               counter: seed.counter, isFavorite: seed.favorite, tags: seed.tags)
+                               counter: seed.counter, period: seed.period, isFavorite: seed.favorite, tags: seed.tags)
         }
         try? repository.importAll(accounts)
         if launch.brokenCount > 0 {

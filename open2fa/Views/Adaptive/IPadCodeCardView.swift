@@ -5,6 +5,8 @@ struct IPadCodeCardView: View {
     let code: AccountCurrentCode
     let isSelected: Bool
     let isCopied: Bool
+    let individualCountdown: Bool
+    let paused: Bool
     let onSelectAndCopy: () -> Void
     let onInspect: () -> Void
     let onAdvanceHOTP: () -> Void
@@ -44,6 +46,9 @@ struct IPadCodeCardView: View {
                         }
                     }
 
+                    if individualCountdown && (code.type == .TOTP || code.steam) {
+                        CustomPeriodBadge(period: code.period, paused: paused)
+                    }
                     if !code.issuer.isEmpty {
                         Text(code.name)
                             .font(CalmTypography.account)
@@ -123,6 +128,7 @@ struct IPadCodeCardView: View {
             }
             onSelectAndCopy()
         }
+        .onDisappear { revealed = false }
         .onChange(of: hideCodes) { revealed = false }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AccessibilityID.row(code.issuer, code.name))

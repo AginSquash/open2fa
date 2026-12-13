@@ -5,6 +5,7 @@ struct AccountRowView: View {
     let code: AccountCurrentCode
     let isCopied: Bool
     let paused: Bool
+    let individualCountdown: Bool
     let onCopy: (AccountCurrentCode) -> Void
     let onAdvanceHOTP: (String) -> Void
     let onOpenDetails: (AccountCurrentCode) -> Void
@@ -143,7 +144,7 @@ struct AccountRowView: View {
                             .lineLimit(1)
                     }
 
-                    if code.type == .TOTP && !code.steam && code.period != 30 {
+                    if individualCountdown && (code.type == .TOTP || code.steam) {
                         CustomPeriodBadge(period: code.period, paused: paused)
                     }
                 }
@@ -240,8 +241,8 @@ struct AccountRowView: View {
     }
 }
 
-/// Compact countdown badge shown only for TOTP accounts with non-30s period.
-private struct CustomPeriodBadge: View {
+/// Remaining time when visible rows use different periods.
+struct CustomPeriodBadge: View {
     let period: Int
     let paused: Bool
 
@@ -249,6 +250,7 @@ private struct CustomPeriodBadge: View {
         TimelineView(.periodic(from: .now, by: paused ? 60 : 1.0)) { context in
             let state = CycleClockState.evaluate(at: context.date, period: period)
             Text(String(format: String(localized: "%d s"), state.remainingSeconds))
+                .accessibilityIdentifier(AccessibilityID.rowCountdown)
                 .font(.caption2.weight(.semibold).monospacedDigit())
                 .foregroundStyle(state.isExpiring ? CalmColor.expiring : CalmColor.secondary)
                 .padding(.horizontal, 6)

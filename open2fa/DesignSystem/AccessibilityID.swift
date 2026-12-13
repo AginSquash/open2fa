@@ -28,6 +28,8 @@ enum AccessibilityID {
     // MARK: - Codes List
     static let listAdd = "list.add"
     static let listPreferences = "list.preferences"
+    static let rowCountdown = "list.rowCountdown"
+    static let resetFilters = "list.resetFilters"
     static let listEmpty = "list.empty"
     static let listUndecryptable = "list.undecryptableBanner"
     static let listBackup = "list.backupBanner"

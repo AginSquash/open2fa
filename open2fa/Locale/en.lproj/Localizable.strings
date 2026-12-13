@@ -462,3 +462,6 @@
 "Duplicates: %d" = "Duplicates: %d";
 "Updates declined: %d" = "Updates declined: %d";
 "The QR code would change the name or issuer. Edit the label or use an encrypted backup." = "The QR code would change the name or issuer. Edit the label or use an encrypted backup.";
+"Reset filters" = "Reset filters";
+"No matching accounts" = "No matching accounts";
+"Copy secret key" = "Copy secret key";

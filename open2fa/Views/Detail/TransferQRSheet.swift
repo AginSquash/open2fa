@@ -55,6 +55,13 @@ final class TransferSecretSession {
         }
     }
 
+    @discardableResult
+    func copyKey(at date: Date, write: (String, TimeInterval) -> Void = SensitivePasteboard.copy(_:lifetime:)) -> Bool {
+        guard !secret.isEmpty, let expiresAt, date < expiresAt else { return false }
+        write(secret, 60)
+        return true
+    }
+
     func remainingSeconds(at date: Date) -> Int {
         guard let expiresAt else { return 0 }
         let diff = expiresAt.timeIntervalSince(date)
@@ -242,14 +249,15 @@ struct TransferQRSheet: View {
                     Text(CodeFormatter.groupedSecret(session.secret))
                         .font(CalmTypography.monospaceSecret)
                         .foregroundStyle(CalmColor.ink)
-                        .textSelection(.enabled)
+                        .textSelection(.disabled)
+                        .accessibilityLabel(Text(verbatim: session.secret))
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
                 Spacer(minLength: 8)
 
                 Button {
-                    SensitivePasteboard.copy(session.secret, lifetime: 60)
+                    guard session.copyKey(at: app.dependencies.clock.now()) else { return }
                     copiedSecret = true
                     Task { @MainActor in
                         try? await Task.sleep(for: .milliseconds(1400))
@@ -264,7 +272,7 @@ struct TransferQRSheet: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier(AccessibilityID.transferCopySecret)
-                .accessibilityLabel(String(localized: "Copy"))
+                .accessibilityLabel(String(localized: "Copy secret key"))
             }
         }
     }

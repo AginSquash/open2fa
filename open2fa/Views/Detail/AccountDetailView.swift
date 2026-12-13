@@ -4,12 +4,30 @@ import SwiftUI
 /// Also reusable inside the on-demand `.inspector` on iPadOS and Mac Catalyst.
 struct AccountDetailView: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(AppSettings.SettingsKeys.hideCodesUntilTap.rawValue) private var hideCodes = false
-
     let accountID: String
     var embeddedInInspector: Bool = false
+
+    private struct Identity: Hashable {
+        let session: UUID
+        let account: String
+        let maskedByDefault: Bool
+    }
+
+    var body: some View {
+        AccountDetailContent(accountID: accountID, embeddedInInspector: embeddedInInspector, hideCodes: hideCodes)
+            .id(Identity(session: app.presentationGeneration, account: accountID, maskedByDefault: hideCodes))
+    }
+}
+
+/// A change of identity discards the entire disclosure state, including pending sheets.
+private struct AccountDetailContent: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let accountID: String
+    let embeddedInInspector: Bool
+    let hideCodes: Bool
 
     private struct TransferRequest: Identifiable {
         let id = UUID()
@@ -62,7 +80,7 @@ struct AccountDetailView: View {
         .navigationTitle(embeddedInInspector ? String(localized: "Details") : "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if let code {
+            if code != nil {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Edit") {
                         showEditSheet = true
@@ -73,7 +91,6 @@ struct AccountDetailView: View {
             }
         }
         .tint(CalmColor.ink)
-        .onChange(of: hideCodes) { revealed = false }
         .onDisappear { revealed = false }
         .sensoryFeedback(.success, trigger: copyTick)
         .sheet(isPresented: $showEditSheet) {

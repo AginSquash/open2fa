@@ -67,6 +67,9 @@ final class CodesListModel {
         undecryptableCount = failed
         nextUpdate = -.infinity
         rebuild()
+        if let selectedTag {
+            self.selectedTag = availableTags.first { Self.matches(selectedTag, $0.tag) }?.tag
+        }
     }
 
     func rebuild() {
@@ -108,24 +111,68 @@ final class CodesListModel {
         }
     }
 
+    enum ListState: Equatable { case empty, unreadable, filtered, populated }
+    enum Countdown: Equatable { case none, shared(Int), individual }
+
+    struct Presentation {
+        let rows: [AccountCurrentCode]
+        let state: ListState
+        let countdown: Countdown
+    }
+
+    var presentation: Presentation {
+        let rows = visible()
+        let state: ListState
+        if codes.isEmpty {
+            state = undecryptableCount == 0 ? .empty : .unreadable
+        } else {
+            state = rows.isEmpty ? .filtered : .populated
+        }
+
+        // AccountCurrentCode already holds the effective period, including Steam's 30 seconds.
+        var countdown = Countdown.none
+        for row in rows where row.steam || row.type == .TOTP {
+            if case .shared(let period) = countdown, period != row.period {
+                countdown = .individual
+                break
+            }
+            countdown = .shared(row.period)
+        }
+        return Presentation(rows: rows, state: state, countdown: countdown)
+    }
+
+    var hasFilters: Bool {
+        showFavoritesOnly || selectedTag != nil || !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    func resetFilters() {
+        query = ""
+        selectedTag = nil
+        showFavoritesOnly = false
+    }
+
+    private static func tagKey(_ tag: String) -> String {
+        tag.trimmingCharacters(in: .whitespacesAndNewlines).folding(options: .caseInsensitive, locale: .current)
+    }
+
+    static func matches(_ selection: String?, _ tag: String) -> Bool {
+        selection.map { tagKey($0) == tagKey(tag) } ?? false
+    }
+
     var availableTags: [(tag: String, count: Int)] {
-        var counts: [String: Int] = [:]
+        var counts: [String: (tag: String, count: Int)] = [:]
         for code in codes {
-            let uniqueTags = Set(
-                code.tags
-                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                    .filter { !$0.isEmpty }
-            )
-            for tag in uniqueTags {
-                counts[tag, default: 0] += 1
+            var seen = Set<String>()
+            for tag in code.tags {
+                let key = Self.tagKey(tag)
+                guard !key.isEmpty, seen.insert(key).inserted else { continue }
+                counts[key, default: (tag.trimmingCharacters(in: .whitespacesAndNewlines), 0)].count += 1
             }
         }
-        return counts
-            .map { (tag: $0.key, count: $0.value) }
-            .sorted { lhs, rhs in
-                if lhs.count != rhs.count { return lhs.count > rhs.count }
-                return lhs.tag.localizedCaseInsensitiveCompare(rhs.tag) == .orderedAscending
-            }
+        return counts.values.sorted { lhs, rhs in
+            if lhs.count != rhs.count { return lhs.count > rhs.count }
+            return lhs.tag.localizedCaseInsensitiveCompare(rhs.tag) == .orderedAscending
+        }
     }
 
     var favoritesCount: Int {
@@ -140,11 +187,7 @@ final class CodesListModel {
         return codes.filter { code in
             if showFavoritesOnly && !code.isFavorite { return false }
             if let tag, hasTag {
-                let matchesTag = code.tags.contains {
-                    $0.trimmingCharacters(in: .whitespacesAndNewlines)
-                        .localizedCaseInsensitiveCompare(tag) == .orderedSame
-                }
-                if !matchesTag { return false }
+                guard code.tags.contains(where: { Self.matches(tag, $0) }) else { return false }
             }
             if !text.isEmpty {
                 let matchesQuery = code.name.localizedStandardContains(text)
@@ -177,7 +220,6 @@ final class CodesListModel {
         codes = []
         undecryptableCount = 0
         isActive = false
-        selectedTag = nil
-        showFavoritesOnly = false
+        resetFilters()
     }
 }

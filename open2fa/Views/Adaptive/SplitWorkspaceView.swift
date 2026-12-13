@@ -48,10 +48,6 @@ struct SplitWorkspaceView: View {
         app.codes.visible()
     }
 
-    private var hasTimedAccounts: Bool {
-        app.codes.codes.contains { $0.type == .TOTP || $0.steam }
-    }
-
     private var workspaceTitle: String {
         if let tag = app.codes.selectedTag, !tag.isEmpty {
             return tag
@@ -134,15 +130,12 @@ struct SplitWorkspaceView: View {
     }
 
     private func workspaceMain(showCompactSettingsButton: Bool) -> some View {
-        VStack(spacing: 0) {
-            workspaceToolbar(showCompactSettingsButton: showCompactSettingsButton)
+        let list = app.codes.presentation
+        return VStack(spacing: 0) {
+            workspaceToolbar(showCompactSettingsButton: showCompactSettingsButton, countdown: list.countdown)
 
             ZStack(alignment: .bottom) {
-                if app.codes.codes.isEmpty {
-                    emptyVaultView
-                } else {
-                    gridScrollView
-                }
+                gridScrollView(list, sidebarHidden: showCompactSettingsButton)
 
                 VStack(spacing: 10) {
                     if let toastExpiry {
@@ -164,7 +157,7 @@ struct SplitWorkspaceView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func workspaceToolbar(showCompactSettingsButton: Bool) -> some View {
+    private func workspaceToolbar(showCompactSettingsButton: Bool, countdown: CodesListModel.Countdown) -> some View {
         HStack(spacing: 12) {
             Text(workspaceTitle)
                 .font(CalmTypography.pageTitle)
@@ -177,8 +170,8 @@ struct SplitWorkspaceView: View {
 
             CalmGlassContainer(spacing: 8) {
                 HStack(spacing: 8) {
-                    if hasTimedAccounts {
-                        LiveCyclePill(period: 30, size: .header, paused: !app.codes.isActive)
+                    if case .shared(let period) = countdown {
+                        LiveCyclePill(period: period, size: .header, paused: !app.codes.isActive)
                     }
 
                     toolbarSearchField
@@ -259,7 +252,7 @@ struct SplitWorkspaceView: View {
         .calmGlassCapsule(interactive: true)
     }
 
-    private var gridScrollView: some View {
+    private func gridScrollView(_ list: CodesListModel.Presentation, sidebarHidden: Bool) -> some View {
         ScrollView {
             VStack(spacing: 14) {
                 if app.settings?.backupReminder == true || app.codes.undecryptableCount > 0 {
@@ -271,15 +264,16 @@ struct SplitWorkspaceView: View {
                     )
                 }
 
-                if visibleCodes.isEmpty {
-                    ContentUnavailableView.search(
-                        text: app.codes.query.isEmpty ? workspaceTitle : app.codes.query
-                    )
-                    .padding(.top, 48)
-                } else {
+                if list.state == .filtered || (sidebarHidden && app.codes.hasFilters) {
+                    VaultFilterReset(noMatches: list.state == .filtered)
+                        .padding(.top, list.state == .filtered ? 36 : 0)
+                }
+                if list.state == .empty {
+                    emptyVaultView
+                } else if list.state == .populated {
                     LazyVGrid(columns: layout.gridColumns, spacing: layout == .ipad ? 12 : 10) {
-                        ForEach(visibleCodes) { code in
-                            cardView(for: code)
+                        ForEach(list.rows) { code in
+                            cardView(for: code, individual: list.countdown == .individual)
                                 .contextMenu { cardContextMenu(code) }
                         }
                     }
@@ -292,13 +286,15 @@ struct SplitWorkspaceView: View {
     }
 
     @ViewBuilder
-    private func cardView(for code: AccountCurrentCode) -> some View {
+    private func cardView(for code: AccountCurrentCode, individual: Bool) -> some View {
         switch layout {
         case .ipad:
             IPadCodeCardView(
                 code: code,
                 isSelected: selectedID == code.id,
                 isCopied: copiedID == code.id,
+                individualCountdown: individual,
+                paused: !app.codes.isActive,
                 onSelectAndCopy: { selectAndCopy(code) },
                 onInspect: { inspect(code) },
                 onAdvanceHOTP: { onAdvanceHOTP(code.id) }
@@ -308,6 +304,8 @@ struct SplitWorkspaceView: View {
                 code: code,
                 isSelected: selectedID == code.id,
                 isCopied: copiedID == code.id,
+                individualCountdown: individual,
+                paused: !app.codes.isActive,
                 onSelectAndCopy: { selectAndCopy(code) },
                 onInspect: { inspect(code) },
                 onAdvanceHOTP: { onAdvanceHOTP(code.id) }
