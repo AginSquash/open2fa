@@ -12,7 +12,8 @@ import Foundation
 class ImportViewModel: ObservableObject {
     
     @Published var alertObject: AlertObject? = nil
-    @Published var isEnableLocalKeyChain: Bool = true
+    let canEnableBiometrics: Bool
+    @Published var isEnableLocalKeyChain: Bool
     @Published var enteredPassword = String() {
         didSet {
             if !VaultCryptography.passwordsMatch(oldValue, enteredPassword) { invalidatePreview() }
@@ -51,6 +52,8 @@ class ImportViewModel: ObservableObject {
     private let afterReading: @MainActor () async -> Void
     init(app: AppModel, afterReading: @escaping @MainActor () async -> Void = {}) {
         self.app = app
+        canEnableBiometrics = app.dependencies.biometrics.biometryType != .none
+        isEnableLocalKeyChain = canEnableBiometrics
         self.afterReading = afterReading
     }
 
@@ -132,16 +135,25 @@ class ImportViewModel: ObservableObject {
             let attempt = mergeIntoOpenVault ? nil : app.beginUnlock()
             if let attempt { try app.checkUnlock(attempt) }
             let result = try await importer.commit(prepared, confirmedUpdates: selectedUpdates,
-                                                   newVaultPassword: password, saveKey: isEnableLocalKeyChain)
-            if let session = result.session {
-                guard let attempt else { throw AccountEditorError.locked }
-                try await app.finishUnlock(session, attempt: attempt)
-            }
+                                                   newVaultPassword: password, saveKey: canEnableBiometrics && isEnableLocalKeyChain)
             var message = String(format: String(localized: "Successfully imported %d accounts"), result.added)
             message += "\n" + String(format: String(localized: "Updated accounts: %d"), result.updated)
             message += "\n" + String(format: String(localized: "Skipped accounts: %d"), result.skipped)
             if prepared.isLegacy { message += "\n" + String(localized: "This backup used obsolete MD5 encryption and was re-encrypted.") }
+            if let warning = result.quickUnlock.warning { message += "\n" + warning }
+            // The import transaction succeeded. Never offer the same write again, even
+            // if the scene closed between the durable commit and presentation.
             invalidatePreview()
+            if let session = result.session, let attempt {
+                app.pendingImportURL = nil
+                do { try await app.finishUnlock(session, attempt: attempt) }
+                catch AccountEditorError.locked {
+                    message += "\n" + String(localized: "The vault is locked. Sign in with your password.")
+                } catch {
+                    message += "\n" + VaultUnlockError.needsRecovery.userFacingMessage
+                }
+                app.vaultNotice = message
+            }
             enteredPassword = ""
             newVaultPassword = ""
             newVaultConfirmation = ""

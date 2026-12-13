@@ -4,6 +4,49 @@ import LocalAuthentication
 
 @MainActor
 final class VaultServiceTests: AppTestCase {
+    func testObsoleteBiometricFlagMustBeRepaired() async throws {
+        _ = try await TestVault.realSession(vault: env.vault)
+        env.preferences.set(true, forKey: .biometricKeyStored)
+        env.preferences.set(true, forKey: .storageLocalKeychainEnable)
+        do { _ = try await env.vault.unlockWithBiometrics(); XCTFail() } catch VaultUnlockError.keyNotSaved {}
+        XCTAssertFalse(env.preferences.get(key: .biometricKeyStored))
+        _ = try await env.vault.unlock(password: TestVault.password, saveKey: true, enforcePolicy: false)
+        XCTAssertNotNil(try env.keychain.getKey(context: LAContext()))
+    }
+
+    func testBiometricCancellationAndReadFailuresPreserveFlagButRevocationPreventsRepair() async throws {
+        let session = try await env.vault.unlock(password: TestVault.password, saveKey: true, enforcePolicy: true)
+        env.biometrics.result = .failure(LAError(.userCancel))
+        do { _ = try await env.vault.unlockWithBiometrics(); XCTFail() } catch let error as LAError {
+            XCTAssertEqual(error.code, .userCancel)
+        }
+        XCTAssertTrue(env.preferences.get(key: .biometricKeyStored))
+        env.biometrics.result = .success(())
+        env.keychain.failReads = true
+        do { _ = try await env.vault.unlockWithBiometrics(); XCTFail() } catch KeychainOperationError.read { }
+        XCTAssertTrue(env.preferences.get(key: .biometricKeyStored))
+        env.keychain.failReads = false
+        XCTAssertEqual(try env.keychain.getKey(context: LAContext()), session.dek)
+        try env.keychain.removeKey()
+        env.preferences.set(false, forKey: .storageLocalKeychainEnable)
+        let next = try await env.vault.openWithPassword(password: TestVault.password, saveKey: true, enforcePolicy: false)
+        XCTAssertEqual(next.quickUnlock, .unchanged)
+        XCTAssertNil(try env.keychain.getKey(context: LAContext()))
+        XCTAssertEqual(next.session.dek, session.dek)
+    }
+
+    func testCreationAndStorageCleanupFailureLeavePasswordUsable() async throws {
+        env.keychain.failRemovals = true
+        let result = try await env.vault.openWithPassword(password: TestVault.password, saveKey: true, enforcePolicy: true)
+        XCTAssertEqual(result.quickUnlock, .unavailable)
+        XCTAssertNotNil(result.quickUnlock.warning)
+        XCTAssertNil(try env.keychain.getKey(context: LAContext()))
+        XCTAssertFalse(env.preferences.get(key: .storageLocalKeychainEnable))
+        env.keychain.failRemovals = false
+        let next = try await env.vault.unlock(password: TestVault.password, saveKey: false, enforcePolicy: false)
+        XCTAssertEqual(next.dek, result.session.dek)
+    }
+
     func testState() throws {
         XCTAssertTrue(isUninitialized(env.vault.state()))
         try TestVault.seedV1Vault(keychain: env.keychain, storage: env.storage, password: TestVault.password, accounts: [])

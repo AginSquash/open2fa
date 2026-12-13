@@ -30,6 +30,7 @@ final class AppModel {
         pendingImportURL != nil && (phase == .onboarding || (phase == .unlocked && codes.isActive))
     }
     var cloudConnectionMessage: String?
+    var vaultNotice: String?
 
     private(set) var presentationGeneration = UUID()
     private var session: VaultSession? { repository?.activeSession }
@@ -105,8 +106,9 @@ final class AppModel {
     func unlock(password: String, saveKey: Bool, enforcePolicy: Bool, attempt supplied: UnlockAttempt? = nil) async throws {
         let attempt = supplied ?? beginUnlock()
         try checkUnlock(attempt)
-        let session = try await dependencies.vault.unlock(password: password, saveKey: saveKey, enforcePolicy: enforcePolicy)
-        try await finishUnlock(session, attempt: attempt)
+        let opened = try await dependencies.vault.openWithPassword(password: password, saveKey: saveKey, enforcePolicy: enforcePolicy)
+        try await finishUnlock(opened.session, attempt: attempt)
+        vaultNotice = opened.quickUnlock.warning
         resumeCloudIfEnabled(password: password)
     }
 
@@ -229,6 +231,7 @@ final class AppModel {
         repository?.close()
         repository = nil
         editor = nil
+        vaultNotice = nil
         settings = nil
         codes.wipe()
         phase = .locked

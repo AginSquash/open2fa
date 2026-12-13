@@ -4,6 +4,58 @@ import LocalAuthentication
 
 @MainActor
 final class LoginViewModelTests: AppTestCase {
+    func testCreationReportsBiometricFailureAfterOpeningSavedVault() async throws {
+        let app = AppModel(dependencies: env.dependencies)
+        let login = LoginViewModel(app: app)
+        login.isEnableCloudSync = false
+        login.isEnablelocalKeychain = true
+        login.enteredPassword = TestVault.password
+        login.enteredPasswordSecond = TestVault.password
+        env.keychain.failWrites = true
+        login.loginButtonAction()
+        await waitUntil { !login.isUnlocking }
+        XCTAssertNil(login.errorDiscription)
+        XCTAssertNotNil(app.vaultNotice)
+        XCTAssertEqual(app.phase, .unlocked)
+        XCTAssertNotNil(try env.storage.vaultHeader())
+        XCTAssertFalse(env.preferences.get(key: .storageLocalKeychainEnable))
+        XCTAssertEqual(app.settings?.isEnableLocalKeychain, false)
+    }
+
+    func testRestorationContinuesToReceiveAccountsAfterBiometricWriteFailure() async throws {
+        let remote = makeTestDependencies()
+        defer { remote.tearDown() }
+        let session = try await TestVault.realSession(vault: remote.vault)
+        let repo = AccountRepository(storage: remote.storage)
+        repo.resume(session)
+        let account = Sample.totp()
+        try repo.add(account)
+        env.cloud.header = session.header
+        env.cloud.replacementRows[account.id] = try remote.storage.account(id: account.id)
+        let app = AppModel(dependencies: env.dependencies)
+        let login = LoginViewModel(app: app)
+        await waitUntil { login.showCloudLoadedAlert }
+        login.restoreCloudData()
+        login.isEnablelocalKeychain = true
+        login.enteredPassword = TestVault.password
+        env.keychain.failWrites = true
+        login.loginButtonAction()
+        await waitUntil { !login.isUnlocking }
+        XCTAssertNil(login.errorDiscription)
+        XCTAssertNotNil(app.vaultNotice)
+        XCTAssertTrue(env.preferences.get(key: .cloudSync))
+        XCTAssertEqual(env.dependencies.sync.verified, try env.storage.cloudBinding())
+        XCTAssertFalse(env.preferences.get(key: .storageLocalKeychainEnable))
+        await waitUntil { app.codes.accountData(id: account.id) != nil }
+        app.lock()
+        env.keychain.failWrites = false
+        let fresh = AppModel(dependencies: env.dependencies)
+        try await fresh.unlock(password: TestVault.password, saveKey: false, enforcePolicy: false)
+        XCTAssertEqual(fresh.codes.accountData.count, 1)
+        XCTAssertEqual(fresh.settings?.isEnableLocalKeychain, false)
+        fresh.lock()
+    }
+
     func testManualRestoreDistinguishesAbsenceFailureAndRetry() async throws {
         let app = AppModel(dependencies: env.dependencies)
         let login = LoginViewModel(app: app)

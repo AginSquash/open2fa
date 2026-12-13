@@ -452,3 +452,5 @@
 "iCloud deletion is unfinished." = "iCloud deletion is unfinished.";
 "iCloud replacement is unfinished." = "iCloud replacement is unfinished.";
 "Continue pending operation" = "Continue pending operation";
+"Your vault is saved. Biometric unlock could not be enabled. Use your password and try enabling biometrics in Preferences." = "Your vault is saved. Biometric unlock could not be enabled. Use your password and try enabling biometrics in Preferences.";
+"The vault is locked. Sign in with your password." = "The vault is locked. Sign in with your password.";

@@ -90,7 +90,7 @@ class LoginViewModel: ObservableObject {
         guard !isUnlocking else { return }
         isUnlocking = true
         let password = enteredPassword
-        let saveKey = isEnablelocalKeychain
+        let saveKey = isEnablelocalKeychain && !availableBiometricAuth.isEmpty
         let firstRun = isFirstRun
         let enableCloud = isEnableCloudSync
         let attempt = app.beginUnlock()
@@ -101,9 +101,6 @@ class LoginViewModel: ObservableObject {
                     try await restore(candidate, password: password, saveKey: saveKey, attempt: attempt)
                 } else {
                     try await app.unlock(password: password, saveKey: saveKey, enforcePolicy: firstRun, attempt: attempt)
-                }
-                if firstRun || isLoadedFromCloud {
-                    app.dependencies.preferences.set(saveKey, forKey: .storageLocalKeychainEnable)
                 }
                 app.dependencies.preferences.set(true, forKey: .alreadyInited)
                 self.isLegacyVault = false
@@ -182,9 +179,10 @@ class LoginViewModel: ObservableObject {
             try app.checkUnlock(attempt)
             let session = try await app.dependencies.connection.restore(expected: header, password: password, account: preview.account)
             try app.checkUnlock(attempt)
-            if saveKey { try app.dependencies.keychain.setKey(session.dek) }
+            let opened = app.dependencies.vault.configureQuickUnlock(for: session, requested: saveKey)
             app.dependencies.preferences.set(true, forKey: .cloudSync)
             try await app.finishUnlock(session, attempt: attempt)
+            app.vaultNotice = opened.quickUnlock.warning
             await app.dependencies.sync.startVerified(pull: true)
             return
         }
@@ -214,8 +212,10 @@ class LoginViewModel: ObservableObject {
         default:
             throw VaultUnlockError.needsRecovery
         }
-        let session = try await vault.unlock(password: password, saveKey: saveKey, enforcePolicy: false, restoringLegacyAccount: preview.account)
-        try await app.finishUnlock(session, attempt: attempt)
+        let opened = try await vault.openWithPassword(password: password, saveKey: saveKey, enforcePolicy: false,
+                                                      restoringLegacyAccount: preview.account)
+        try await app.finishUnlock(opened.session, attempt: attempt)
+        app.vaultNotice = opened.quickUnlock.warning
         do {
             try await app.connectCloud(password: password, account: preview.account)
         } catch {
@@ -246,12 +246,19 @@ class LoginViewModel: ObservableObject {
     
     
     func tryBiometricAuth() {
-        guard !needsRecovery, !isFirstRun, !isLoadedFromCloud, !isUnlocking, !isLegacyVault, !availableBiometricAuth.isEmpty else { return }
+        guard !needsRecovery, !isFirstRun, !isLoadedFromCloud, !isUnlocking, !isLegacyVault,
+              isEnablelocalKeychain, app.dependencies.preferences.get(key: .storageLocalKeychainEnable),
+              !availableBiometricAuth.isEmpty else { return }
         
         let attempt = app.beginUnlock()
         Task { @MainActor in
             do {
                 try await app.unlockWithBiometrics(attempt: attempt)
+            } catch let error as LAError where [.userCancel, .systemCancel, .appCancel].contains(error.code) {
+                return
+            } catch VaultUnlockError.wrongPassword {
+                // A failed DEK check removed an invalid stored key. No password was entered.
+                self.errorDiscription = .init(error: .keyNotSaved)
             } catch let error as KeychainOperationError {
                 self.errorDiscription = .init(error: .vault, message: error.localizedDescription)
             } catch VaultUnlockError.needsPassword {

@@ -15,6 +15,20 @@ struct VaultSession {
     var header: VaultHeader
 }
 
+struct VaultOpenResult {
+    enum QuickUnlock {
+        case unchanged, disabled, enabled, unavailable
+
+        var warning: String? {
+            guard self == .unavailable else { return nil }
+            return String(localized: "Your vault is saved. Biometric unlock could not be enabled. Use your password and try enabling biometrics in Preferences.")
+        }
+    }
+
+    let session: VaultSession
+    let quickUnlock: QuickUnlock
+}
+
 enum VaultState {
     case uninitialized
     case needsRecovery
@@ -84,6 +98,12 @@ final class VaultService {
     }
 
     func unlock(password: String, saveKey: Bool, enforcePolicy: Bool, restoringLegacyAccount: String? = nil) async throws -> VaultSession {
+        try await openWithPassword(password: password, saveKey: saveKey, enforcePolicy: enforcePolicy,
+                                   restoringLegacyAccount: restoringLegacyAccount).session
+    }
+
+    func openWithPassword(password: String, saveKey: Bool, enforcePolicy: Bool,
+                          restoringLegacyAccount: String? = nil) async throws -> VaultOpenResult {
         let localState = state()
         if case .keychainUnavailable(let error) = localState { throw error }
         if case .needsRecovery = localState { throw VaultUnlockError.needsRecovery }
@@ -96,17 +116,22 @@ final class VaultService {
             throw VaultUnlockError.needsRecovery
         case .v2(let header):
             let effective = try await recoverPasswordChange(password: password, local: header)
-            let session = try await unlockV2(password: password, header: effective, saveKey: saveKey)
+            let session = try await unlockV2(password: password, header: effective)
             // Retry an interrupted legacy cleanup after a verified v2 unlock.
             if session.legacyKey != nil, try keychain.hasV1Vault { try keychain.removeV1Items() }
             maintainCloudHeader(for: session)
-            return session
+            guard saveKey, preferences.get(key: .storageLocalKeychainEnable),
+                  !preferences.get(key: .biometricKeyStored) else {
+                return VaultOpenResult(session: session, quickUnlock: .unchanged)
+            }
+            return configureQuickUnlock(for: session, requested: true)
         case .v1:
             let session = try await migrateV1(password: password, saveKey: saveKey, restoringLegacyAccount: restoringLegacyAccount)
             maintainCloudHeader(for: session)
-            return session
+            return configureQuickUnlock(for: session, requested: saveKey)
         case .uninitialized:
-            return try await create(password: password, saveKey: saveKey)
+            let created = try await create(password: password)
+            return configureQuickUnlock(for: created, requested: saveKey)
         }
     }
 
@@ -142,12 +167,30 @@ final class VaultService {
         return VaultSession(dek: dek, legacyKey: header.unwrapLegacyKey(dek: dek), header: header)
     }
 
-    func createForImport(password: String, saveKey: Bool, accounts: [AccountData]) async throws -> VaultSession {
-        if let reason = PasswordPolicy.rejectionReason(password) { throw VaultUnlockError.weakPassword(reason) }
-        return try await create(password: password, saveKey: saveKey, importing: accounts)
+    /// Called only after the vault header and any initial accounts have been committed.
+    func configureQuickUnlock(for session: VaultSession, requested: Bool) -> VaultOpenResult {
+        let outcome: VaultOpenResult.QuickUnlock
+        if requested {
+            do {
+                try keychain.setKey(session.dek)
+                outcome = .enabled
+            } catch {
+                outcome = .unavailable
+            }
+        } else {
+            outcome = .disabled
+        }
+        preferences.set(outcome == .enabled, forKey: .storageLocalKeychainEnable)
+        return VaultOpenResult(session: session, quickUnlock: outcome)
     }
 
-    private func create(password: String, saveKey: Bool, importing accounts: [AccountData]? = nil) async throws -> VaultSession {
+    func createForImport(password: String, saveKey: Bool, accounts: [AccountData]) async throws -> VaultOpenResult {
+        if let reason = PasswordPolicy.rejectionReason(password) { throw VaultUnlockError.weakPassword(reason) }
+        let session = try await create(password: password, importing: accounts)
+        return configureQuickUnlock(for: session, requested: saveKey)
+    }
+
+    private func create(password: String, importing accounts: [AccountData]? = nil) async throws -> VaultSession {
         let salt = try CryptoService.randomBytes(16)
         let kek = try await CryptoService.deriveKey(password: password, salt: salt, iterations: Self.iterations)
         let dek = try CryptoService.randomBytes(32)
@@ -173,11 +216,10 @@ final class VaultService {
             try storage.saveVaultHeader(header)
         }
         preferences.set(true, forKey: .alreadyInited)
-        if saveKey { try keychain.setKey(dek) }
         return VaultSession(dek: dek, legacyKey: nil, header: header)
     }
 
-    private func unlockV2(password: String, header local: VaultHeader, saveKey: Bool) async throws -> VaultSession {
+    private func unlockV2(password: String, header local: VaultHeader) async throws -> VaultSession {
         var opened = local
         let binding = try storage.cloudBinding()
         var sourceAccount: String?
@@ -213,9 +255,6 @@ final class VaultService {
             try acceptCloudHeader(opened, replacing: local, account: sourceAccount, binding: binding, dek: dek)
         } else if opened != local {
             try storage.saveVaultHeader(opened, replacing: local)
-        }
-        if saveKey && !preferences.get(key: .biometricKeyStored) {
-            try keychain.setKey(dek)
         }
         return VaultSession(dek: dek, legacyKey: opened.unwrapLegacyKey(dek: dek), header: opened)
     }
@@ -303,7 +342,7 @@ final class VaultService {
         }
         try storage.commitMigration(updates: updates, header: header)
         try keychain.removeV1Items()
-        if saveKey { try keychain.setKey(dek) } else { try keychain.removeKey() }
+        if !saveKey { try keychain.removeKey() }
         return VaultSession(dek: dek, legacyKey: v1Key, header: header)
     }
 

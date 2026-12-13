@@ -85,6 +85,14 @@ final class KeychainService {
     }
 
     func getKey(context: LAContext) throws -> Data? {
+        let key = try readBiometricKey(context: context)
+        // A cancelled prompt, an inaccessible device and a temporary read failure all
+        // throw. Only a definitive item-not-found result permits automatic re-enrollment.
+        if key == nil { preferences.set(false, forKey: .biometricKeyStored) }
+        return key
+    }
+
+    private func readBiometricKey(context: LAContext) throws -> Data? {
         do {
             if memory != nil {
                 #if DEBUG
@@ -98,6 +106,7 @@ final class KeychainService {
     }
 
     func setKey(_ key: Data, context: LAContext? = nil) throws {
+        try removeLocal(.key)
         do {
             if memory != nil {
                 #if DEBUG
@@ -109,7 +118,6 @@ final class KeychainService {
                 try writer.set(key, key: KTag.key.rawValue)
             }
         } catch { throw KeychainOperationError.write(error) }
-        try removeLocal(.key)
         preferences.set(true, forKey: .biometricKeyStored)
     }
 

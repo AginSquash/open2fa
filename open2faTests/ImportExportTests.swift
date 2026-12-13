@@ -3,6 +3,37 @@ import XCTest
 
 @MainActor
 final class ImportExportTests: AppTestCase {
+    func testImportReportsCommittedRowsIfKeychainFails() async throws {
+        let app = AppModel(dependencies: env.dependencies)
+        let model = ImportViewModel(app: app)
+        let file = try await BackupWriter.seal(accounts: [Sample.totp()], password: TestVault.password)
+        model.isEnableLocalKeyChain = true
+        model.enteredPassword = TestVault.password
+        await model.importData(try JSONEncoder().encode(file))
+        XCTAssertTrue(model.canConfirm)
+        env.keychain.failWrites = true
+        defer { env.keychain.failWrites = false }
+        await model.confirmImport()
+        XCTAssertNotNil(try env.storage.vaultHeader())
+        XCTAssertEqual(try env.storage.accounts().count, 1)
+        XCTAssertTrue(model.alertObject?.isSuccessful == true, "Import reported failure after committing the only account")
+        XCTAssertFalse(model.canConfirm)
+        XCTAssertTrue(model.alertObject?.message.contains("1") == true)
+        XCTAssertEqual(app.vaultNotice, model.alertObject?.message)
+        XCTAssertFalse(env.preferences.get(key: .storageLocalKeychainEnable))
+        env.keychain.failWrites = false
+        app.lock()
+        let next = AppModel(dependencies: env.dependencies)
+        try await next.unlock(password: TestVault.password, saveKey: false, enforcePolicy: false)
+        XCTAssertEqual(next.codes.accountData.count, 1)
+        XCTAssertEqual(next.settings?.isEnableLocalKeychain, false)
+        next.settings?.onChangeLocalKeychain(true)
+        XCTAssertTrue(env.preferences.get(key: .biometricKeyStored))
+        next.lock()
+        try await next.unlockWithBiometrics()
+        XCTAssertEqual(next.codes.accountData.count, 1)
+    }
+
     func testChoiceRecomputesCountsAndRetainsOtherSecret() async throws {
         let local = Sample.totp()
         let app = try await TestVault.unlockedApp(env: env, accounts: [local])

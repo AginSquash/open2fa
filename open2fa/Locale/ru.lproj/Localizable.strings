@@ -456,3 +456,5 @@
 "iCloud deletion is unfinished." = "Удаление данных из iCloud не завершено.";
 "iCloud replacement is unfinished." = "Замена данных в iCloud не завершена.";
 "Continue pending operation" = "Продолжить незавершённую операцию";
+"Your vault is saved. Biometric unlock could not be enabled. Use your password and try enabling biometrics in Preferences." = "Хранилище сохранено. Включить биометрию не удалось. Войдите по паролю и попробуйте включить биометрию в настройках.";
+"The vault is locked. Sign in with your password." = "Хранилище заблокировано. Войдите по паролю.";

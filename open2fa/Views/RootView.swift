@@ -16,6 +16,14 @@ struct RootView: View {
         }
         .environment(app)
         .defaultAppStorage(app.dependencies.preferences.defaults)
+        .alert("Open2FA", isPresented: Binding(
+            get: { app.vaultNotice != nil },
+            set: { if !$0 { app.vaultNotice = nil } }
+        )) {
+            Button("OK") { app.vaultNotice = nil }
+        } message: {
+            Text(app.vaultNotice ?? "")
+        }
         .alert("iCloud", isPresented: Binding(
             get: { app.cloudConnectionMessage != nil },
             set: { if !$0 { app.cloudConnectionMessage = nil } }

@@ -91,6 +91,7 @@ struct VaultImport {
 
     struct Result {
         let session: VaultSession?
+        let quickUnlock: VaultOpenResult.QuickUnlock
         let added: Int
         let updated: Int
         let skipped: Int
@@ -144,17 +145,16 @@ struct VaultImport {
         guard input.vault == ObjectIdentifier(vault), input.generation == repository?.generation else { throw AccountEditorError.locked }
         let preview = try input.preview.validated(confirmedUpdates)
         let updates = preview.plan.accepted
-        let session: VaultSession?
+        let opened: VaultOpenResult?
         if let repository, let operation = input.generation {
             try repository.check(operation)
             try repository.commitImport(preview, confirmedUpdates: confirmedUpdates)
-            session = nil
+            opened = nil
         } else {
             guard case .uninitialized = vault.state() else { throw VaultUnlockError.needsRecovery }
-            session = try await vault.createForImport(password: newVaultPassword, saveKey: saveKey, accounts: preview.added)
-            vault.preferences.set(saveKey, forKey: .storageLocalKeychainEnable)
+            opened = try await vault.createForImport(password: newVaultPassword, saveKey: saveKey, accounts: preview.added)
         }
-        return Result(session: session, added: preview.added.count, updated: updates.count,
+        return Result(session: opened?.session, quickUnlock: opened?.quickUnlock ?? .unchanged, added: preview.added.count, updated: updates.count,
                       skipped: preview.plan.omitted + input.invalidRows)
     }
 }

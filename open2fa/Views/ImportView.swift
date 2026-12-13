@@ -224,6 +224,7 @@ struct ImportView: View {
                         .foregroundStyle(CalmColor.ink)
                 }
                 .tint(CalmColor.ink)
+                .disabled(!model.canEnableBiometrics)
                 .accessibilityIdentifier(AccessibilityID.importBiometric)
             }
         }
