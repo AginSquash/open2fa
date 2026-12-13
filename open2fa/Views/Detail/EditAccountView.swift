@@ -9,6 +9,7 @@ struct EditAccountView: View {
     let service: AccountCurrentCode
     var presentedAsSheet: Bool = false
 
+    @State private var originalRow: AccountRecord?
     @State private var name: String
     @State private var issuer: String
     @State private var icon: String?
@@ -30,6 +31,7 @@ struct EditAccountView: View {
     init(service: AccountCurrentCode, presentedAsSheet: Bool = false) {
         self.service = service
         self.presentedAsSheet = presentedAsSheet
+        _originalRow = State(wrappedValue: service.source)
         _name = State(wrappedValue: service.name)
         _issuer = State(wrappedValue: service.issuer)
         _icon = State(wrappedValue: service.icon)
@@ -279,8 +281,12 @@ struct EditAccountView: View {
             errorMessage = String(localized: "Name cannot be empty")
             return
         }
-        guard let editor = app.editor, var account = app.codes.accountData(id: service.id) else {
+        guard let editor = app.editor else {
             errorMessage = AccountEditorError.locked.localizedDescription
+            return
+        }
+        guard var account = app.codes.accountData(id: service.id) else {
+            errorMessage = AccountEditorError.notFound.localizedDescription
             return
         }
         let original = account
@@ -296,7 +302,7 @@ struct EditAccountView: View {
 
         do {
             if account != original {
-                try editor.edit(account)
+                try editor.edit(account, replacing: originalRow)
             }
             dismiss()
         } catch {
@@ -307,7 +313,7 @@ struct EditAccountView: View {
     private func deleteAccount() {
         do {
             guard let editor = app.editor else { throw AccountEditorError.locked }
-            try editor.delete(id: service.id)
+            try editor.delete(id: service.id, replacing: originalRow)
             dismiss()
         } catch {
             errorMessage = error.localizedDescription

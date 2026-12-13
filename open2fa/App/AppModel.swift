@@ -211,7 +211,7 @@ final class AppModel {
                                  extensionFolder: dependencies.extensionFolder)
         repository.bind(session) { [weak self, weak repository] in
             guard let self, let repository, self.repository === repository, self.codes.isActive else { return }
-            self.codes.apply(repository.lastAccounts, failed: repository.undecryptableCount)
+            self.codes.apply(repository)
         }
         codes.setActive(true)
         phase = .unlocked
@@ -231,7 +231,7 @@ final class AppModel {
             throw VaultUnlockError.needsRecovery
         }
         guard self.repository === repository, repository.generation == operation, codes.isActive else { return nil }
-        codes.apply(repository.lastAccounts, failed: repository.undecryptableCount)
+        codes.apply(repository)
         return rows
     }
 

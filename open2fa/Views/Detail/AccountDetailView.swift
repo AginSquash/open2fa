@@ -23,6 +23,7 @@ struct AccountDetailView: View {
     @State private var showEditSheet = false
     @State private var showReauthSheet = false
     @State private var transferRequest: TransferRequest?
+    @State private var deletionRow: AccountRecord?
     @State private var confirmDelete = false
     @State private var actionError: String?
     @State private var isAuthorizingBiometrics = false
@@ -328,6 +329,7 @@ struct AccountDetailView: View {
 
     private func deleteCard(_ code: AccountCurrentCode) -> some View {
         Button("Delete account") {
+            deletionRow = code.source
             confirmDelete = true
         }
         .buttonStyle(.calmDestructiveCard)
@@ -409,7 +411,7 @@ struct AccountDetailView: View {
     private func deleteAccount() {
         do {
             guard let editor = app.editor else { throw AccountEditorError.locked }
-            try editor.delete(id: accountID)
+            try editor.delete(id: accountID, replacing: deletionRow)
             if !embeddedInInspector {
                 dismiss()
             }

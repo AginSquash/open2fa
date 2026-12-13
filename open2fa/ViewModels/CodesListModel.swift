@@ -10,6 +10,7 @@ final class CodesListModel {
     var selectedTag: String? = nil
     var showFavoritesOnly: Bool = false
 
+    private var sources: [String: AccountRecord] = [:]
     private var accounts: [AccountData] = []
     private let clock: any AppClock
 
@@ -54,7 +55,12 @@ final class CodesListModel {
         self.generate = generate
     }
 
-    func apply(_ accounts: [AccountData], failed: Int) {
+    func apply(_ repository: AccountRepository) {
+        apply(repository.lastAccounts, failed: repository.undecryptableCount, sources: repository.cachedRows)
+    }
+
+    func apply(_ accounts: [AccountData], failed: Int, sources: [String: AccountRecord] = [:]) {
+        self.sources = sources
         self.accounts = accounts
         indices = Dictionary(uniqueKeysWithValues: accounts.enumerated().map { ($0.element.id, $0.offset) })
         cache = cache.filter { indices[$0.key] != nil }
@@ -96,7 +102,9 @@ final class CodesListModel {
                 entry.hasNext = true
             }
             cache[account.id] = entry
-            return AccountCurrentCode(account, currentCode: entry.current, now: now, upcomingCode: preview ? entry.next : nil)
+            var code = AccountCurrentCode(account, currentCode: entry.current, now: now, upcomingCode: preview ? entry.next : nil)
+            code.source = sources[account.id]
+            return code
         }
     }
 
@@ -160,6 +168,7 @@ final class CodesListModel {
     }
 
     func wipe() {
+        sources.removeAll()
         accounts = []
         indices.removeAll()
         cache.removeAll()

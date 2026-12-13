@@ -45,46 +45,37 @@ final class AccountEditorModel {
         publish()
     }
 
-    func edit(_ account: AccountData) throws {
+    func edit(_ account: AccountData, replacing original: AccountRecord? = nil) throws {
         if account.name.trimmingCharacters(in: .whitespaces).isEmpty { throw AccountEditorError.emptyName }
         var updated = account
         updated.modified_date = Date()
         try updated.validateOTP()
-        do { try repository.update(updated) } catch { throw AccountEditorError.cannotEncrypt }
+        try repository.update(updated, replacing: original)
         publish()
     }
 
-    func delete(id: String) throws {
-        try repository.delete(id: id)
+    func delete(id: String, replacing original: AccountRecord? = nil) throws {
+        try repository.delete(id: id, replacing: original)
         publish()
     }
 
     func advanceHOTP(id: String) throws {
-        guard var account = codes.accountData(id: id), account.type == .HOTP else { return }
-        guard account.counter < UInt.max else { throw OTPAuthURL.ParseError.invalidParameter("counter") }
-        account.counter += 1
-        account.modified_date = Date()
-        try edit(account)
+        guard let shown = codes.accountData(id: id), shown.type == .HOTP else { return }
+        try repository.modify(id: id) { account in
+            guard account.type == .HOTP, account.secret == shown.secret else { throw AccountEditorError.changed }
+            guard account.counter < UInt.max else { throw OTPAuthURL.ParseError.invalidParameter("counter") }
+            account.counter += 1
+        }
+        publish()
     }
 
     func setFavorite(id: String, _ favorite: Bool) throws {
-        guard var account = codes.accountData(id: id) else { return }
-        account.isFavorite = favorite
-        account.modified_date = Date()
-        try edit(account)
+        try repository.modify(id: id) { $0.isFavorite = favorite }
+        publish()
     }
 
     func move(idsInOrder: [String]) throws {
-        let now = Date()
-        let byID = Dictionary(uniqueKeysWithValues: codes.accountData.map { ($0.id, $0) })
-        let changes = idsInOrder.enumerated().compactMap { index, id -> AccountData? in
-            guard var account = byID[id], account.sortOrder != index else { return nil }
-            account.sortOrder = index
-            account.modified_date = now
-            return account
-        }
-        guard !changes.isEmpty else { return }
-        try repository.importAll(changes)
+        try repository.reorder(idsInOrder)
         publish()
     }
 
@@ -147,7 +138,7 @@ final class AccountEditorModel {
 
     private func publish() {
         guard repository.activeSession != nil else { return }
-        codes.apply(repository.lastAccounts, failed: repository.undecryptableCount)
+        codes.apply(repository)
     }
 
 }

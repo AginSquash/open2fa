@@ -68,6 +68,11 @@ final class BulkPerformanceTests: AppTestCase {
         XCTAssertEqual(repository.lastAccounts.count, items.count)
         XCTAssertEqual(disk.accountGeneration - before, 1)
         print("OPEN2FA_PROFILE import_seconds=\(elapsed) import_save_count=\(disk.accountGeneration - before) import_decrypts=\(decrypts) peak_rss_bytes=\(usage.ru_maxrss)")
+        let beforeMove = disk.accountGeneration
+        try editor.move(idsInOrder: items.reversed().map(\.id))
+        XCTAssertEqual(disk.accountGeneration - beforeMove, 1)
+        XCTAssertEqual(repository.lastAccounts.first?.id, items.last?.id)
+        XCTAssertEqual(decrypts, 0)
         repository.close()
     }
 }

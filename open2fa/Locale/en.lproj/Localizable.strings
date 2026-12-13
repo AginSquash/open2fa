@@ -418,3 +418,5 @@
 "iCloud sync is off" = "iCloud sync is off";
 "Select an account" = "Select an account";
 "Choose a card to inspect its details and secret key." = "Choose a card to inspect its details and secret key.";
+
+"The account changed. Reopen it to review the latest version." = "The account changed. Reopen it to review the latest version.";

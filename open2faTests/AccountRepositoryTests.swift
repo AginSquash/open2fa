@@ -96,6 +96,22 @@ final class AccountRepositoryTests: AppTestCase {
         XCTAssertEqual(try restart.account(id: id)?.isDeleted, true)
     }
 
+    func testFailedEditKeepsPublishedAccountAndQueue() throws {
+        var fail = false
+        let store = VaultStore(inMemory: true, defaults: env.defaults) { point in
+            if fail, point == .commitEdit { throw CocoaError(.fileWriteOutOfSpace) }
+        }.start()
+        let repo = AccountRepository(storage: store)
+        repo.resume(try TestVault.fastSession(storage: store))
+        let account = Sample.hotp()
+        try repo.add(account)
+        let before = try store.pendingAccounts()
+        fail = true
+        XCTAssertThrowsError(try repo.modify(id: account.id) { $0.counter += 1 })
+        XCTAssertEqual(repo.lastAccounts, [account])
+        XCTAssertEqual(try store.pendingAccounts(), before)
+    }
+
     func testFailedBatchDoesNotCreateRowsOrSendObligations() throws {
         let oldest = AccountRecord(id: "old", iv: Data([1]), accountData: Data([2]), cipherVersion: 2,
                                    isDeleted: false, localRevision: .max)

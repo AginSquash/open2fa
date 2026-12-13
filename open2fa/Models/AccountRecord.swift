@@ -1,7 +1,7 @@
 import Foundation
 
 /// Encrypted account row. The plaintext secret never lives in this struct.
-struct AccountRecord: Equatable, Sendable, Identifiable {
+struct AccountRecord: Hashable, Sendable, Identifiable {
     var id: String
     var iv: Data
     var accountData: Data

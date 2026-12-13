@@ -103,7 +103,7 @@ final class VaultStore {
     nonisolated static let pendingIDsKey = "pendingAccountIDs"
 
     enum Checkpoint: Equatable {
-        case receiveCloudBatch, commitImport
+        case receiveCloudBatch, commitImport, commitEdit
         case readAccounts, readAccount, readHeader
         case copyRows, copyHeader, verifyCopy, deleteSource, commitCipherMigration, finishPasswordChange
     }
@@ -292,6 +292,7 @@ final class VaultStore {
 
     /// The ciphertext, tombstone and durable send obligation change in a single save.
     func saveLocalChanges(_ changes: [AccountRecord], expectedImportRows: [AccountRecord]? = nil,
+                          checking originals: [String: AccountRecord]? = nil,
                           creating header: VaultHeader? = nil, origin: UUID? = nil) throws {
         let context = try context()
         if let expectedImportRows {
@@ -308,6 +309,16 @@ final class VaultStore {
         guard !changes.isEmpty || header != nil else { return }
         let ids = Array(Set(changes.map(\.id)))
         var rows = try storedAccounts(Set(ids), in: context)
+        if let originals {
+            for id in ids {
+                if let before = originals[id] {
+                    guard let current = rows[id]?.record, current.isLive else { throw AccountEditorError.notFound }
+                    guard LegacyVaultSnapshot.matches(before, current) else { throw AccountEditorError.changed }
+                } else if rows[id] != nil {
+                    throw AccountEditorError.changed
+                }
+            }
+        }
         for change in changes {
             var record = try Self.checkedRecord(change)
             let stored: StoredAccount
@@ -325,6 +336,7 @@ final class VaultStore {
             try stored.markForUpload()
         }
         if expectedImportRows != nil { try checkpoint(.commitImport) }
+        if originals != nil { try checkpoint(.commitEdit) }
         try saveChanges(in: context, pendingIDs: ids, changedIDs: ids, origin: origin)
     }
 

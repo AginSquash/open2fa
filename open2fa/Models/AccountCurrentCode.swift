@@ -30,6 +30,7 @@ struct AccountCurrentCode: Identifiable, Hashable, Sendable {
     var hotpCounter: UInt = 0
     /// Optional custom icon identifier chosen by the user.
     var icon: String? = nil
+    var source: AccountRecord?
 }
 
 extension AccountCurrentCode: Comparable {

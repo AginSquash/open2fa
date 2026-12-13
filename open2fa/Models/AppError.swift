@@ -6,6 +6,7 @@ enum AccountEditorError: LocalizedError {
     case cannotEncrypt
     case emptyName
     case notFound
+    case changed
 
     var errorDescription: String? {
         switch self {
@@ -17,6 +18,8 @@ enum AccountEditorError: LocalizedError {
             return String(localized: "Cannot encrypt")
         case .emptyName:
             return String(localized: "Name cannot be empty")
+        case .changed:
+            return String(localized: "The account changed. Reopen it to review the latest version.")
         case .notFound:
             return String(localized: "Account not found")
         }

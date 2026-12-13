@@ -113,7 +113,7 @@ struct ContentView: View {
             Alert(
                 title: Text("Are you sure want to delete \(code.name)?"),
                 message: Text("This action is irreversible"),
-                primaryButton: .destructive(Text("Delete")) { perform { try $0.delete(id: code.id) } },
+                primaryButton: .destructive(Text("Delete")) { perform { try $0.delete(id: code.id, replacing: code.source) } },
                 secondaryButton: .cancel()
             )
         }

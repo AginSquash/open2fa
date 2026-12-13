@@ -14,7 +14,7 @@ final class AccountRepository {
     private let origin = UUID()
     /// Ciphertexts that produced the corresponding entry in lastAccounts. Compare with the
     /// current store row before reusing plaintext, including writes from another store instance.
-    private var cachedRows: [String: AccountRecord] = [:]
+    private(set) var cachedRows: [String: AccountRecord] = [:]
     private var hasFullSnapshot = false
     private var failedIDs = Set<String>()
     private var changedIDs = Set<String>()
@@ -204,35 +204,78 @@ final class AccountRepository {
         try importAll([account])
     }
 
-    func update(_ account: AccountData) throws {
-        try importAll([account])
+    /// The form retains its original ciphertext even when another device refreshes the list.
+    func update(_ account: AccountData, replacing original: AccountRecord? = nil) throws {
+        guard crypto != nil else { throw VaultUnlockError.cryptoFailure }
+        guard let before = original ?? cachedRows[account.id], before.id == account.id else {
+            throw AccountEditorError.notFound
+        }
+        try importAll([account], originals: [account.id: before])
     }
 
-    func delete(id: String) throws {
+    private func decoded(_ row: AccountRecord, using cached: [String: AccountData]) throws -> AccountData {
+        guard let crypto else { throw AccountEditorError.locked }
+        if let copy = cachedRows[row.id], LegacyVaultSnapshot.matches(copy, row), let account = cached[row.id] {
+            return account
+        }
+        didDecrypt?(1)
+        guard row.isLive, let account = AccountData(record: row, cm: crypto), account.id == row.id else {
+            throw VaultUnlockError.incompleteVault
+        }
+        return account
+    }
+
+    func modify(id: String, _ apply: (inout AccountData) throws -> Void) throws {
+        guard let row = try storage.account(id: id), row.isLive else { throw AccountEditorError.notFound }
+        let cached = lastAccounts.first { $0.id == id }.map { [id: $0] } ?? [:]
+        var account = try decoded(row, using: cached)
+        try apply(&account)
+        account.modified_date = Date()
+        try account.validateOTP()
+        try update(account, replacing: row)
+    }
+
+    func reorder(_ ids: [String]) throws {
+        let rows = try liveCopies()
+        guard rows.count == ids.count, Set(ids) == Set(rows.map(\.id)) else {
+            hasFullSnapshot = false
+            scheduleRefresh()
+            throw AccountEditorError.changed
+        }
+        let before = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) })
+        let cached = Dictionary(uniqueKeysWithValues: lastAccounts.map { ($0.id, $0) })
+        let now = Date()
+        var changes: [AccountData] = []
+        for (index, id) in ids.enumerated() {
+            guard let row = before[id] else { throw AccountEditorError.changed }
+            var account = try decoded(row, using: cached)
+            if account.sortOrder == index { continue }
+            account.sortOrder = index
+            account.modified_date = now
+            changes.append(account)
+        }
+        try importAll(changes, originals: before)
+    }
+
+    func delete(id: String, replacing original: AccountRecord? = nil) throws {
         guard activeSession != nil else { throw AccountEditorError.locked }
-        guard var record = try storage.account(id: id) else { return }
-        record.accountData = Data()
-        record.iv = Data()
-        record.isDeleted = true
-        record.modifiedAt = Date()
-        record.needsSync = true
-        try storage.saveLocalChanges([record], origin: origin)
+        guard let before = original ?? cachedRows[id] else {
+            if try storage.account(id: id) == nil { return }
+            throw AccountEditorError.notFound
+        }
+        guard before.id == id else { throw AccountEditorError.changed }
+        let tombstone = AccountRecord(id: id, iv: Data(), accountData: Data(),
+                                      cipherVersion: before.cipherVersion, isDeleted: true, modifiedAt: Date())
+        try storage.saveLocalChanges([tombstone], checking: [id: before], origin: origin)
         cachedRows[id] = nil
         merge([], replacing: [id])
     }
 
     func previewImport(_ incoming: [AccountData]) throws -> ImportPreview {
-        guard let crypto else { throw AccountEditorError.locked }
+        guard crypto != nil else { throw AccountEditorError.locked }
         let rows = try storage.accounts()
         let plaintexts = Dictionary(uniqueKeysWithValues: lastAccounts.map { ($0.id, $0) })
-        let existing = try rows.filter(\.isLive).map { record in
-            if let cached = cachedRows[record.id], LegacyVaultSnapshot.matches(cached, record), let account = plaintexts[record.id] {
-                return account
-            }
-            didDecrypt?(1)
-            guard let account = AccountData(record: record, cm: crypto), account.id == record.id else { throw VaultUnlockError.incompleteVault }
-            return account
-        }
+        let existing = try rows.filter(\.isLive).map { try decoded($0, using: plaintexts) }
         for item in incoming { try item.validateOTP() }
         let plan = ImportPlan(incoming: incoming, existing: existing, deletedIDs: Set(rows.filter(\.isDeleted).map(\.id)))
         return ImportPreview(plan: plan, baseline: rows)
@@ -244,10 +287,12 @@ final class AccountRepository {
         if !preview.added.isEmpty || !updates.isEmpty { onChange?() }
     }
 
-    func importAll(_ accounts: [AccountData], expectedImportRows: [AccountRecord]? = nil) throws {
+    func importAll(_ accounts: [AccountData], expectedImportRows: [AccountRecord]? = nil,
+                   originals: [String: AccountRecord] = [:]) throws {
         guard crypto != nil else { throw VaultUnlockError.cryptoFailure }
         let records = try accounts.map { try sealed($0) }
-        try storage.saveLocalChanges(records, expectedImportRows: expectedImportRows, origin: origin)
+        try storage.saveLocalChanges(records, expectedImportRows: expectedImportRows,
+                                     checking: expectedImportRows == nil ? originals : nil, origin: origin)
         for row in records { cachedRows[row.id] = row }
         merge(accounts, replacing: Set(accounts.map(\.id)))
     }
@@ -305,7 +350,14 @@ final class AccountRepository {
         }
         guard !updates.isEmpty else { return }
         let originals = Dictionary(uniqueKeysWithValues: copies.filter { staleIDs.contains($0.id) }.map { ($0.id, $0) })
-        try? storage.applyUpdates(updates, replacing: originals, origin: origin)
+        do {
+            try storage.applyUpdates(updates, replacing: originals, origin: origin)
+            for update in updates {
+                guard let row = try storage.account(id: update.id),
+                      row.iv == update.iv, row.accountData == update.accountData else { continue }
+                cachedRows[row.id] = row
+            }
+        } catch { /* A later refresh will retry this optional upgrade. */ }
     }
 
     nonisolated private static func decrypt(_ copies: [AccountRecord], dek: Data, legacy: Data?) -> (accounts: [AccountData], failed: Set<String>) {

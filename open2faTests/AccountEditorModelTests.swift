@@ -3,6 +3,69 @@ import XCTest
 
 @MainActor
 final class AccountEditorModelTests: AppTestCase {
+    func testPinAndIncrementUseTheLatestDiskRow() async throws {
+        let path = env.folder.appendingPathComponent("account-edits.store")
+        func open() -> VaultStore {
+            VaultStore(inMemory: false, url: path, legacyRealmURL: env.folder.appendingPathComponent("absent.realm"),
+                       defaults: env.defaults).start()
+        }
+        let store = open()
+        let session = try TestVault.fastSession(storage: store)
+        let repository = AccountRepository(storage: store)
+        let other = AccountRepository(storage: store)
+        repository.resume(session)
+        other.resume(session)
+        var account = Sample.hotp(counter: 1)
+        try repository.add(account)
+        let list = CodesListModel(clock: SystemClock())
+        list.apply(repository)
+        let editor = AccountEditorModel(repository: repository, codes: list)
+        try await other.refresh()
+        account.counter = 25
+        account.tags = ["New"]
+        try other.update(account)
+        try editor.setFavorite(id: account.id, true)
+        let reopened = AccountRepository(storage: open())
+        reopened.resume(session)
+        let pinned = try XCTUnwrap(reopened.account(id: account.id))
+        XCTAssertEqual(pinned.counter, 25)
+        XCTAssertEqual(pinned.tags, ["New"])
+        XCTAssertTrue(pinned.isFavorite)
+        try editor.advanceHOTP(id: account.id)
+        try editor.advanceHOTP(id: account.id)
+        XCTAssertEqual(try repository.account(id: account.id)?.counter, 27)
+    }
+
+    func testStaleFormAndReorderNeverOverwriteAnotherSecretOrDeletion() async throws {
+        let original = Sample.hotp()
+        let second = Sample.totp()
+        let app = try await TestVault.unlockedApp(env: env, accounts: [original, second])
+        let editor = try XCTUnwrap(app.editor)
+        let firstRow = try XCTUnwrap(app.codes.codes.first { $0.id == original.id }?.source)
+        let header = try XCTUnwrap(env.storage.vaultHeader())
+        let peer = AccountRepository(storage: env.storage)
+        peer.resume(VaultSession(dek: Data(repeating: 0x11, count: 32), legacyKey: nil, header: header))
+        try await peer.refresh()
+        var newer = original
+        newer.secret = Sample.rfcSecret
+        newer.tags = ["fresh"]
+        try peer.update(newer)
+        XCTAssertThrowsError(try editor.advanceHOTP(id: original.id))
+        try editor.move(idsInOrder: [second.id, original.id])
+        let current = try XCTUnwrap(peer.account(id: original.id))
+        XCTAssertEqual(current.secret, newer.secret)
+        XCTAssertEqual(current.tags, newer.tags)
+        XCTAssertThrowsError(try editor.edit(original, replacing: firstRow))
+        XCTAssertThrowsError(try editor.delete(id: original.id, replacing: firstRow))
+        try await peer.refresh()
+        try peer.delete(id: original.id)
+        let before = try env.storage.pendingAccounts()
+        XCTAssertThrowsError(try editor.move(idsInOrder: [original.id, second.id]))
+        XCTAssertThrowsError(try editor.setFavorite(id: original.id, true))
+        XCTAssertTrue(try XCTUnwrap(env.storage.account(id: original.id)).isDeleted)
+        XCTAssertEqual(try env.storage.pendingAccounts().sorted { $0.id < $1.id }, before.sorted { $0.id < $1.id })
+    }
+
     func testAddValidation() async throws {
         let app = try await TestVault.unlockedApp(env: env)
         let editor = try XCTUnwrap(app.editor)
