@@ -13,7 +13,11 @@ class ImportViewModel: ObservableObject {
     
     @Published var alertObject: AlertObject? = nil
     @Published var isEnableLocalKeyChain: Bool = true
-    @Published var enteredPassword = String()
+    @Published var enteredPassword = String() {
+        didSet {
+            if !VaultCryptography.passwordsMatch(oldValue, enteredPassword) { invalidatePreview() }
+        }
+    }
     @Published var showImportAction = false
     /// When true, accounts are merged into the already open vault.
     var mergeIntoOpenVault = false
@@ -21,15 +25,34 @@ class ImportViewModel: ObservableObject {
     @Published private var prepared: VaultImport.Prepared?
     var pendingPreview: ImportPreview? {
         guard previewGeneration == app.presentationGeneration else { return nil }
-        return prepared?.preview
+        return resolved
     }
-    @Published var selectedUpdates = Set<String>()
+    @Published var selectedUpdates = Set<String>() {
+        didSet { resolved = prepared?.preview.resolving(selectedUpdates) }
+    }
+    private var resolved: ImportPreview?
+    private var inputVersion = UUID()
+    private var committing = false
+
+    func invalidatePreview() {
+        inputVersion = UUID()
+        prepared = nil
+        previewGeneration = nil
+        selectedUpdates = []
+        newVaultPassword = ""
+        newVaultConfirmation = ""
+        if !committing { working = false }
+    }
     @Published var newVaultPassword = ""
     @Published var newVaultConfirmation = ""
     @Published private(set) var working = false
     private var previewGeneration: UUID?
 
-    init(app: AppModel) { self.app = app }
+    private let afterReading: @MainActor () async -> Void
+    init(app: AppModel, afterReading: @escaping @MainActor () async -> Void = {}) {
+        self.app = app
+        self.afterReading = afterReading
+    }
 
     var needsNewPassword: Bool {
         !mergeIntoOpenVault && PasswordPolicy.rejectionReason(enteredPassword) != nil
@@ -37,20 +60,26 @@ class ImportViewModel: ObservableObject {
 
     var canConfirm: Bool {
         guard pendingPreview != nil, !working else { return false }
-        if !mergeIntoOpenVault && (needsNewPassword || !newVaultPassword.isEmpty) {
-            return newVaultPassword == newVaultConfirmation && PasswordPolicy.rejectionReason(newVaultPassword) == nil
+        if !mergeIntoOpenVault && (needsNewPassword || !newVaultPassword.isEmpty || !newVaultConfirmation.isEmpty) {
+            return VaultCryptography.passwordsMatch(newVaultPassword, newVaultConfirmation) && PasswordPolicy.rejectionReason(newVaultPassword) == nil
         }
         return true
     }
 
     func fileImportHandler(_ result: Result<URL, any Error>) {
-        guard !working else { return }
-        prepared = nil
+        guard !committing else { return }
+        invalidatePreview()
         do {
             let importer = try app.importService(merge: mergeIntoOpenVault)
             switch try importer.readFile(result.get()) {
             case .plaintext(let data): accept(try importer.prepare(plaintext: data))
-            case .backup(let data): Task { await importData(data) }
+            case .backup(let data):
+                let version = inputVersion
+                let generation = app.presentationGeneration
+                Task {
+                    guard version == inputVersion, generation == app.presentationGeneration else { return }
+                    await importData(data)
+                }
             }
         } catch let error as TransferError { showError(error) }
         catch { showError(.readFailed) }
@@ -61,33 +90,41 @@ class ImportViewModel: ObservableObject {
     }
 
     func importData(_ data: Data) async {
-        guard !working else { return }
-        working = true
-        prepared = nil
-        defer { working = false }
+        guard !committing else { return }
+        invalidatePreview()
+        let version = inputVersion
         let generation = app.presentationGeneration
+        working = true
+        defer { if version == inputVersion { working = false } }
         do {
             let importer = try app.importService(merge: mergeIntoOpenVault)
             let input = try await importer.prepare(backup: data, password: enteredPassword)
-            guard generation == app.presentationGeneration else { throw AccountEditorError.locked }
+            await afterReading()
+            guard version == inputVersion, generation == app.presentationGeneration else { return }
             accept(input)
-        } catch BackupReadError.wrongFormat { showError(.wrongFormat) }
-        catch BackupReadError.unsupportedVersion { showError(.unsupportedVersion) }
-        catch BackupReadError.tooLarge { showError(.tooLarge) }
-        catch BackupReadError.wrongPassword { showError(.wrongPassword) }
-        catch { alertObject = .init(title: String(localized: "Error"), message: error.localizedDescription) }
+        } catch {
+            guard version == inputVersion, generation == app.presentationGeneration else { return }
+            switch error {
+            case BackupReadError.wrongFormat: showError(.wrongFormat)
+            case BackupReadError.unsupportedVersion: showError(.unsupportedVersion)
+            case BackupReadError.tooLarge: showError(.tooLarge)
+            case BackupReadError.wrongPassword: showError(.wrongPassword)
+            default: alertObject = .init(title: String(localized: "Error"), message: error.localizedDescription)
+            }
+        }
     }
 
     private func accept(_ input: VaultImport.Prepared) {
         previewGeneration = app.presentationGeneration
-        selectedUpdates = []
         prepared = input
+        selectedUpdates = []
     }
 
     func confirmImport() async {
         guard let prepared, canConfirm else { return }
+        committing = true
         working = true
-        defer { working = false }
+        defer { committing = false; working = false }
         do {
             guard let generation = previewGeneration, app.presentationGeneration == generation else { throw AccountEditorError.locked }
             let importer = try app.importService(merge: mergeIntoOpenVault)
@@ -104,11 +141,14 @@ class ImportViewModel: ObservableObject {
             message += "\n" + String(format: String(localized: "Updated accounts: %d"), result.updated)
             message += "\n" + String(format: String(localized: "Skipped accounts: %d"), result.skipped)
             if prepared.isLegacy { message += "\n" + String(localized: "This backup used obsolete MD5 encryption and was re-encrypted.") }
-            self.prepared = nil
+            invalidatePreview()
             enteredPassword = ""
             newVaultPassword = ""
             newVaultConfirmation = ""
             alertObject = .init(title: String(localized: "Imported"), message: message, isSuccessful: true)
+        } catch TransferError.importChanged {
+            invalidatePreview()
+            alertObject = .init(title: String(localized: "Error"), message: TransferError.importChanged.localizedDescription)
         } catch let error as VaultUnlockError { alertObject = .init(title: String(localized: "Error"), message: error.userFacingMessage) }
         catch { alertObject = .init(title: String(localized: "Error"), message: error.localizedDescription) }
     }

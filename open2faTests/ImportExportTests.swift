@@ -3,6 +3,102 @@ import XCTest
 
 @MainActor
 final class ImportExportTests: AppTestCase {
+    func testChoiceRecomputesCountsAndRetainsOtherSecret() async throws {
+        let local = Sample.totp()
+        let app = try await TestVault.unlockedApp(env: env, accounts: [local])
+        var replacement = local
+        replacement.secret = Sample.rfcSecret
+        let separate = Sample.totp()
+        let file = try await BackupWriter.seal(accounts: [separate, replacement], password: TestVault.password)
+        let model = ImportViewModel(app: app)
+        model.mergeIntoOpenVault = true
+        model.enteredPassword = TestVault.password
+        await model.importData(try JSONEncoder().encode(file))
+        XCTAssertEqual(model.pendingPreview?.plan.omitted, 2)
+        model.selectedUpdates = [local.id]
+        XCTAssertEqual(model.pendingPreview?.added.map(\.id), [separate.id])
+        XCTAssertEqual(model.pendingPreview?.plan.omitted, 0)
+        model.selectedUpdates = []
+        XCTAssertEqual(model.pendingPreview?.added.count, 0)
+        model.selectedUpdates = [local.id]
+        await model.confirmImport()
+        XCTAssertTrue(model.alertObject?.isSuccessful == true)
+        XCTAssertEqual(app.codes.accountData.count, 2)
+        XCTAssertEqual(app.codes.accountData(id: separate.id)?.secret, local.secret)
+    }
+
+    func testInterruptedMergeRetriesOnceAcrossDiskRestart() throws {
+        let path = env.folder.appendingPathComponent("retry.store")
+        func open(fail: Bool) -> VaultStore {
+            VaultStore(inMemory: false, url: path, legacyRealmURL: env.folder.appendingPathComponent("absent.realm"),
+                       defaults: env.defaults) { point in
+                if fail && point == .commitImport { throw CocoaError(.fileWriteOutOfSpace) }
+            }.start()
+        }
+        let first = open(fail: true)
+        let session = try TestVault.fastSession(storage: first)
+        let repo = AccountRepository(storage: first)
+        repo.resume(session)
+        let items = [Sample.hotp(), Sample.totp()]
+        XCTAssertThrowsError(try repo.commitImport(repo.previewImport(items), confirmedUpdates: []))
+        let retry = AccountRepository(storage: open(fail: false))
+        retry.resume(session)
+        let full = try retry.previewImport(items)
+        XCTAssertEqual(full.added.count, 2)
+        try retry.commitImport(full, confirmedUpdates: [])
+        let last = AccountRepository(storage: open(fail: false))
+        last.resume(session)
+        let repeated = try last.previewImport(items)
+        XCTAssertTrue(repeated.added.isEmpty)
+        XCTAssertTrue(repeated.plan.updates.isEmpty)
+        XCTAssertEqual(repeated.skipped, 2)
+    }
+
+    func testReplacingSecretMustNotDiscardUniqueIncomingRow() async throws {
+        let local = Sample.totp()
+        var updated = local
+        updated.secret = Sample.rfcSecret
+        let separate = Sample.totp()
+        let app = try await TestVault.unlockedApp(env: env, accounts: [local])
+        let editor = try XCTUnwrap(app.editor)
+        let plan = try editor.previewImport([updated, separate])
+        try editor.commitImport(plan, confirmedUpdates: [local.id])
+        XCTAssertEqual(app.codes.accountData.count, 2)
+        XCTAssertTrue(app.codes.accountData.contains { $0.secret == local.secret })
+    }
+
+    func testBackupPasswordEditMustInvalidatePreview() async throws {
+        let app = AppModel(dependencies: env.dependencies)
+        let model = ImportViewModel(app: app)
+        let file = try await BackupWriter.seal(accounts: [Sample.totp()], password: TestVault.password)
+        model.isEnableLocalKeyChain = false
+        model.enteredPassword = TestVault.password
+        await model.importData(try JSONEncoder().encode(file))
+        XCTAssertTrue(model.canConfirm)
+        model.enteredPassword = "another unintended password"
+        await model.confirmImport()
+        XCTAssertFalse(model.canConfirm)
+        XCTAssertNil(model.pendingPreview)
+        XCTAssertNil(try env.storage.vaultHeader())
+        XCTAssertTrue(try env.storage.accounts().isEmpty)
+    }
+
+    func testPasswordChangeWhileReadingCannotResurrectOldPreview() async throws {
+        let gate = TestGate()
+        let model = ImportViewModel(app: AppModel(dependencies: env.dependencies)) { await gate.pause() }
+        let file = try await BackupWriter.seal(accounts: [Sample.totp()], password: TestVault.password)
+        model.enteredPassword = TestVault.password
+        let data = try JSONEncoder().encode(file)
+        let task = Task { await model.importData(data) }
+        await gate.waitForArrival()
+        model.enteredPassword = "another password"
+        model.enteredPassword = TestVault.password
+        gate.release()
+        await task.value
+        XCTAssertNil(model.pendingPreview)
+        XCTAssertFalse(model.canConfirm)
+    }
+
     func testSelectingTwoFASFilePreviewsAndImportsWithoutBackupPassword() async throws {
         let app = try await TestVault.unlockedApp(env: env)
         let model = ImportViewModel(app: app)

@@ -14,14 +14,14 @@ struct OnboardingPasswordView: View {
     }
 
     private var mismatchError: String? {
-        guard !vm.enteredPasswordSecond.isEmpty, vm.enteredPassword != vm.enteredPasswordSecond else {
+        guard !vm.enteredPasswordSecond.isEmpty, !VaultCryptography.passwordsMatch(vm.enteredPassword, vm.enteredPasswordSecond) else {
             return nil
         }
         return String(localized: "Passwords don't match")
     }
 
     private var canContinue: Bool {
-        evaluation.isValid && vm.enteredPassword == vm.enteredPasswordSecond && !vm.enteredPassword.isEmpty
+        evaluation.isValid && VaultCryptography.passwordsMatch(vm.enteredPassword, vm.enteredPasswordSecond) && !vm.enteredPassword.isEmpty
     }
 
     var body: some View {

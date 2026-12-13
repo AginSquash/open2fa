@@ -282,7 +282,8 @@ final class AccountRepository {
     }
 
     func commitImport(_ preview: ImportPreview, confirmedUpdates: Set<String>) throws {
-        let updates = preview.plan.updates.filter { confirmedUpdates.contains($0.id) }
+        let preview = try preview.validated(confirmedUpdates)
+        let updates = preview.plan.accepted
         try importAll(preview.added + updates, expectedImportRows: preview.baseline)
         if !preview.added.isEmpty || !updates.isEmpty { onChange?() }
     }

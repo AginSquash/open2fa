@@ -34,7 +34,7 @@ class LoginViewModel: ObservableObject {
     var isDisableLoginButton: Bool {
         if needsRecovery || enteredPassword.isEmpty || isUnlocking { return true }
         if isFirstRun {
-            if enteredPassword != enteredPasswordSecond { return true }
+            if !VaultCryptography.passwordsMatch(enteredPassword, enteredPasswordSecond) { return true }
             if PasswordPolicy.rejectionReason(enteredPassword) != nil { return true }
         }
         return false

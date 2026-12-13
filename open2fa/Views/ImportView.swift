@@ -2,6 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ImportView: View {
+    private let app: AppModel
     @Environment(\.dismiss) private var dismiss
     @StateObject private var model: ImportViewModel
     let importedSuccessfully: (Bool) -> Void
@@ -9,6 +10,7 @@ struct ImportView: View {
     @FocusState private var passwordFocused: Bool
 
     init(app: AppModel, merge: Bool = false, fileURL: URL? = nil, importedSuccessfully: @escaping (Bool) -> Void) {
+        self.app = app
         let model = ImportViewModel(app: app)
         model.mergeIntoOpenVault = merge
         _model = StateObject(wrappedValue: model)
@@ -49,6 +51,9 @@ struct ImportView: View {
             }
             .scrollDismissesKeyboard(.interactively)
         }
+        .disabled(model.working)
+        .onChange(of: fileURL) { _, _ in model.invalidatePreview() }
+        .onChange(of: app.presentationGeneration) { _, _ in model.invalidatePreview() }
         .navigationTitle("Import")
         .navigationBarTitleDisplayMode(.inline)
         .tint(CalmColor.ink)
@@ -133,11 +138,17 @@ struct ImportView: View {
                             .foregroundStyle(CalmColor.secondary)
                     }
 
-                    Text("Skipped accounts: \(preview.skipped + preview.plan.blocked.count + model.invalidRows)")
+                    Text("Skipped accounts: \(preview.plan.omitted + model.invalidRows)")
                         .font(.footnote)
                         .foregroundStyle(CalmColor.secondary)
 
+                    Text(String(format: String(localized: "Updated accounts: %d"), preview.plan.accepted.count))
+                        .font(.footnote)
+
                     if !preview.plan.blocked.isEmpty {
+                        ForEach(Array(preview.plan.blocked.enumerated()), id: \.offset) { _, account in
+                            Text(label(account)).font(.footnote)
+                        }
                         Text("Conflicting copies or previously deleted accounts were skipped.")
                             .font(.caption)
                             .foregroundStyle(CalmColor.secondary)
@@ -177,7 +188,11 @@ struct ImportView: View {
         VStack(alignment: .leading, spacing: 12) {
             CalmSectionHeader("New vault")
 
-            Text("Use the backup password for the new vault, or choose a new password.")
+            Text(model.needsNewPassword
+                 ? String(localized: "Choose a stronger password for the new vault. The backup password only unlocks this file.")
+                 : model.newVaultPassword.isEmpty
+                    ? String(localized: "The new vault will use the backup password. Fill in both fields to change it.")
+                    : String(localized: "The new vault will use the new password below."))
                 .font(.footnote)
                 .foregroundStyle(CalmColor.secondary)
                 .padding(.horizontal, 4)
@@ -198,6 +213,10 @@ struct ImportView: View {
                 isSecure: true
             )
 
+            if !model.newVaultConfirmation.isEmpty &&
+                !VaultCryptography.passwordsMatch(model.newVaultPassword, model.newVaultConfirmation) {
+                Text("Passwords don't match").font(.footnote).foregroundStyle(CalmColor.expiring)
+            }
             CalmCard(contentPadding: EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16)) {
                 Toggle(isOn: $model.isEnableLocalKeyChain) {
                     Label("Enable FaceID / TouchID", systemImage: "faceid")

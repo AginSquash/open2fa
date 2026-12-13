@@ -15,12 +15,12 @@ struct ChangePasswordView: View {
     private enum Field { case current, new, confirm }
 
     private var mismatchError: String? {
-        guard !confirm.isEmpty, newPassword != confirm else { return nil }
+        guard !confirm.isEmpty, !VaultCryptography.passwordsMatch(newPassword, confirm) else { return nil }
         return String(localized: "Passwords don't match")
     }
 
     private var canSubmit: Bool {
-        !(working || current.isEmpty || newPassword != confirm || PasswordPolicy.rejectionReason(newPassword) != nil)
+        !(working || current.isEmpty || !VaultCryptography.passwordsMatch(newPassword, confirm) || PasswordPolicy.rejectionReason(newPassword) != nil)
     }
 
     var body: some View {

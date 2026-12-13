@@ -5,6 +5,39 @@ import CryptoSwift
 final class BackupTests: XCTestCase {
     private let password = "correct horse battery"
 
+    func testSelectionDeterminesFinalIdentityRegardlessOfFileOrder() {
+        let local = AccountData(id: "A", type: .HOTP, name: "test", issuer: "demo", secret: Data([1]), counter: 1)
+        var change = local
+        change.secret = Data([2])
+        for reverse in [false, true] {
+            for sameAsOld in [false, true] {
+                let b = AccountData(id: "B", type: .HOTP, name: local.name, issuer: local.issuer,
+                                    secret: sameAsOld ? local.secret : change.secret, counter: 25)
+                let preview = ImportPlan(incoming: reverse ? [b, change] : [change, b], existing: [local])
+                XCTAssertEqual(preview.added.map(\.id), sameAsOld ? [] : ["B"])
+                XCTAssertEqual(preview.omitted, sameAsOld ? 2 : 1)
+                let result = preview.resolving(["A"])
+                XCTAssertEqual(result.added.map(\.id), sameAsOld ? ["B"] : [])
+                XCTAssertEqual(result.accepted.first?.counter, sameAsOld ? 1 : 25)
+                XCTAssertEqual(result.added.first?.counter, sameAsOld ? 25 : nil)
+                XCTAssertEqual(result.added.count + result.accepted.count + result.omitted, 2)
+                XCTAssertEqual(result.resolving([]).added, preview.added)
+            }
+        }
+    }
+
+    func testPasswordConfirmationMatchesActualKeyBytes() async throws {
+        let a = "Caf\u{e9}-bridge-2026"
+        let b = "Cafe\u{301}-bridge-2026"
+        XCTAssertEqual(a, b)
+        XCTAssertFalse(VaultCryptography.passwordsMatch(a, b))
+        XCTAssertTrue(VaultCryptography.passwordsMatch(a, a))
+        let salt = Data(repeating: 1, count: 16)
+        let first = try await VaultCryptography.deriveKey(password: a, salt: salt, iterations: BackupWriter.iterations)
+        let second = try await VaultCryptography.deriveKey(password: b, salt: salt, iterations: BackupWriter.iterations)
+        XCTAssertNotEqual(first, second)
+    }
+
     func testFrozenBackups() async throws {
         let v8 = try await BackupReader.accounts(from: fixture("backup_v8.o2fa"), password: password)
         XCTAssertEqual(v8.map(\.id), ["golden-totp"])
@@ -133,7 +166,7 @@ final class BackupTests: XCTestCase {
         XCTAssertEqual(plan.skipped, 1)
         let renamedAlias = AccountData(id: "renamed-alias", type: .HOTP, name: old.name, issuer: old.issuer,
                                        secret: old.secret, counter: 23, created: created)
-        let renamed = ImportPlan(incoming: [renamedAlias, old], existing: [local])
+        let renamed = ImportPlan(incoming: [renamedAlias, old], existing: [local], confirmed: [local.id])
         XCTAssertTrue(renamed.added.isEmpty)
         XCTAssertEqual(renamed.updates.map(\.id), [local.id])
         XCTAssertEqual(renamed.updates.first?.counter, 23)

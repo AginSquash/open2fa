@@ -35,6 +35,11 @@ public enum VaultCryptoError: Error {
 
 // Separate callers supply their established account, key-wrapping and backup AAD.
 public enum VaultCryptography {
+    /// Match the exact representation consumed by the KDF, including combining marks.
+    public static func passwordsMatch(_ first: String, _ second: String) -> Bool {
+        first.utf8.elementsEqual(second.utf8)
+    }
+
     public static func randomBytes(_ count: Int) throws -> Data {
         guard count > 0 else { throw VaultCryptoError.randomFailed }
         var data = Data(count: count)

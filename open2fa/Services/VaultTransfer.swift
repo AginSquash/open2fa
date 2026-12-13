@@ -63,6 +63,16 @@ struct ImportPreview: Identifiable {
     let baseline: [AccountRecord]
     var added: [AccountData] { plan.added }
     var skipped: Int { plan.skipped }
+
+    func resolving(_ selection: Set<String>) -> Self {
+        Self(plan: plan.resolving(selection), baseline: baseline)
+    }
+
+    func validated(_ selection: Set<String>) throws -> Self {
+        let result = resolving(selection)
+        guard Set(result.plan.accepted.map(\.id)) == selection else { throw TransferError.importChanged }
+        return result
+    }
 }
 
 @MainActor
@@ -132,8 +142,8 @@ struct VaultImport {
 
     func commit(_ input: Prepared, confirmedUpdates: Set<String>, newVaultPassword: String, saveKey: Bool) async throws -> Result {
         guard input.vault == ObjectIdentifier(vault), input.generation == repository?.generation else { throw AccountEditorError.locked }
-        let preview = input.preview
-        let updates = preview.plan.updates.filter { confirmedUpdates.contains($0.id) }
+        let preview = try input.preview.validated(confirmedUpdates)
+        let updates = preview.plan.accepted
         let session: VaultSession?
         if let repository, let operation = input.generation {
             try repository.check(operation)
@@ -145,7 +155,7 @@ struct VaultImport {
             vault.preferences.set(saveKey, forKey: .storageLocalKeychainEnable)
         }
         return Result(session: session, added: preview.added.count, updated: updates.count,
-                      skipped: preview.skipped + preview.plan.blocked.count + preview.plan.updates.count - updates.count + input.invalidRows)
+                      skipped: preview.plan.omitted + input.invalidRows)
     }
 }
 

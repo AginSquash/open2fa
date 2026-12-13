@@ -424,3 +424,6 @@
 "Choose a card to inspect its details and secret key." = "Нажмите на карточку, чтобы открыть её детали и секретный ключ.";
 
 "The account changed. Reopen it to review the latest version." = "Аккаунт изменился. Откройте его заново, чтобы увидеть актуальные данные.";
+"Choose a stronger password for the new vault. The backup password only unlocks this file." = "Задайте более надёжный пароль для нового хранилища. Пароль копии подходит только для чтения этого файла.";
+"The new vault will use the backup password. Fill in both fields to change it." = "У нового хранилища будет пароль резервной копии. Чтобы задать другой пароль, заполните оба поля.";
+"The new vault will use the new password below." = "Хранилище будет открываться новым паролем, указанным ниже.";

@@ -420,3 +420,6 @@
 "Choose a card to inspect its details and secret key." = "Choose a card to inspect its details and secret key.";
 
 "The account changed. Reopen it to review the latest version." = "The account changed. Reopen it to review the latest version.";
+"Choose a stronger password for the new vault. The backup password only unlocks this file." = "Choose a stronger password for the new vault. The backup password only unlocks this file.";
+"The new vault will use the backup password. Fill in both fields to change it." = "The new vault will use the backup password. Fill in both fields to change it.";
+"The new vault will use the new password below." = "The new vault will use the new password below.";
