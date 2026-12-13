@@ -407,6 +407,7 @@ extension InMemoryCloudGateway {
     }
 
     func reserve(_ job: CloudReplacement) async throws {
+        await beforeReserve?()
         try await checkAvailability(job.preview.account)
         try lock.withLock {
             if fence.owner == job.id { return }

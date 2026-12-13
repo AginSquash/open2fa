@@ -69,6 +69,9 @@ extension XCTestCase {
         }
         XCTAssertTrue(hasKeyboardFocus(element), "\(element.identifier) did not take keyboard focus")
         element.typeText(text)
+        if element.elementType == .secureTextField {
+            XCTAssertEqual((element.value as? String)?.count, text.count, "Unexpected password length in \(element.identifier)")
+        }
     }
 
     @MainActor
@@ -90,7 +93,8 @@ extension XCTestCase {
         let keyboard = app.keyboards.firstMatch
         for _ in 0..<8 {
             guard element.exists else { swipeForm(in: app, up: true); continue }
-            let bottom = keyboard.exists ? keyboard.frame.minY : app.frame.maxY
+            // XCTest reports the keyboard without its password / QuickType accessory.
+            let bottom = keyboard.exists ? keyboard.frame.minY - 52 : app.frame.maxY
             let center = element.frame.midY
             if center > 80, center < bottom - 8, element.isHittable { return }
             swipeForm(in: app, up: center >= bottom - 8)
@@ -106,7 +110,9 @@ extension XCTestCase {
 
     @MainActor
     private func hasKeyboardFocus(_ element: XCUIElement) -> Bool {
-        element.debugDescription.contains("Keyboard Focused")
+        // The full debug tree can mention a *different* focused field.
+        element.debugDescription.split(separator: "\n").first { $0.contains("Attributes:") }?
+            .contains("Keyboard Focused") == true
     }
 
     @MainActor

@@ -147,6 +147,7 @@ final class MoreUITests: XCTestCase {
         typeSecure("wrong password!!", into: app.secureTextFields[A11y.changeCurrent])
         typeSecure("correct horse battery", into: app.secureTextFields[A11y.changeNew])
         typeSecure("correct horse battery", into: app.secureTextFields[A11y.changeConfirm])
+        scrollTo(app.buttons[A11y.changeSubmit], in: app)
         app.buttons[A11y.changeSubmit].tap()
         XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 15))
         app.alerts.buttons["OK"].tap()

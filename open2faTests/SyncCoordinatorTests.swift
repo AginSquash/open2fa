@@ -22,7 +22,7 @@ final class SyncCoordinatorTests: AppTestCase {
         XCTAssertTrue(try env.storage.accounts().allSatisfy(\.needsSync))
     }
 
-    func testNewRowIsScheduledWithoutRestartAndLateSaveLeavesDeletePending() throws {
+    func testNewRowIsScheduledWithoutRestartAndLateSaveLeavesDeletePending() async throws {
         var session = try TestVault.fastSession(storage: env.storage)
         session.header.authenticate(dek: session.dek)
         try env.storage.saveVaultHeader(session.header)
@@ -39,15 +39,24 @@ final class SyncCoordinatorTests: AppTestCase {
             notification.userInfo?[VaultStore.pendingIDsKey] as? [String] == [account.id]
         }
         try repository.add(account)
-        wait(for: [wake], timeout: 1)
+        await fulfillment(of: [wake], timeout: 1)
         let sent = try XCTUnwrap(outgoing.record(for: account.id))
         try inbox.receive(modifications: [sent], deletions: [], scope: binding.stateIdentifier, session: session)
         let reader = AccountRepository(storage: peer)
         reader.bind(session) {}
         XCTAssertEqual(try reader.account(id: account.id)?.name, account.name)
 
+        let response = TestGate()
+        let acknowledgement = Task {
+            await response.pause()
+            return try outgoing.saved(sent)
+        }
+        await response.waitForArrival()
+        defer { response.release() }
         try repository.delete(id: account.id)
-        XCTAssertTrue(try outgoing.saved(sent))
+        response.release()
+        let stillPending = try await acknowledgement.value
+        XCTAssertTrue(stillPending)
         let tombstone = try XCTUnwrap(outgoing.record(for: account.id))
         XCTAssertFalse(try outgoing.saved(tombstone))
         XCTAssertTrue(try env.storage.pendingAccounts().isEmpty)

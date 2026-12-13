@@ -215,17 +215,17 @@ final class AccountRepositoryTests: AppTestCase {
     }
     func testCloseRevokesInFlightRefreshAndPlaintextExport() async throws {
         let session = try TestVault.fastSession(storage: env.storage)
-        var waiters: [CheckedContinuation<Void, Never>] = []
+        let gate = TestGate()
         let repository = AccountRepository(storage: env.storage, afterDecryption: {
-            await withCheckedContinuation { waiters.append($0) }
+            await gate.pause()
         })
         repository.resume(session)
         try repository.add(Sample.totp())
         let refresh = Task { try await repository.refresh() }
         let export = Task { try await repository.liveAccounts() }
-        await waitUntil { waiters.count == 2 }
+        await gate.waitForArrival(count: 2)
         repository.close()
-        for waiter in waiters { waiter.resume() }
+        gate.release()
 
         let published = try await refresh.value
         XCTAssertNil(published)
@@ -239,20 +239,20 @@ final class AccountRepositoryTests: AppTestCase {
 
     func testEditDuringDecryptionTriggersAnotherRead() async throws {
         let session = try TestVault.fastSession(storage: env.storage)
-        var pause: CheckedContinuation<Void, Never>?
+        let gate = TestGate()
         var readCount = 0
         let repository = AccountRepository(storage: env.storage, afterDecryption: {
             readCount += 1
-            if readCount == 1 { await withCheckedContinuation { pause = $0 } }
+            await gate.pause()
         })
         repository.resume(session)
         var account = Sample.totp()
         try repository.add(account)
         let refresh = Task { try await repository.refresh() }
-        await waitUntil { pause != nil }
+        await gate.waitForArrival()
         account.name = "updated during decryption"
         try repository.update(account)
-        pause?.resume()
+        gate.release()
         _ = try await refresh.value
         XCTAssertEqual(readCount, 2)
         XCTAssertEqual(repository.lastAccounts, [account])

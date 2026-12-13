@@ -233,6 +233,9 @@ final class InMemoryCloudGateway: CloudGateway, @unchecked Sendable {
     var fence = CloudFenceState()
     var headMarker: CloudHeadMarker?
     var replacementRows: [String: AccountRecord] = [:]
+    var beforeReserve: (@MainActor @Sendable () async -> Void)?
+    var beforeHeaderRead: (@MainActor @Sendable () async -> Void)?
+    var beforeHeaderReply: (@MainActor @Sendable () async -> Void)?
     var replacementHook: (@MainActor @Sendable (CloudReplacement.Phase) async throws -> Void)?
     var header: VaultHeader?
     var publicData: [PublicEncryptData] = []
@@ -268,6 +271,7 @@ final class InMemoryCloudGateway: CloudGateway, @unchecked Sendable {
     }
 
     func fetchVaultHeader() async throws -> VaultHeader? {
+        await beforeHeaderRead?()
         try throwIfNeeded()
         return try lock.withLock {
             if headMarker?.finished == false { throw VaultUnlockError.headerConflict }
@@ -299,6 +303,7 @@ final class InMemoryCloudGateway: CloudGateway, @unchecked Sendable {
             guard headMarker == nil, self.header == expected else { throw VaultUnlockError.headerConflict }
             self.header = header
         }
+        await beforeHeaderReply?()
     }
 
     func fetchPublicEncryptData() async throws -> [PublicEncryptData] {
