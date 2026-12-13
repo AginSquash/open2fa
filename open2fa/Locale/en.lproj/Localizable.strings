@@ -454,3 +454,11 @@
 "Continue pending operation" = "Continue pending operation";
 "Your vault is saved. Biometric unlock could not be enabled. Use your password and try enabling biometrics in Preferences." = "Your vault is saved. Biometric unlock could not be enabled. Use your password and try enabling biometrics in Preferences.";
 "The vault is locked. Sign in with your password." = "The vault is locked. Sign in with your password.";
+"Missing OTP settings" = "Missing OTP settings";
+"Invalid OTP settings" = "Invalid OTP settings";
+"Invalid OTP link" = "Invalid OTP link";
+"Missing or invalid secret" = "Missing or invalid secret";
+"Row %d — %@" = "Row %d — %@";
+"Duplicates: %d" = "Duplicates: %d";
+"Updates declined: %d" = "Updates declined: %d";
+"The QR code would change the name or issuer. Edit the label or use an encrypted backup." = "The QR code would change the name or issuer. Edit the label or use an encrypted backup.";

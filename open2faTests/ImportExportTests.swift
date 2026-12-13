@@ -3,6 +3,27 @@ import XCTest
 
 @MainActor
 final class ImportExportTests: AppTestCase {
+    func testDamagedForeignRowsAreReported() async throws {
+        let app = try await TestVault.unlockedApp(env: env)
+        let data = Data(#"{"services":[{"name":"One","secret":"MY======","otp":{"tokenType":"TOTP"}},{"name":"Two","secret":"MY======"}]}"#.utf8)
+        let importer = try app.importService(merge: true)
+        let preview = try importer.prepare(plaintext: data)
+        XCTAssertEqual(preview.preview.added.count, 1)
+        XCTAssertEqual(preview.invalidRows, 1)
+        XCTAssertEqual(preview.issues, [.init(id: 2, reason: .missingOTP)])
+        let invalid = Data(#"{"services":[{"secret":"MY======"}]}"#.utf8)
+        XCTAssertThrowsError(try importer.prepare(plaintext: invalid)) { error in
+            XCTAssertTrue(error is VaultImport.NoValidRows)
+            XCTAssertFalse(error.localizedDescription.contains("MY======"))
+        }
+        XCTAssertThrowsError(try importer.prepare(plaintext: Data("unrecognized".utf8))) { error in
+            guard case TransferError.wrongFormat = error else { return XCTFail("Expected wrong format") }
+        }
+        XCTAssertTrue(try env.storage.accounts().isEmpty)
+        let result = try await importer.commit(preview, confirmedUpdates: [], newVaultPassword: "", saveKey: false)
+        XCTAssertEqual(result.added + result.updated + result.skipped, 2)
+    }
+
     func testImportReportsCommittedRowsIfKeychainFails() async throws {
         let app = AppModel(dependencies: env.dependencies)
         let model = ImportViewModel(app: app)
@@ -314,6 +335,8 @@ final class ImportExportTests: AppTestCase {
         app.installPreviewSession(session)
         try app.editor?.add(name: "one", issuer: "", secret: Sample.secretBase32)
 
+        let previous = Date(timeIntervalSince1970: 345)
+        env.preferences.set(previous, for: .lastBackup)
         let exporter = ExportViewModel(app: app)
         exporter.passwordEntered = "wrong password!!"
         exporter.exportButtonAction()
@@ -324,17 +347,17 @@ final class ImportExportTests: AppTestCase {
         exporter.exportButtonAction()
         await waitUntil { exporter.encryptedFile != nil }
         XCTAssertTrue(exporter.showExportView)
-        XCTAssertNil(env.preferences.date(.lastBackup))
+        XCTAssertEqual(env.preferences.date(.lastBackup), previous)
         exporter.exportHandler(.failure(URLError(.cancelled)))
-        XCTAssertNil(env.preferences.date(.lastBackup))
+        XCTAssertEqual(env.preferences.date(.lastBackup), previous)
         exporter.exportButtonAction()
         await waitUntil { exporter.encryptedFile != nil }
         exporter.exportHandler(.failure(CocoaError(.fileWriteNoPermission)))
-        XCTAssertNil(env.preferences.date(.lastBackup))
+        XCTAssertEqual(env.preferences.date(.lastBackup), previous)
         exporter.exportButtonAction()
         await waitUntil { exporter.encryptedFile != nil }
         exporter.exportHandler(.success(env.folder))
         XCTAssertEqual(exporter.passwordEntered, "")
-        XCTAssertNotNil(env.preferences.date(.lastBackup))
+        XCTAssertNotEqual(env.preferences.date(.lastBackup), previous)
     }
 }

@@ -202,7 +202,7 @@ final class VaultTests: AppTestCase {
         XCTAssertNotNil(app.codes.codes.first { $0.name == "totp" }?.currentCode)
     }
 
-    func testGAuthMigrationKeepsDigitsAlgorithmAndSkipsHOTP() async throws {
+    func testGAuthMigrationKeepsDigitsAlgorithmAndHOTPCounter() async throws {
         _ = try await vault.unlock(password: password, saveKey: false, enforcePolicy: true)
         let secret = Data([0x48, 0x65, 0x6c, 0x6c, 0x6f, 0x21, 0xde, 0xad, 0xbe, 0xef])
         let totp = MigrationPayloadFixture.otp(
@@ -217,8 +217,10 @@ final class VaultTests: AppTestCase {
 
         let app = AppModel(dependencies: deps)
         try await app.unlock(password: password, saveKey: false, enforcePolicy: false)
-        let result = app.editor?.importFromGAuth(gauthString: url)
-        XCTAssertEqual(result, GAuthImportResult(imported: 2, skipped: 0, failed: 0))
+        let review = ImportViewModel(app: app)
+        try review.reviewGoogle(url)
+        XCTAssertEqual(review.pendingPreview?.added.count, 2)
+        await review.confirmImport()
 
         let row = try XCTUnwrap(app.codes.codes.first { $0.name == "sha" })
         XCTAssertEqual(row.digits, 8)

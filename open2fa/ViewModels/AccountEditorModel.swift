@@ -1,23 +1,6 @@
 import Foundation
 import GAuthDecrypt
 
-struct GAuthImportResult: Equatable {
-    var imported: Int
-    var skipped: Int
-    var failed: Int
-
-    var summary: String {
-        var lines = [String(format: String(localized: "Imported %d accounts"), imported)]
-        if skipped > 0 {
-            lines.append(String(format: String(localized: "Skipped %d duplicate accounts"), skipped))
-        }
-        if failed > 0 {
-            lines.append(String(localized: "Could not import the Google Authenticator QR code."))
-        }
-        return lines.joined(separator: "\n")
-    }
-}
-
 @MainActor
 @Observable
 final class AccountEditorModel {
@@ -79,18 +62,7 @@ final class AccountEditorModel {
         publish()
     }
 
-    func importFromGAuth(gauthString: String) -> GAuthImportResult {
-        do {
-            let accounts = try Self.googleAccounts(from: gauthString)
-            let preview = try previewImport(accounts)
-            try commitImport(preview)
-            return GAuthImportResult(imported: preview.added.count, skipped: accounts.count - preview.added.count, failed: 0)
-        } catch {
-            return GAuthImportResult(imported: 0, skipped: 0, failed: 1)
-        }
-    }
-
-    private static func googleAccounts(from text: String) throws -> [AccountData] {
+    static func googleAccounts(from text: String) throws -> [AccountData] {
         guard var url = URLComponents(string: text), url.scheme?.lowercased() == "otpauth-migration",
               url.host?.lowercased() == "offline", url.path.isEmpty, url.user == nil,
               url.password == nil, url.port == nil, url.fragment == nil else { throw TransferError.wrongFormat }

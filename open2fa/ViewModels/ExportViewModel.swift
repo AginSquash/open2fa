@@ -36,7 +36,7 @@ class ExportViewModel: ObservableObject {
                 let result = try await settings.exportBackup(password: password)
                 try settings.checkExportAuthorization(result.generation)
                 self.exportedCount = result.count
-                self.encryptedFile = O2FADocument(accountsFileStruct: result.file)
+                self.encryptedFile = try O2FADocument(data: result.data)
                 self.showExportView = true
             } catch TransferError.wrongPassword {
                 showError(.wrongPassword)

@@ -38,6 +38,28 @@ final class BackupTests: XCTestCase {
         XCTAssertNotEqual(first, second)
     }
 
+    func testExportValidatesFinalBytesAtReaderBoundary() throws {
+        let limit = BackupReader.byteLimit
+        for size in [limit - 1, limit] {
+            let bytes = Data(repeating: 1, count: size)
+            XCTAssertEqual(try BackupWriter.checked(bytes), bytes)
+        }
+        XCTAssertThrowsError(try BackupWriter.checked(Data(count: limit + 1))) {
+            XCTAssertEqual($0 as? BackupWriter.WriteError, .tooLarge)
+        }
+    }
+
+    func testOversizedEncryptedExportRefusesTwentyThousandRows() async throws {
+        let issuer = String(repeating: "s", count: 1050)
+        let rows = (0..<20_000).map {
+            AccountData(name: "row-\($0)", issuer: issuer, secret: Data(repeating: 6, count: 16))
+        }
+        do {
+            _ = try await BackupWriter.export(accounts: rows, password: password)
+            XCTFail("An oversized file must not reach the document picker")
+        } catch BackupWriter.WriteError.tooLarge { }
+    }
+
     func testFrozenBackups() async throws {
         let v8 = try await BackupReader.accounts(from: fixture("backup_v8.o2fa"), password: password)
         XCTAssertEqual(v8.map(\.id), ["golden-totp"])

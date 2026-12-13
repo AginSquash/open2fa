@@ -67,10 +67,12 @@ final class ModelTests: AppTestCase {
         XCTAssertEqual(LoginViewModel.errorType.from(.headerConflict).error, .vault)
     }
 
-    func testGAuthSummaryLineCount() {
-        XCTAssertEqual(GAuthImportResult(imported: 2, skipped: 0, failed: 0).summary.split(separator: "\n").count, 1)
-        XCTAssertEqual(GAuthImportResult(imported: 2, skipped: 1, failed: 0).summary.split(separator: "\n").count, 2)
-        XCTAssertEqual(GAuthImportResult(imported: 2, skipped: 1, failed: 3).summary.split(separator: "\n").count, 3)
+    func testForeignListKeepsLineNumbersAndHidesSecrets() throws {
+        let data = Data("otpauth://totp/A?secret=JBSWY3DPEHPK3PXP\n\nmalformed\n  otpauth://totp/B?secret=BAD! \n".utf8)
+        let decoded = try ForeignBackup.decode(data)
+        XCTAssertEqual(decoded.accounts.count, 1)
+        XCTAssertEqual(decoded.issues.map(\.id), [3, 4])
+        XCTAssertFalse(decoded.issues[1].message.contains("BAD"))
     }
 
     func testIssuerIcons() {
@@ -100,8 +102,8 @@ final class ModelTests: AppTestCase {
     func testDocumentAndPublicDataRoundTrip() throws {
         let header = PublicEncryptData(salt: "abc", iv_kvc: [1, 2], kvc: Data([3]), params: .legacy)
         let file = AccountsFileStruct(exportKDF: ExportKDF(iterations: 1, salt: "s"), iv: [9], accounts: Data([4]))
-        let document = O2FADocument(accountsFileStruct: file)
-        let data = try JSONEncoder().encode(document.accountsFileStruct)
+        let document = try O2FADocument(data: JSONEncoder().encode(file))
+        let data = document.data
         XCTAssertEqual(try JSONDecoder().decode(AccountsFileStruct.self, from: data).iv, [9])
 
         let record = header.record

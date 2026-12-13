@@ -3,6 +3,39 @@ import XCTest
 
 @MainActor
 final class AccountEditorModelTests: AppTestCase {
+    func testHigherCounterFromGoogleMustNotBeSilentlySkipped() async throws {
+        let account = Sample.hotp(counter: 1)
+        let app = try await TestVault.unlockedApp(env: env, accounts: [account])
+        let input = MigrationPayloadFixture.otp(secret: account.secret, name: account.name, issuer: account.issuer,
+                                                algorithm: 1, digits: 1, type: 1, counter: 25)
+        let url = MigrationPayloadFixture.url(accounts: [input])
+        let review = ImportViewModel(app: app)
+        try review.reviewGoogle(url)
+        let plan = try XCTUnwrap(review.pendingPreview?.plan)
+        XCTAssertEqual(plan.updates.first?.counter, 25)
+        XCTAssertEqual(plan.previousCounters[account.id], 1)
+        XCTAssertTrue(review.selectedUpdates.isEmpty)
+        XCTAssertEqual(plan.omitted, 1)
+        XCTAssertEqual(plan.skipped, 0)
+        await review.confirmImport()
+        XCTAssertEqual(app.codes.accountData.first?.counter, 1)
+        XCTAssertTrue(review.alertObject?.message.contains(String(format: String(localized: "Updates declined: %d"), 1)) == true)
+
+        try review.reviewGoogle(url)
+        review.selectedUpdates = [account.id]
+        await review.confirmImport()
+        XCTAssertEqual(app.codes.accountData.first?.counter, 25)
+        let older = MigrationPayloadFixture.otp(secret: account.secret, name: account.name, issuer: account.issuer,
+                                                algorithm: 1, digits: 1, type: 1, counter: 1)
+        try review.reviewGoogle(MigrationPayloadFixture.url(accounts: [older]))
+        XCTAssertEqual(review.pendingPreview?.plan.updates.count, 0)
+        XCTAssertEqual(review.pendingPreview?.skipped, 1)
+        await review.confirmImport()
+        XCTAssertTrue(review.alertObject?.message.contains(String(format: String(localized: "Duplicates: %d"), 1)) == true)
+        XCTAssertEqual(app.codes.accountData.first?.counter, 25)
+        XCTAssertEqual(try env.storage.accounts().count, 1)
+    }
+
     func testPinAndIncrementUseTheLatestDiskRow() async throws {
         let path = env.folder.appendingPathComponent("account-edits.store")
         func open() -> VaultStore {
@@ -141,18 +174,21 @@ final class AccountEditorModelTests: AppTestCase {
 
     func testGoogleBatchParsesNamedDataAndRejectsWholeInvalidBatch() async throws {
         let app = try await TestVault.unlockedApp(env: env)
-        let editor = try XCTUnwrap(app.editor)
         let valid = MigrationPayloadFixture.otp(secret: Sample.secret, name: "valid", issuer: "i", algorithm: 1, digits: 1, type: 2)
         let bad = MigrationPayloadFixture.otp(secret: Sample.secret, name: "invalid", issuer: "i", algorithm: 99, digits: 1, type: 2)
         let batch = MigrationPayloadFixture.url(accounts: [valid, bad])
         for url in [batch, "otpauth-migration://offline", "otpauth-migration://offline?data",
                     batch + "&data=abcd", batch.replacingOccurrences(of: "?data=", with: "?other="),
                     "otpauth-migration://offline?data=____", "otpauth-migration://offline?data=AA=="] {
-            XCTAssertEqual(editor.importFromGAuth(gauthString: url).failed, 1)
+            XCTAssertThrowsError(try app.importService(merge: true).prepare(google: url))
             XCTAssertTrue(try env.storage.accounts().isEmpty)
         }
         let named = MigrationPayloadFixture.url(accounts: [valid]).replacingOccurrences(of: "?data=", with: "?unused=bad&data=")
-        XCTAssertEqual(editor.importFromGAuth(gauthString: named).imported, 1)
+        let review = ImportViewModel(app: app)
+        try review.reviewGoogle(named)
+        XCTAssertEqual(review.pendingPreview?.added.count, 1)
+        XCTAssertTrue(try env.storage.accounts().isEmpty)
+        await review.confirmImport()
         XCTAssertEqual(try env.storage.accounts().count, 1)
     }
 
@@ -165,17 +201,19 @@ final class AccountEditorModelTests: AppTestCase {
         XCTAssertEqual(preview.skipped, 1)
         try editor.commitImport(editor.previewImport([]))
 
-        XCTAssertEqual(editor.importFromGAuth(gauthString: "garbage").failed, 1)
+        XCTAssertThrowsError(try app.importService(merge: true).prepare(google: "garbage"))
         let secret = Data([0x48, 0x65, 0x6c, 0x6c, 0x6f, 0x21, 0xde, 0xad, 0xbe, 0xef])
         let md5 = MigrationPayloadFixture.url(accounts: [MigrationPayloadFixture.otp(secret: secret, name: "m", issuer: "i", algorithm: 4, digits: 1, type: 2)])
-        XCTAssertEqual(editor.importFromGAuth(gauthString: md5).failed, 1)
+        XCTAssertThrowsError(try app.importService(merge: true).prepare(google: md5))
         let unspecified = MigrationPayloadFixture.url(accounts: [MigrationPayloadFixture.otp(secret: secret, name: "u", issuer: "i", algorithm: 1, digits: 1, type: 0)])
-        XCTAssertEqual(editor.importFromGAuth(gauthString: unspecified).failed, 1)
+        XCTAssertThrowsError(try app.importService(merge: true).prepare(google: unspecified))
         let digits = MigrationPayloadFixture.url(accounts: [
             MigrationPayloadFixture.otp(secret: secret, name: "six", issuer: "i", algorithm: 1, digits: 1, type: 2),
             MigrationPayloadFixture.otp(secret: Data(repeating: 0x12, count: 10), name: "eight", issuer: "i", algorithm: 1, digits: 2, type: 2)
         ])
-        _ = editor.importFromGAuth(gauthString: digits)
+        let review = ImportViewModel(app: app)
+        try review.reviewGoogle(digits)
+        await review.confirmImport()
 
         XCTAssertEqual(app.codes.accountData.first { $0.name == "six" }?.digits, 6)
         XCTAssertEqual(app.codes.accountData.first { $0.name == "eight" }?.digits, 8)

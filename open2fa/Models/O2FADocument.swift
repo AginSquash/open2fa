@@ -19,24 +19,20 @@ struct O2FADocument: FileDocument {
         [.o2fa]
     }
     
-    var accountsFileStruct: AccountsFileStruct
-    
-    init(accountsFileStruct: AccountsFileStruct) {
-        self.accountsFileStruct = accountsFileStruct
+    let data: Data
+
+    init(data: Data) throws {
+        guard data.count <= BackupReader.byteLimit else { throw TransferError.tooLarge }
+        self.data = data
     }
-    
+
     init(configuration: ReadConfiguration) throws {
-        guard let data = configuration.file.regularFileContents,
-              let accountsFileStruct = try? JSONDecoder().decode(AccountsFileStruct.self, from: data)
-            else {
-                throw CocoaError(.fileReadCorruptFile)
-        }
-        
-        self.accountsFileStruct = accountsFileStruct
+        guard let data = configuration.file.regularFileContents else { throw CocoaError(.fileReadCorruptFile) }
+        try self.init(data: data)
+        _ = try JSONDecoder().decode(AccountsFileStruct.self, from: data)
     }
-    
+
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        let encoded = try JSONEncoder().encode(accountsFileStruct)
-        return FileWrapper(regularFileWithContents: encoded)
+        FileWrapper(regularFileWithContents: data)
     }
 }

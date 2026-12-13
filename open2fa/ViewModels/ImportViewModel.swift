@@ -69,6 +69,16 @@ class ImportViewModel: ObservableObject {
         return true
     }
 
+    var issues: [ForeignBackup.Issue] { prepared?.issues ?? [] }
+    private(set) var isGoogle = false
+
+    func reviewGoogle(_ text: String) throws {
+        invalidatePreview()
+        isGoogle = true
+        mergeIntoOpenVault = true
+        accept(try app.importService(merge: true).prepare(google: text))
+    }
+
     func fileImportHandler(_ result: Result<URL, any Error>) {
         guard !committing else { return }
         invalidatePreview()
@@ -84,6 +94,8 @@ class ImportViewModel: ObservableObject {
                     await importData(data)
                 }
             }
+        } catch let error as VaultImport.NoValidRows {
+            alertObject = .init(title: String(localized: "Error"), message: error.localizedDescription)
         } catch let error as TransferError { showError(error) }
         catch { showError(.readFailed) }
     }
@@ -139,6 +151,12 @@ class ImportViewModel: ObservableObject {
             var message = String(format: String(localized: "Successfully imported %d accounts"), result.added)
             message += "\n" + String(format: String(localized: "Updated accounts: %d"), result.updated)
             message += "\n" + String(format: String(localized: "Skipped accounts: %d"), result.skipped)
+            if result.duplicates > 0 {
+                message += "\n" + String(format: String(localized: "Duplicates: %d"), result.duplicates)
+            }
+            if result.declined > 0 {
+                message += "\n" + String(format: String(localized: "Updates declined: %d"), result.declined)
+            }
             if prepared.isLegacy { message += "\n" + String(localized: "This backup used obsolete MD5 encryption and was re-encrypted.") }
             if let warning = result.quickUnlock.warning { message += "\n" + warning }
             // The import transaction succeeded. Never offer the same write again, even

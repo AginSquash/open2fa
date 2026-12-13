@@ -458,3 +458,11 @@
 "Continue pending operation" = "Продолжить незавершённую операцию";
 "Your vault is saved. Biometric unlock could not be enabled. Use your password and try enabling biometrics in Preferences." = "Хранилище сохранено. Включить биометрию не удалось. Войдите по паролю и попробуйте включить биометрию в настройках.";
 "The vault is locked. Sign in with your password." = "Хранилище заблокировано. Войдите по паролю.";
+"Missing OTP settings" = "Нет параметров OTP";
+"Invalid OTP settings" = "Неверные параметры OTP";
+"Invalid OTP link" = "Неверная ссылка OTP";
+"Missing or invalid secret" = "Нет секрета или он некорректен";
+"Row %d — %@" = "Строка %d — %@";
+"Duplicates: %d" = "Дубликатов — %d";
+"Updates declined: %d" = "Отклонено обновлений — %d";
+"The QR code would change the name or issuer. Edit the label or use an encrypted backup." = "При переносе через QR-код изменится имя или сервис. Измените подпись или используйте зашифрованную резервную копию.";

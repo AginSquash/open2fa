@@ -290,7 +290,7 @@ final class SettingsModelTests: AppTestCase {
         try app.editor?.add(name: "one", issuer: "", secret: Sample.secretBase32)
 
         let exported = try await XCTUnwrap(app.settings).exportBackup(password: TestVault.password)
-        let opened = try await BackupReader.accounts(from: JSONEncoder().encode(exported.file), password: TestVault.password)
+        let opened = try await BackupReader.accounts(from: exported.data, password: TestVault.password)
         XCTAssertEqual(opened.count, exported.count)
         XCTAssertNil(exportDeps.preferences.date(.lastBackup))
         app.settings?.backupFileSaved()

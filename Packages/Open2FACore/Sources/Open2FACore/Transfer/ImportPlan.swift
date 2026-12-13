@@ -7,6 +7,7 @@ public struct ImportPlan: Sendable {
     public private(set) var updates: [AccountData] = []
     public private(set) var blocked: [AccountData] = []
     public private(set) var skipped = 0
+    public private(set) var previousCounters: [String: UInt] = [:]
 
     private let incoming: [AccountData]
     private let existing: [AccountData]
@@ -79,6 +80,11 @@ public struct ImportPlan: Sendable {
                 updates.append(advance)
                 skipped -= 1
             }
+        }
+        for row in existing {
+            guard let index = updateIndex[row.id], Self.sameCounter(row, updates[index]),
+                  row.counter != updates[index].counter else { continue }
+            previousCounters[row.id] = row.counter
         }
     }
 

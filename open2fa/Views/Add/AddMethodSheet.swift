@@ -17,6 +17,7 @@ struct AddMethodSheet: View {
         case manual
         case confirm(ConfirmPayload)
         case importBackup
+        case google
     }
 
     @Environment(AppModel.self) private var app
@@ -31,7 +32,7 @@ struct AddMethodSheet: View {
     @State private var hasClipboardContent = false
     @State private var alertTitle = ""
     @State private var alertMessage: String?
-    @State private var dismissAfterAlert = false
+    @State private var googleReview: ImportViewModel?
 
     private var supportsCameraScanner: Bool {
         #if os(iOS) && !targetEnvironment(macCatalyst)
@@ -71,6 +72,10 @@ struct AddMethodSheet: View {
                     ManualEntryView(onSaved: { dismiss() })
                 case .confirm(let payload):
                     ConfirmAccountView(parsed: payload.url, onSaved: { dismiss() })
+                case .google:
+                    if let googleReview {
+                        ImportView(app: app, merge: true, review: googleReview) { _ in dismiss() }
+                    }
                 case .importBackup:
                     ImportView(app: app, merge: true) { succeeded in
                         if succeeded { dismiss() }
@@ -84,6 +89,7 @@ struct AddMethodSheet: View {
             hasClipboardContent = UIPasteboard.general.hasStrings || UIPasteboard.general.hasImages
         }
         .onChange(of: path.isEmpty) { _, isEmpty in
+            if isEmpty { googleReview = nil }
             selectedDetent = isEmpty ? .medium : .large
         }
         .fullScreenCover(isPresented: $showScanner) {
@@ -126,10 +132,7 @@ struct AddMethodSheet: View {
         }
         .alert(alertTitle, isPresented: Binding(get: { alertMessage != nil }, set: { if !$0 { alertMessage = nil } })) {
             Button("OK", role: .cancel) {
-                let shouldDismiss = dismissAfterAlert
                 alertMessage = nil
-                dismissAfterAlert = false
-                if shouldDismiss { dismiss() }
             }
         } message: {
             Text(alertMessage ?? "")
@@ -297,12 +300,14 @@ struct AddMethodSheet: View {
     private func handleScannedOrPastedText(_ raw: String) {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if URLComponents(string: trimmed)?.scheme?.lowercased() == "otpauth-migration" {
-            let result = app.editor?.importFromGAuth(gauthString: trimmed) ?? GAuthImportResult(imported: 0, skipped: 0, failed: 1)
-            dismissAfterAlert = result.failed == 0
-            showAlert(
-                title: result.failed == 0 ? String(localized: "Imported") : String(localized: "Error"),
-                message: result.summary
-            )
+            do {
+                let review = ImportViewModel(app: app)
+                try review.reviewGoogle(trimmed)
+                googleReview = review
+                path.append(.google)
+            } catch {
+                showAlert(title: String(localized: "Error"), message: String(localized: "Could not import the Google Authenticator QR code."))
+            }
             return
         }
         do {

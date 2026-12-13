@@ -43,11 +43,13 @@ struct VaultAuthorization {
         return account
     }
 
-    func exportBackup(password: String) async throws -> (file: AccountsFileStruct, count: Int, generation: UUID) {
+    func exportBackup(password: String) async throws -> (data: Data, count: Int, generation: UUID) {
         let operation = try await verify(password: password)
         let accounts = try await repository.liveAccounts()
         try repository.check(operation)
-        let file = try await VaultService.sealBackup(accounts: accounts, password: password)
+        let file: Data
+        do { file = try await BackupWriter.export(accounts: accounts, password: password) }
+        catch BackupWriter.WriteError.tooLarge { throw TransferError.tooLarge }
         try repository.check(operation)
         return (file, accounts.count, operation)
     }
@@ -84,6 +86,7 @@ struct VaultImport {
     struct Prepared {
         let preview: ImportPreview
         let invalidRows: Int
+        let issues: [ForeignBackup.Issue]
         let isLegacy: Bool
         fileprivate let vault: ObjectIdentifier
         fileprivate let generation: UUID?
@@ -95,6 +98,8 @@ struct VaultImport {
         let added: Int
         let updated: Int
         let skipped: Int
+        let duplicates: Int
+        let declined: Int
     }
 
     enum FileContents {
@@ -119,7 +124,23 @@ struct VaultImport {
     func prepare(plaintext data: Data) throws -> Prepared {
         guard repository != nil else { throw TransferError.wrongFormat }
         guard data.count <= BackupReader.byteLimit else { throw TransferError.tooLarge }
-        return try prepare(ForeignBackup.accounts(from: data), skipped: 0, legacy: false)
+        let decoded = try ForeignBackup.decode(data)
+        guard !decoded.accounts.isEmpty else { throw NoValidRows(issues: decoded.issues) }
+        return try prepare(decoded.accounts, skipped: decoded.issues.count, legacy: false, issues: decoded.issues)
+    }
+
+    struct NoValidRows: LocalizedError {
+        let issues: [ForeignBackup.Issue]
+        var errorDescription: String? {
+            ([String(localized: "Nothing to import")] + issues.prefix(5).map(\.message)).joined(separator: "\n")
+        }
+    }
+
+    func prepare(google text: String) throws -> Prepared {
+        guard repository != nil else { throw TransferError.wrongFormat }
+        let items = try AccountEditorModel.googleAccounts(from: text)
+        guard !items.isEmpty else { throw TransferError.nothingToImport }
+        return try prepare(items, skipped: 0, legacy: false)
     }
 
     func prepare(backup data: Data, password: String) async throws -> Prepared {
@@ -129,7 +150,7 @@ struct VaultImport {
         return try prepare(backup.accounts, skipped: backup.skipped, legacy: backup.isLegacy)
     }
 
-    private func prepare(_ accounts: [AccountData], skipped: Int, legacy: Bool) throws -> Prepared {
+    private func prepare(_ accounts: [AccountData], skipped: Int, legacy: Bool, issues: [ForeignBackup.Issue] = []) throws -> Prepared {
         let preview: ImportPreview
         if let repository {
             preview = try repository.previewImport(accounts)
@@ -137,7 +158,7 @@ struct VaultImport {
             guard case .uninitialized = vault.state() else { throw VaultUnlockError.needsRecovery }
             preview = ImportPreview(plan: ImportPlan(incoming: accounts, existing: []), baseline: [])
         }
-        return Prepared(preview: preview, invalidRows: skipped, isLegacy: legacy,
+        return Prepared(preview: preview, invalidRows: skipped, issues: issues, isLegacy: legacy,
                         vault: ObjectIdentifier(vault), generation: repository?.generation)
     }
 
@@ -155,7 +176,8 @@ struct VaultImport {
             opened = try await vault.createForImport(password: newVaultPassword, saveKey: saveKey, accounts: preview.added)
         }
         return Result(session: opened?.session, quickUnlock: opened?.quickUnlock ?? .unchanged, added: preview.added.count, updated: updates.count,
-                      skipped: preview.plan.omitted + input.invalidRows)
+                      skipped: preview.plan.omitted + input.invalidRows, duplicates: preview.plan.skipped,
+                      declined: preview.plan.updates.count - updates.count)
     }
 }
 

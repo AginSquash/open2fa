@@ -126,7 +126,7 @@ final class ForeignBackupTests: XCTestCase {
         let accounts = try ForeignBackup.accounts(from: Data(text.utf8))
         XCTAssertEqual(accounts.count, 1)
         XCTAssertThrowsError(try ForeignBackup.accounts(from: Data("otpauth://totp/x?secret=AB&digits=9".utf8))) {
-            XCTAssertTrue($0 is OTPAuthURL.ParseError)
+            XCTAssertEqual($0 as? TransferError, .nothingToImport)
         }
     }
 }

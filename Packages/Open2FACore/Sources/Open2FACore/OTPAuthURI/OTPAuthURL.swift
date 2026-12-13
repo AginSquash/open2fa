@@ -6,6 +6,7 @@ public struct OTPAuthURL: Equatable {
         case missingSecret
         case invalidParameter(String)
         case unsupportedSteamExport
+        case ambiguousLabel
 
         public var errorDescription: String? {
             switch self {
@@ -13,6 +14,8 @@ public struct OTPAuthURL: Equatable {
                 return String(localized: "This is not an otpauth link")
             case .missingSecret:
                 return String(localized: "The link has no secret")
+            case .ambiguousLabel:
+                return String(localized: "The QR code would change the name or issuer. Edit the label or use an encrypted backup.")
             case .unsupportedSteamExport:
                 return String(localized: "Use an Open2FA backup to export Steam Guard accounts.")
             case .invalidParameter(let name):
@@ -68,7 +71,10 @@ public struct OTPAuthURL: Equatable {
         if label.hasPrefix("/") { label.removeFirst() }
         var labelIssuer = ""
         var account = label
-        if let colon = label.firstIndex(of: ":") {
+        if let explicit = query["issuer"], !explicit.isEmpty, label.hasPrefix(explicit + ":") {
+            labelIssuer = explicit
+            account = String(label.dropFirst(explicit.count + 1)).trimmingCharacters(in: .whitespaces)
+        } else if let colon = label.firstIndex(of: ":") {
             labelIssuer = String(label[..<colon]).trimmingCharacters(in: .whitespaces)
             account = String(label[label.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
         }
@@ -128,6 +134,8 @@ public struct OTPAuthURL: Equatable {
             if type == .HOTP { items.append(URLQueryItem(name: "counter", value: String(counter))) }
             components.queryItems = items
             guard let uri = components.string else { throw ParseError.notOTPAuth }
+            let restored = try Self(string: uri)
+            guard restored.name == name, restored.issuer == issuer else { throw ParseError.ambiguousLabel }
             return uri
         }
     }

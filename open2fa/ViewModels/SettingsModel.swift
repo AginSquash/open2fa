@@ -302,7 +302,7 @@ final class SettingsModel {
         }
     }
 
-    func exportBackup(password: String) async throws -> (file: AccountsFileStruct, count: Int, generation: UUID) {
+    func exportBackup(password: String) async throws -> (data: Data, count: Int, generation: UUID) {
         try await authorization.exportBackup(password: password)
     }
 

@@ -95,6 +95,19 @@ public enum BackupWriter {
     public static let iterations = 600_000
     public static let backupAAD = Data("open2fa.backup.v8".utf8)
 
+    public enum WriteError: Error, Equatable { case tooLarge }
+
+    /// The JSON envelope, including Base64 expansion, must fit in the reader.
+    public static func export(accounts: [AccountData], password: String) async throws -> Data {
+        let envelope = try await seal(accounts: accounts, password: password)
+        return try checked(JSONEncoder().encode(envelope))
+    }
+
+    static func checked(_ data: Data) throws -> Data {
+        guard data.count <= BackupReader.byteLimit else { throw WriteError.tooLarge }
+        return data
+    }
+
     public static func seal(accounts: [AccountData], password: String) async throws -> AccountsFileStruct {
         let salt = try FileCrypto.randomBytes(16)
         let key = try await FileCrypto.deriveKey(password: password, salt: salt, iterations: iterations)

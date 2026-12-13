@@ -9,9 +9,9 @@ struct ImportView: View {
     let fileURL: URL?
     @FocusState private var passwordFocused: Bool
 
-    init(app: AppModel, merge: Bool = false, fileURL: URL? = nil, importedSuccessfully: @escaping (Bool) -> Void) {
+    init(app: AppModel, merge: Bool = false, fileURL: URL? = nil, review: ImportViewModel? = nil, importedSuccessfully: @escaping (Bool) -> Void) {
         self.app = app
-        let model = ImportViewModel(app: app)
+        let model = review ?? ImportViewModel(app: app)
         model.mergeIntoOpenVault = merge
         _model = StateObject(wrappedValue: model)
         self.fileURL = fileURL
@@ -24,7 +24,7 @@ struct ImportView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: CalmLayout.sectionSpacing) {
-                    sourceSection
+                    if !model.isGoogle { sourceSection }
                     if let preview = model.pendingPreview {
                         reviewSection(preview)
                         if !model.mergeIntoOpenVault {
@@ -153,6 +153,12 @@ struct ImportView: View {
                             .font(.caption)
                             .foregroundStyle(CalmColor.secondary)
                     }
+                    if preview.plan.skipped > 0 {
+                        Text(String(format: String(localized: "Duplicates: %d"), preview.plan.skipped)).font(.footnote)
+                    }
+                    ForEach(model.issues) { issue in
+                        Text(issue.message).font(.footnote).foregroundStyle(CalmColor.expiring)
+                    }
                     if model.invalidRows > 0 {
                         Text("Unreadable accounts: \(model.invalidRows)")
                             .font(.caption)
@@ -172,9 +178,14 @@ struct ImportView: View {
                                     }
                                 )
                             ) {
-                                Text("Update \(label(account))")
-                                    .font(.subheadline)
-                                    .foregroundStyle(CalmColor.ink)
+                                VStack(alignment: .leading) {
+                                    Text("Update \(label(account))")
+                                    if let start = preview.plan.previousCounters[account.id] {
+                                        Text(verbatim: "HOTP \(String(start)) → \(String(account.counter))")
+                                    }
+                                }
+                                .font(.subheadline)
+                                .foregroundStyle(CalmColor.ink)
                             }
                             .tint(CalmColor.ink)
                         }

@@ -2,6 +2,17 @@ import XCTest
 @testable import Open2FACore
 
 final class OTPAuthURLTests: XCTestCase {
+    func testExportNeverRelabelsColonSeparatedNames() throws {
+        let ambiguous = OTPAuthURL(name: "team:alice", issuer: "", secret: "MY")
+        XCTAssertThrowsError(try ambiguous.uri) {
+            XCTAssertEqual($0 as? OTPAuthURL.ParseError, .ambiguousLabel)
+        }
+        for name in ["alice", "team:alice"] {
+            let item = OTPAuthURL(name: name, issuer: "prod:GitHub", secret: "MY")
+            XCTAssertEqual(try OTPAuthURL(string: item.uri), item)
+        }
+    }
+
     func testBasicWithIssuerPrefix() throws {
         let url = try OTPAuthURL(string: "otpauth://totp/GitHub:alice@example.com?secret=jbsw y3dp ehpk3pxp&issuer=GitHub")
         XCTAssertEqual(url.issuer, "GitHub")

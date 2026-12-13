@@ -7,37 +7,67 @@ import CoreFoundation
 enum ForeignBackup {
     static let fileTypes: [UTType] = [.json, .plainText] + [UTType(filenameExtension: "2fas", conformingTo: .data)].compactMap { $0 }
 
-    static func accounts(from data: Data) throws -> [AccountData] {
+    struct Issue: Identifiable, Equatable {
+        enum Reason { case missingOTP, invalidOTP, invalidLink, missingSecret }
+        let id: Int
+        let reason: Reason
+
+        var message: String {
+            let text: String
+            switch reason {
+            case .missingOTP: text = String(localized: "Missing OTP settings")
+            case .invalidOTP: text = String(localized: "Invalid OTP settings")
+            case .invalidLink: text = String(localized: "Invalid OTP link")
+            case .missingSecret: text = String(localized: "Missing or invalid secret")
+            }
+            return String(format: String(localized: "Row %d — %@"), id, text)
+        }
+    }
+
+    struct Decoded {
+        var accounts: [AccountData] = []
+        var issues: [Issue] = []
+
+        mutating func reject(_ row: Int, _ reason: Issue.Reason) {
+            issues.append(Issue(id: row, reason: reason))
+        }
+    }
+
+    static func decode(_ data: Data) throws -> Decoded {
         if let text = String(data: data, encoding: .utf8) {
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if trimmed.contains("otpauth://") && !trimmed.hasPrefix("{") && !trimmed.hasPrefix("[") {
-                return try otpauthList(trimmed)
+            if !trimmed.hasPrefix("{"), !trimmed.hasPrefix("["), trimmed.localizedCaseInsensitiveContains("otpauth://") {
+                var result = Decoded()
+                for (offset, raw) in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).enumerated() {
+                    let line = raw.trimmingCharacters(in: .whitespaces)
+                    guard !line.isEmpty else { continue }
+                    do { result.accounts.append(try OTPAuthURL(string: line).account()) }
+                    catch { result.reject(offset + 1, .invalidLink) }
+                }
+                return result
             }
         }
         guard let json = try? JSONSerialization.jsonObject(with: data) else { throw TransferError.wrongFormat }
         if let object = json as? [String: Any] {
-            if object["db"] != nil { return try aegis(object) }
+            if object["db"] != nil { return Decoded(accounts: try aegis(object)) }
             if object["services"] != nil { return try twoFAS(object) }
             if object["items"] != nil { return try bitwarden(object) }
-            if let codes = object["codes"] as? [[String: Any]] { return try genericEntries(codes) }
+            if let codes = object["codes"] as? [Any] { return try genericEntries(codes) }
         }
-        if let array = json as? [[String: Any]] {
-            if array.first?["kind"] != nil { return try raivo(array) }
-            if array.first?["secret"] != nil { return try andOTP(array) }
+        if let array = json as? [Any] {
+            if let rows = array as? [[String: Any]] {
+                if rows.first?["kind"] != nil { return Decoded(accounts: try raivo(rows)) }
+                if rows.first?["secret"] != nil { return Decoded(accounts: try andOTP(rows)) }
+            }
             return try genericEntries(array)
         }
         throw TransferError.wrongFormat
     }
 
-    private static func otpauthList(_ text: String) throws -> [AccountData] {
-        let lines = text.split(whereSeparator: \.isNewline).map(String.init)
-        var accounts: [AccountData] = []
-        for line in lines where line.contains("otpauth://") {
-            let url = try OTPAuthURL(string: line)
-            accounts.append(try url.account())
-        }
-        guard !accounts.isEmpty else { throw TransferError.nothingToImport }
-        return accounts
+    static func accounts(from data: Data) throws -> [AccountData] {
+        let decoded = try decode(data)
+        guard !decoded.accounts.isEmpty else { throw TransferError.nothingToImport }
+        return decoded.accounts
     }
 
     private static func aegis(_ object: [String: Any]) throws -> [AccountData] {
@@ -61,19 +91,27 @@ enum ForeignBackup {
         }
     }
 
-    private static func twoFAS(_ object: [String: Any]) throws -> [AccountData] {
-        guard let services = object["services"] as? [[String: Any]] else { throw TransferError.wrongFormat }
-        return try services.compactMap { service in
-            guard let otp = service["otp"] as? [String: Any] else { return nil }
-            return try make(name: (otp["account"] as? String) ?? (service["name"] as? String) ?? "",
-                            issuer: (otp["issuer"] as? String) ?? "",
-                            secret: service["secret"] as? String ?? "",
-                            digits: otp["digits"],
-                            period: otp["period"],
-                            algorithm: otp["algorithm"],
-                            type: otp["tokenType"],
-                            counter: otp["counter"])
+    private static func twoFAS(_ object: [String: Any]) throws -> Decoded {
+        guard let services = object["services"] as? [Any] else { throw TransferError.wrongFormat }
+        var result = Decoded()
+        for (index, row) in services.enumerated() {
+            guard let service = row as? [String: Any], let otp = service["otp"] as? [String: Any] else {
+                result.reject(index + 1, .missingOTP)
+                continue
+            }
+            guard let secret = service["secret"] as? String, secret.base32DecodedData?.isEmpty == false else {
+                result.reject(index + 1, .missingSecret)
+                continue
+            }
+            do {
+                let account = try make(name: (otp["account"] as? String) ?? (service["name"] as? String) ?? "",
+                                       issuer: (otp["issuer"] as? String) ?? "", secret: secret,
+                                       digits: otp["digits"], period: otp["period"], algorithm: otp["algorithm"],
+                                       type: otp["tokenType"], counter: otp["counter"])
+                result.accounts.append(account)
+            } catch { result.reject(index + 1, .invalidOTP) }
         }
+        return result
     }
 
     private static func raivo(_ array: [[String: Any]]) throws -> [AccountData] {
@@ -102,30 +140,40 @@ enum ForeignBackup {
         }
     }
 
-    private static func bitwarden(_ object: [String: Any]) throws -> [AccountData] {
-        guard let items = object["items"] as? [[String: Any]] else { throw TransferError.wrongFormat }
-        var accounts: [AccountData] = []
-        for item in items {
-            guard let login = item["login"] as? [String: Any], let totp = login["totp"] as? String, !totp.isEmpty else { continue }
-            if totp.contains("otpauth://") {
-                accounts.append(try OTPAuthURL(string: totp).account())
-            } else {
-                accounts.append(try OTPAuthURL(name: item["name"] as? String ?? "", issuer: "", secret: totp).account())
+    private static func bitwarden(_ object: [String: Any]) throws -> Decoded {
+        guard let items = object["items"] as? [Any] else { throw TransferError.wrongFormat }
+        var result = Decoded()
+        for (index, row) in items.enumerated() {
+            guard let item = row as? [String: Any], let login = item["login"] as? [String: Any],
+                  let totp = login["totp"] as? String, !totp.isEmpty else {
+                result.reject(index + 1, .missingOTP)
+                continue
             }
+            do {
+                let url = try totp.localizedCaseInsensitiveContains("otpauth://")
+                    ? OTPAuthURL(string: totp)
+                    : OTPAuthURL(name: item["name"] as? String ?? "", issuer: "", secret: totp)
+                result.accounts.append(try url.account())
+            } catch { result.reject(index + 1, .invalidOTP) }
         }
-        guard !accounts.isEmpty else { throw TransferError.nothingToImport }
-        return accounts
+        return result
     }
 
-    private static func genericEntries(_ array: [[String: Any]]) throws -> [AccountData] {
-        if let first = array.first, first["otpauth"] != nil || first["uri"] != nil {
-            return try array.compactMap { item in
-                let raw = (item["otpauth"] as? String) ?? (item["uri"] as? String) ?? ""
-                guard raw.contains("otpauth://") else { return nil }
-                return try OTPAuthURL(string: raw).account()
+    private static func genericEntries(_ array: [Any]) throws -> Decoded {
+        var recognized = false
+        var result = Decoded()
+        for (index, row) in array.enumerated() {
+            let item = row as? [String: Any]
+            guard let raw = (item?["otpauth"] as? String) ?? (item?["uri"] as? String) else {
+                result.reject(index + 1, .invalidLink)
+                continue
             }
+            recognized = true
+            do { result.accounts.append(try OTPAuthURL(string: raw).account()) }
+            catch { result.reject(index + 1, .invalidLink) }
         }
-        throw TransferError.wrongFormat
+        guard recognized else { throw TransferError.wrongFormat }
+        return result
     }
 
     private static func make(name: String, issuer: String, secret: String, digits: Any?, period: Any?,
