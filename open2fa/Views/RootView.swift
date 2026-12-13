@@ -2,7 +2,6 @@ import SwiftUI
 
 struct RootView: View {
     @Bindable var app: AppModel
-    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         Group {
@@ -25,14 +24,6 @@ struct RootView: View {
         } message: {
             Text(app.cloudConnectionMessage ?? "")
         }
-        .onChange(of: scenePhase) { _, phase in
-            app.noteScenePhase(phase)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .scenePhaseDidChange)) { note in
-            if let phase = note.object as? ScenePhase {
-                app.noteScenePhase(phase)
-            }
-        }
         .onReceive(NotificationCenter.default.publisher(for: .lockVaultRequested)) { _ in
             app.lock()
         }
@@ -51,5 +42,4 @@ struct RootView: View {
 
 extension Notification.Name {
     static let lockVaultRequested = Notification.Name("open2fa.lockVaultRequested")
-    static let scenePhaseDidChange = Notification.Name("open2fa.scenePhaseDidChange")
 }

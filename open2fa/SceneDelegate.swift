@@ -89,6 +89,15 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func showApp(_ app: AppModel, in window: UIWindow) {
         appModel = app
+        // UIHostingController can be installed after activation. Seed the owning window's
+        // actual state and deliver subsequent changes to this model only.
+        if let scene = window.windowScene {
+            switch scene.activationState {
+            case .foregroundActive: app.noteScenePhase(.active)
+            case .background: app.noteScenePhase(.background)
+            default: app.noteScenePhase(.inactive)
+            }
+        }
         window.rootViewController = UIHostingController(rootView: RootView(app: app))
     }
 
@@ -145,7 +154,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         case .inactive: swiftUIPhase = .inactive
         case .background: swiftUIPhase = .background
         }
-        NotificationCenter.default.post(name: .scenePhaseDidChange, object: swiftUIPhase)
+        appModel?.noteScenePhase(swiftUIPhase)
     }
 
     static func needsPrivacyShield(phase: ScenePhaseShim, captured: Bool, platform: LockPlatform) -> Bool {

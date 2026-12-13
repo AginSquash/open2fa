@@ -64,19 +64,57 @@ final class AppModel {
         (try? dependencies.storage.liveAccountCount()) ?? 0
     }
 
-    func unlock(password: String, saveKey: Bool, enforcePolicy: Bool) async throws {
-        let attempt = presentationGeneration
+    struct UnlockAttempt: Equatable {
+        fileprivate let id = UUID()
+        fileprivate let generation: UUID
+    }
+
+    private var scene: ScenePhaseShim = .active
+    private var pendingUnlock: UnlockAttempt?
+    private var activation: CheckedContinuation<Void, Never>?
+    var waitingForActivation: Bool { activation != nil }
+
+    private func revokeUnlock() {
+        if pendingUnlock != nil { dependencies.connection.cancelPendingConnection() }
+        pendingUnlock = nil
+        resumeWaiter()
+    }
+
+    private func resumeWaiter() {
+        let waiter = activation
+        activation = nil
+        waiter?.resume()
+    }
+
+    func beginUnlock() -> UnlockAttempt {
+        revokeUnlock()
+        let attempt = UnlockAttempt(generation: presentationGeneration)
+        if scene != .background { pendingUnlock = attempt }
+        return attempt
+    }
+
+    func checkUnlock(_ attempt: UnlockAttempt) throws {
+        guard pendingUnlock == attempt, attempt.generation == presentationGeneration,
+              scene != .background, !Task.isCancelled else {
+            // Creation may have crossed the durable commit before the scene disappeared.
+            if repository == nil { phase = Self.initialPhase(for: dependencies.vault.state()) }
+            throw AccountEditorError.locked
+        }
+    }
+
+    func unlock(password: String, saveKey: Bool, enforcePolicy: Bool, attempt supplied: UnlockAttempt? = nil) async throws {
+        let attempt = supplied ?? beginUnlock()
+        try checkUnlock(attempt)
         let session = try await dependencies.vault.unlock(password: password, saveKey: saveKey, enforcePolicy: enforcePolicy)
-        guard attempt == presentationGeneration else { throw AccountEditorError.locked }
-        try await finishUnlock(session)
+        try await finishUnlock(session, attempt: attempt)
         resumeCloudIfEnabled(password: password)
     }
 
-    func unlockWithBiometrics() async throws {
-        let attempt = presentationGeneration
+    func unlockWithBiometrics(attempt supplied: UnlockAttempt? = nil) async throws {
+        let attempt = supplied ?? beginUnlock()
+        try checkUnlock(attempt)
         let session = try await dependencies.vault.unlockWithBiometrics()
-        guard attempt == presentationGeneration else { throw AccountEditorError.locked }
-        try await finishUnlock(session)
+        try await finishUnlock(session, attempt: attempt)
         resumeCloudIfEnabled(password: nil)
     }
 
@@ -106,7 +144,22 @@ final class AppModel {
         }
     }
 
-    func finishUnlock(_ session: VaultSession) async throws {
+    func finishUnlock(_ session: VaultSession, attempt: UnlockAttempt) async throws {
+        try checkUnlock(attempt)
+        while scene == .inactive {
+            guard activation == nil else { throw AccountEditorError.locked }
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { activation = $0 }
+            } onCancel: {
+                Task { @MainActor in
+                    guard self.pendingUnlock == attempt else { return }
+                    self.revokeUnlock()
+                }
+            }
+            try checkUnlock(attempt)
+        }
+        guard scene == .active else { throw AccountEditorError.locked }
+        pendingUnlock = nil
         let owner = open(session)
         let epoch = owner.generation
         do {
@@ -158,6 +211,7 @@ final class AppModel {
     }
 
     func lock() {
+        revokeUnlock()
         presentationGeneration = UUID()
         dependencies.connection.cancelPendingConnection()
         timer?.invalidate()
@@ -181,7 +235,10 @@ final class AppModel {
         case .background: shim = .background
         @unknown default: shim = .inactive
         }
+        scene = shim
+        if shim == .active { resumeWaiter() }
         if shim == .background {
+            revokeUnlock()
             reauthentication?.invalidate()
             if lockController == nil { presentationGeneration = UUID() }
         }
@@ -280,6 +337,7 @@ final class AppModel {
 
     /// Preview and tests: a session that is already unwrapped.
     func installPreviewSession(_ session: VaultSession) {
+        revokeUnlock()
         open(session)
     }
 }

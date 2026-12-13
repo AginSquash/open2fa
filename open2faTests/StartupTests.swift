@@ -44,7 +44,7 @@ final class StartupTests: AppTestCase {
         assertClosed(app)
         // The metadata can also become unreadable after a valid DEK has already been obtained.
         do {
-            try await app.finishUnlock(session)
+            try await app.finishUnlock(session, attempt: app.beginUnlock())
             XCTFail("partially installed session survived the failed read")
         } catch VaultUnlockError.needsRecovery {}
         assertClosed(app)
@@ -95,7 +95,7 @@ final class StartupTests: AppTestCase {
             newEditor = app.editor
         }
         do {
-            try await app.finishUnlock(session)
+            try await app.finishUnlock(session, attempt: app.beginUnlock())
             XCTFail("stale unlock completed")
         } catch AccountEditorError.locked {}
         XCTAssertNotNil(newEditor)

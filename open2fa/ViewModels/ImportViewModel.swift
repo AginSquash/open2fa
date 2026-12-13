@@ -92,11 +92,13 @@ class ImportViewModel: ObservableObject {
             guard let generation = previewGeneration, app.presentationGeneration == generation else { throw AccountEditorError.locked }
             let importer = try app.importService(merge: mergeIntoOpenVault)
             let password = newVaultPassword.isEmpty ? enteredPassword : newVaultPassword
+            let attempt = mergeIntoOpenVault ? nil : app.beginUnlock()
+            if let attempt { try app.checkUnlock(attempt) }
             let result = try await importer.commit(prepared, confirmedUpdates: selectedUpdates,
                                                    newVaultPassword: password, saveKey: isEnableLocalKeyChain)
             if let session = result.session {
-                guard app.presentationGeneration == generation else { throw AccountEditorError.locked }
-                try await app.finishUnlock(session)
+                guard let attempt else { throw AccountEditorError.locked }
+                try await app.finishUnlock(session, attempt: attempt)
             }
             var message = String(format: String(localized: "Successfully imported %d accounts"), result.added)
             message += "\n" + String(format: String(localized: "Updated accounts: %d"), result.updated)

@@ -3,6 +3,44 @@ import XCTest
 
 @MainActor
 final class AppModelTests: XCTestCase {
+    func testInactiveAttemptWaitsForActivationAndSupersededAttemptCannotOpen() async throws {
+        let env = makeTestDependencies()
+        defer { env.tearDown() }
+        let app = AppModel(dependencies: env.dependencies)
+        let first = app.beginUnlock()
+        let session = try TestVault.fastSession(storage: env.storage)
+        app.noteScenePhase(.inactive)
+        let pending = Task { try await app.finishUnlock(session, attempt: first) }
+        await waitUntil { app.waitingForActivation }
+        XCTAssertFalse(app.codes.isActive)
+        let next = app.beginUnlock()
+        do { try await pending.value; XCTFail() } catch AccountEditorError.locked {}
+        XCTAssertEqual(app.phase, .locked)
+        let resumed = Task { try await app.finishUnlock(session, attempt: next) }
+        await waitUntil { app.waitingForActivation }
+        XCTAssertFalse(app.codes.isActive)
+        app.noteScenePhase(.active)
+        try await resumed.value
+        XCTAssertTrue(app.codes.isActive)
+        do { try await app.finishUnlock(session, attempt: first); XCTFail() } catch AccountEditorError.locked {}
+        XCTAssertTrue(app.codes.isActive)
+    }
+
+    func testCommittedCreationStaysClosedIfBackgroundWins() async throws {
+        let env = makeTestDependencies()
+        defer { env.tearDown() }
+        let app = AppModel(dependencies: env.dependencies)
+        let attempt = app.beginUnlock()
+        app.noteScenePhase(.background)
+        let session = try TestVault.fastSession(storage: env.storage)
+        do { try await app.finishUnlock(session, attempt: attempt); XCTFail() } catch AccountEditorError.locked {}
+        app.noteScenePhase(.active)
+        XCTAssertEqual(app.phase, .locked)
+        XCTAssertFalse(app.codes.isActive)
+        XCTAssertNil(app.settings)
+        XCTAssertNil(app.editor)
+    }
+
     func testPhasesUnlockAndLock() async throws {
         let env = makeTestDependencies()
         defer { env.tearDown() }

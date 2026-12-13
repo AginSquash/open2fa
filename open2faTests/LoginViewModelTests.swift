@@ -4,6 +4,56 @@ import LocalAuthentication
 
 @MainActor
 final class LoginViewModelTests: AppTestCase {
+    func testLateRestoreMustRespectBackgroundTimeout() async throws {
+        let remote = makeTestDependencies()
+        defer { remote.tearDown() }
+        env.cloud.header = try await TestVault.realSession(vault: remote.vault).header
+        let app = AppModel(dependencies: env.dependencies)
+        let login = LoginViewModel(app: app)
+        await waitUntil { login.showCloudLoadedAlert }
+        login.restoreCloudData()
+        login.isEnablelocalKeychain = false
+        login.enteredPassword = TestVault.password
+        let gate = TestGate()
+        env.cloud.beforeHeaderRead = { await gate.pause() }
+        login.loginButtonAction()
+        await gate.waitForArrival()
+        app.noteScenePhase(.inactive)
+        app.noteScenePhase(.background)
+        gate.release()
+        await waitUntil { !login.isUnlocking }
+        (env.dependencies.clock as? ManualClock)?.advance(600)
+        app.noteScenePhase(.active)
+        XCTAssertNil(app.settings)
+        XCTAssertNil(app.editor)
+        XCTAssertTrue(app.codes.codes.isEmpty)
+        XCTAssertFalse(app.codes.isActive)
+        XCTAssertNotEqual(app.phase, .unlocked)
+    }
+
+    func testLockedDuringLegacyRestoreDoesNotInstallCredentials() async throws {
+        _ = try TestVault.seedV1Vault(keychain: env.keychain, storage: env.storage, password: TestVault.password, accounts: [])
+        let legacy = PublicEncryptData(salt: try XCTUnwrap(env.keychain.getSalt()), iv_kvc: try XCTUnwrap(env.keychain.getIV_KVC()),
+                                       kvc: try XCTUnwrap(env.keychain.getKVC()), params: .legacy)
+        try env.keychain.reset()
+        env.cloud.publicData = [legacy]
+        let app = AppModel(dependencies: env.dependencies)
+        let login = LoginViewModel(app: app)
+        await waitUntil { login.showCloudLoadedAlert }
+        login.restoreCloudData()
+        login.enteredPassword = TestVault.password
+        let gate = TestGate()
+        env.cloud.beforeHeaderRead = { await gate.pause() }
+        login.loginButtonAction()
+        await gate.waitForArrival()
+        app.lock()
+        gate.release()
+        await waitUntil { !login.isUnlocking }
+        XCTAssertNil(try env.keychain.getKVC())
+        XCTAssertNil(try env.storage.vaultHeader())
+        XCTAssertFalse(app.codes.isActive)
+    }
+
     func testInitStates() throws {
         try env.keychain.setSalt(salt: "leftover")
         let fresh = LoginViewModel(app: AppModel(dependencies: env.dependencies))
