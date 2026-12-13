@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Sidebar navigation for iPadOS (`260 pt`) and Mac Catalyst (`212 pt`).
 struct WorkspaceSidebarView: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(AppModel.self) private var app
 
     let width: CGFloat
@@ -25,6 +26,8 @@ struct WorkspaceSidebarView: View {
                 VaultMarkView(size: 28)
                 Text("Open2FA")
                     .font(.headline.weight(.bold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
                     .foregroundStyle(CalmColor.ink)
                 Spacer()
             }
@@ -96,15 +99,19 @@ struct WorkspaceSidebarView: View {
                             .font(.system(size: 15, weight: .medium))
                             .foregroundStyle(CalmColor.ink)
                         Text("Settings")
+                            .fixedSize(horizontal: false, vertical: true)
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(CalmColor.ink)
                         Spacer()
-                        Text("⌘,")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(CalmColor.secondary)
+                        if !typeSize.isAccessibilitySize {
+                            Text("⌘,")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(CalmColor.secondary)
+                        }
                     }
                     .padding(.horizontal, 12)
-                    .frame(height: 36)
+                    .padding(.vertical, 6)
+                    .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -117,7 +124,7 @@ struct WorkspaceSidebarView: View {
                     Text(syncSummary)
                         .font(.caption2)
                         .foregroundStyle(CalmColor.secondary)
-                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.horizontal, 12)
             }
@@ -143,25 +150,32 @@ struct WorkspaceSidebarView: View {
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            HStack(spacing: 10) {
-                Image(systemName: icon)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(iconColor)
-                    .frame(width: 18)
+            let row = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                : AnyLayout(HStackLayout(spacing: 10))
+            row {
+                if !typeSize.isAccessibilitySize {
+                    Image(systemName: icon)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(iconColor)
+                        .frame(width: 18)
+                }
 
                 Text(title)
                     .font(.subheadline.weight(isSelected ? .semibold : .medium))
                     .foregroundStyle(isSelected ? CalmColor.inkOnPrimary : CalmColor.ink)
-                    .lineLimit(1)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
 
-                Spacer(minLength: 4)
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 4) }
 
                 Text("\(count)")
                     .font(.caption.weight(.medium).monospacedDigit())
                     .foregroundStyle(isSelected ? CalmColor.inkOnPrimary.opacity(0.75) : CalmColor.secondary)
             }
             .padding(.horizontal, 12)
-            .frame(height: 38)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
             .background(
                 isSelected ? CalmColor.ink : Color.clear,
                 in: RoundedRectangle(cornerRadius: 10, style: .continuous)

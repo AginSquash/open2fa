@@ -4,6 +4,44 @@ import AVFoundation
 import CodeScanner
 import PhotosUI
 import UIKit
+
+@MainActor
+@Observable
+final class ScannerAccess {
+    enum State: Equatable { case requesting, ready, denied, restricted, unavailable }
+    private(set) var state: State = .requesting
+    private var requesting = false
+    private let status: () -> AVAuthorizationStatus
+    private let request: () async -> Bool
+
+    init(status: @escaping () -> AVAuthorizationStatus = { AVCaptureDevice.authorizationStatus(for: .video) },
+         request: @escaping () async -> Bool = { await AVCaptureDevice.requestAccess(for: .video) }) {
+        self.status = status
+        self.request = request
+    }
+
+    func refresh() async {
+        guard !requesting else { return }
+        if status() == .notDetermined {
+            requesting = true
+            state = .requesting
+            _ = await request()
+            requesting = false
+        }
+        // The user can change Settings while this scene is inactive.
+        switch status() {
+        case .authorized: state = .ready
+        case .restricted: state = .restricted
+        case .denied: state = .denied
+        default: state = .unavailable
+        }
+    }
+
+    func failed() {
+        guard state == .ready else { return }
+        state = status() == .denied ? .denied : .unavailable
+    }
+}
 #endif
 
 /// Full-screen Calm Vault QR scanner (`Col 6 · QR Scanner`) with orange `#FF8A1A` corner brackets.
@@ -18,7 +56,9 @@ struct QRScannerView: View {
     @State private var isTorchOn = false
     @State private var showPhotosPicker = false
     @State private var selectedPhotoItem: PhotosPickerItem?
-    @State private var cameraStatus: AVAuthorizationStatus = AVCaptureDevice.authorizationStatus(for: .video)
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var access = ScannerAccess()
+    @State private var photoError = false
     #endif
 
     var body: some View {
@@ -26,25 +66,39 @@ struct QRScannerView: View {
             Color.black.ignoresSafeArea()
 
             #if os(iOS) && !targetEnvironment(macCatalyst)
-            if cameraStatus == .denied || cameraStatus == .restricted {
-                cameraDeniedView
-            } else {
-                scannerLayer
+            switch access.state {
+            case .requesting:
+                ProgressView().tint(.white)
+            case .ready:
+                if scenePhase == .active && !showPhotosPicker && selectedPhotoItem == nil {
+                    scannerLayer
+                }
+            case .denied, .restricted, .unavailable:
+                cameraUnavailableView
             }
             #else
             macFallbackView
             #endif
         }
         #if os(iOS) && !targetEnvironment(macCatalyst)
+        .task(id: scenePhase) {
+            if scenePhase == .active {
+                await access.refresh()
+            } else {
+                setTorch(false)
+            }
+        }
         .onDisappear { setTorch(false) }
         .photosPicker(isPresented: $showPhotosPicker, selection: $selectedPhotoItem, matching: .images)
-        .onChange(of: selectedPhotoItem) { _, item in
-            guard let item else { return }
-            Task { @MainActor in
-                if let data = try? await item.loadTransferable(type: Data.self) {
-                    onChoosePhotoData(data)
-                }
-            }
+        .task(id: selectedPhotoItem) {
+            guard let item = selectedPhotoItem else { return }
+            let data = try? await item.loadTransferable(type: Data.self)
+            guard !Task.isCancelled, selectedPhotoItem == item else { return }
+            selectedPhotoItem = nil
+            if let data { onChoosePhotoData(data) } else { photoError = true }
+        }
+        .alert("Could not open this photo. Try another image or enter the key manually.", isPresented: $photoError) {
+            Button("OK", role: .cancel) {}
         }
         #endif
     }
@@ -56,12 +110,15 @@ struct QRScannerView: View {
                 codeTypes: [.qr],
                 simulatedData: "otpauth://totp/GitHub:alice?secret=JBSWY3DPEHPK3PXP&issuer=GitHub"
             ) { result in
+                guard access.state == .ready, scenePhase == .active, !showPhotosPicker,
+                      selectedPhotoItem == nil else { return }
                 switch result {
                 case .success(let code):
                     setTorch(false)
                     onScannedCode(code)
-                case .failure(let error):
-                    _debugPrint("QR scan error: \(error.localizedDescription)")
+                case .failure:
+                    setTorch(false)
+                    access.failed()
                 }
             }
             .ignoresSafeArea()
@@ -155,46 +212,43 @@ struct QRScannerView: View {
         }
     }
 
-    private var cameraDeniedView: some View {
-        VStack(spacing: 18) {
+    private var cameraUnavailableView: some View {
+        VStack {
             HStack {
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 17, weight: .semibold))
-                }
-                .buttonStyle(.calmCircleGlass(size: 44, darkAppearance: true))
+                Button { dismiss() } label: { Image(systemName: "xmark") }
+                    .buttonStyle(.calmCircleGlass(size: 44, darkAppearance: true))
+                    .accessibilityLabel(String(localized: "Close"))
                 Spacer()
             }
-            Spacer()
-            Image(systemName: "camera.fill")
-                .font(.system(size: 40))
-                .foregroundStyle(CalmColor.accent)
-            Text("Camera access is turned off")
-                .font(CalmTypography.cardTitle)
-                .foregroundStyle(.white)
-            Text("Allow camera access in Settings to scan QR codes, or enter the key manually.")
-                .font(.subheadline)
-                .foregroundStyle(.white.opacity(0.75))
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 24)
-            VStack(spacing: 12) {
-                if let settingsURL = URL(string: UIApplication.openSettingsURLString) {
-                    Link(destination: settingsURL) {
-                        Text("Open Settings")
-                            .font(CalmTypography.button)
-                            .foregroundStyle(.black)
-                            .frame(maxWidth: .infinity)
-                            .frame(minHeight: 48)
-                            .background(Color.white, in: Capsule())
+            ScrollView {
+                VStack(spacing: 18) {
+                    Image(systemName: "camera.fill")
+                        .font(.system(size: 40))
+                        .foregroundStyle(CalmColor.accent)
+                        .accessibilityHidden(true)
+                    Text(access.state == .unavailable ? "Camera unavailable" : "Camera access is turned off")
+                        .font(CalmTypography.cardTitle)
+                        .foregroundStyle(.white)
+                    Text("Choose a QR image from Photos or enter the key manually.")
+                        .font(.subheadline)
+                        .foregroundStyle(.white)
+                    if access.state == .denied, let url = URL(string: UIApplication.openSettingsURLString) {
+                        Link("Open Settings", destination: url)
+                            .foregroundStyle(.white)
+                            .underline()
                     }
+                    if access.state == .unavailable {
+                        Button("Try again") { Task { await access.refresh() } }
+                            .buttonStyle(.calmGlassSecondary(height: 48, darkAppearance: true))
+                    }
+                    Button("From Photos") { showPhotosPicker = true }
+                        .buttonStyle(.calmGlassSecondary(height: 48, darkAppearance: true))
+                    Button("Enter key manually", action: onChooseManual)
+                        .buttonStyle(.calmGlassSecondary(height: 48, darkAppearance: true))
                 }
-                Button("Enter key manually") {
-                    onChooseManual()
-                }
-                .buttonStyle(.calmGlassSecondary(height: 48, darkAppearance: true))
+                .multilineTextAlignment(.center)
+                .padding(.top, 24)
             }
-            .padding(.horizontal, 24)
-            Spacer()
         }
         .padding(CalmLayout.screenHorizontalPadding)
     }

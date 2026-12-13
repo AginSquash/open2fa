@@ -52,8 +52,8 @@ struct AccountRowView: View {
         code.issuer.isEmpty ? code.name : "\(code.issuer), \(code.name)"
     }
 
-    private var accessibilityCodeValue: String {
-        CodeFormatter.accessibilityValue(code.currentCode, hidden: isMasked)
+    private var codeAction: String {
+        isMasked ? String(localized: "Show code") : String(localized: "Copy code")
     }
 
     var body: some View {
@@ -163,13 +163,14 @@ struct AccountRowView: View {
         .onTapGesture(perform: handleTap)
         .accessibilityElement(children: .ignore)
         .accessibilityIdentifier(AccessibilityID.code(code.issuer, code.name))
-        .accessibilityLabel(accessibilityName)
-        .accessibilityValue(accessibilityCodeValue)
+        .accessibilityLabel(canCopy ? accessibilityName + ", " + codeAction : accessibilityName)
+        .modifier(CodeAccessibilityValue(
+            value: CodeFormatter.accessibilityValue(code.currentCode, hidden: isMasked),
+            period: individualCountdown && (code.type == .TOTP || code.steam) ? code.period : nil,
+            paused: paused
+        ))
         .accessibilityAddTraits(canCopy ? .isButton : [])
-        .accessibilityHint(canCopy ? String(localized: "Copies the code") : "")
-        .accessibilityAction(named: Text("Copy")) {
-            if canCopy { performCopy() }
-        }
+        .accessibilityAction(named: Text(codeAction), handleTap)
         .accessibilityAction(named: Text("Details")) {
             onOpenDetails(code)
         }
@@ -241,6 +242,25 @@ struct AccountRowView: View {
     }
 }
 
+/// The row combines its children into one accessible action. Keep its spoken
+/// countdown current even between OTP changes without posting announcements.
+private struct CodeAccessibilityValue: ViewModifier {
+    let value: String
+    let period: Int?
+    let paused: Bool
+
+    func body(content: Content) -> some View {
+        if let period {
+            TimelineView(.periodic(from: .now, by: paused ? 60 : 1)) { context in
+                let seconds = CycleClockState.evaluate(at: context.date, period: period).remainingSeconds
+                content.accessibilityValue(value + ", " + String(format: String(localized: "Time left — %d s"), seconds))
+            }
+        } else {
+            content.accessibilityValue(value)
+        }
+    }
+}
+
 /// Remaining time when visible rows use different periods.
 struct CustomPeriodBadge: View {
     let period: Int
@@ -251,6 +271,8 @@ struct CustomPeriodBadge: View {
             let state = CycleClockState.evaluate(at: context.date, period: period)
             Text(String(format: String(localized: "%d s"), state.remainingSeconds))
                 .accessibilityIdentifier(AccessibilityID.rowCountdown)
+                .accessibilityLabel(String(localized: "Time left"))
+                .accessibilityValue(String(format: String(localized: "%d s"), state.remainingSeconds))
                 .font(.caption2.weight(.semibold).monospacedDigit())
                 .foregroundStyle(state.isExpiring ? CalmColor.expiring : CalmColor.secondary)
                 .padding(.horizontal, 6)

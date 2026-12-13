@@ -73,6 +73,10 @@ struct CodesListView: View {
         .onDisappear {
             copiedClearTask?.cancel()
             toastClearTask?.cancel()
+            copiedClearTask = nil
+            toastClearTask = nil
+            copiedID = nil
+            toastExpiry = nil
         }
     }
 

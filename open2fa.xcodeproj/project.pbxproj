@@ -70,6 +70,7 @@
 		F52204B33092A35600D1C796 /* KeychainAccess in Frameworks */ = {isa = PBXBuildFile; productRef = CD188EBE2BD88CB00029D7E0 /* KeychainAccess */; };
 		FE5F49983CE00474861E9A51 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C8DD17DBE58AF343DB5E5A05 /* Foundation.framework */; };
 		98694DE8603802AD92BA19E8 /* AccessibilityID.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB5141C3DC8D1C3346F21F2C /* AccessibilityID.swift */; };
+		4F0C0D5A98684402A5BC8F4D /* AccessibilityID.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB5141C3DC8D1C3346F21F2C /* AccessibilityID.swift */; };
 		F53D2E59039CD186EBAA5E42 /* CalmColors.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3B6D07B76DD81B1C46DE8AF /* CalmColors.swift */; };
 		15988D437A4AF5C49E54745D /* CalmTypography.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9FED9DE30EC235DFB81C3D9 /* CalmTypography.swift */; };
 		B0DBE72311FA62D7995E93F1 /* CalmLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B040A4936FFE5480302CF1E /* CalmLayout.swift */; };
@@ -854,6 +855,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				4F0C0D5A98684402A5BC8F4D /* AccessibilityID.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -8,6 +8,12 @@ struct ShortcutsHintBar: View {
     }
 
     let style: Style
+    let onSearch: () -> Void
+    let onAdd: () -> Void
+    let onCopy: () -> Void
+    let onInspect: () -> Void
+    let onSettings: () -> Void
+    let copyEnabled: Bool
 
     private var hints: [(key: String, label: LocalizedStringKey)] {
         [
@@ -20,13 +26,35 @@ struct ShortcutsHintBar: View {
     }
 
     var body: some View {
+        ViewThatFits(in: .horizontal) {
+            fullBar.fixedSize(horizontal: true, vertical: false)
+            Menu {
+                Button(action: onSearch) { Text("Search") + Text(verbatim: "  ⌘F") }
+                Button(action: onAdd) { Text("Add") + Text(verbatim: "  ⌘N") }
+                Button(action: onCopy) { Text("Copy") + Text(verbatim: "  ⌘C") }
+                    .disabled(!copyEnabled)
+                Button(action: onInspect) { Text("Inspector") + Text(verbatim: "  ⌘I") }
+                Button(action: onSettings) { Text("Settings") + Text(verbatim: "  ⌘,") }
+            } label: {
+                Label("Keyboard shortcuts", systemImage: "keyboard")
+                    .labelStyle(.iconOnly)
+                    .font(.system(size: 20))
+                    .frame(width: 48, height: 44)
+                    .calmGlassCapsule()
+            }
+            .padding(.bottom, style == .macFooter ? 8 : 0)
+        }
+    }
+
+    @ViewBuilder
+    private var fullBar: some View {
         switch style {
         case .ipadCapsule:
             HStack(spacing: 14) {
                 hintItems
             }
             .padding(.horizontal, 18)
-            .frame(height: 36)
+            .frame(minHeight: 36)
             .calmGlassCapsule()
             .padding(.bottom, 12)
         case .macFooter:
@@ -35,7 +63,7 @@ struct ShortcutsHintBar: View {
                 Spacer()
             }
             .padding(.horizontal, 20)
-            .frame(height: 32)
+            .frame(minHeight: 32)
             .background(CalmColor.canvas)
             .overlay(alignment: .top) {
                 CalmDivider(leadingInset: 0, trailingInset: 0)

@@ -85,7 +85,7 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(CalmColor.expiringSurface)
                 }
-                .accessibilityIdentifier("cloud.status")
+                .accessibilityIdentifier(AccessibilityID.cloudStatus)
             }
             if app.codes.isActive, let settings = app.settings, settings.conflictCount > 0 {
                 Button { showConflicts = true } label: {
@@ -94,7 +94,7 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(CalmColor.expiringSurface)
                 }
-                .accessibilityIdentifier("cloud.review")
+                .accessibilityIdentifier(AccessibilityID.cloudReview)
             }
         }
         .sheet(isPresented: $showConflicts) {

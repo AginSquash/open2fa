@@ -91,13 +91,98 @@ final class MoreUITests: XCTestCase {
         first.buttons["Details"].tap()
         let copy = app.buttons[A11y.detailCopy]
         XCTAssertTrue(copy.waitForExistence(timeout: 5))
-        let mask = app.staticTexts.matching(identifier: "••• •••")
-        XCTAssertEqual(mask.count, 3)
+        let detail = id(A11y.detailCode, in: app)
+        XCTAssertEqual(detail.value as? String, "Hidden")
         copy.tap()
-        XCTAssertEqual(mask.count, 2)
+        XCTAssertEqual((detail.value as? String)?.filter(\.isNumber).count, 6)
         second.buttons["Details"].tap()
         XCTAssertTrue(app.staticTexts.matching(identifier: "Beta").count >= 2)
-        XCTAssertEqual(mask.count, 3)
+        XCTAssertEqual(detail.value as? String, "Hidden")
+        XCTAssertEqual(copy.label, "Show code")
+    }
+
+    func testLargeTypeEnglish() throws { try checkLargeType("en") }
+    func testLargeTypeRussian() throws { try checkLargeType("ru") }
+
+    private func checkLargeType(_ language: String) throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("Requires iPad grid") }
+        let issuer = language == "ru" ? "Рабочая почта" : "Work mail"
+        let prefix = "engineering.team.account."
+        let names = [prefix + "alice", prefix + "bob"]
+        let app = launchApp(seedPassword: "correct horse battery", accounts: names.map {
+            SeedAccount(name: $0, issuer: issuer, secret: "JBSWY3DPEHPK3PXP", tags: ["Work"])
+        }, biometrics: .success, language: language, accessibilitySize: true)
+        let first = app.otherElements[A11y.row(issuer, names[0])]
+        let second = app.otherElements[A11y.row(issuer, names[1])]
+        XCTAssertTrue(first.waitForExistence(timeout: 12))
+        XCTAssertTrue(second.waitForExistence(timeout: 4))
+        capture("LargeType-" + language)
+        XCTAssertLessThanOrEqual(first.frame.maxY, second.frame.minY)
+        XCTAssertGreaterThan(app.buttons[A11y.sidebarAll].frame.height, 38)
+        XCTAssertTrue(app.staticTexts[names[0]].exists)
+        XCTAssertTrue(app.staticTexts[names[1]].exists)
+    }
+
+    func testSingleAccountBackupDescription() {
+        let app = launchApp(seedPassword: "correct horse battery", accounts: [
+            SeedAccount(name: "alice", issuer: "Alpha", secret: "JBSWY3DPEHPK3PXP")
+        ], biometrics: .success)
+        let preferences = app.buttons[A11y.listPreferences].firstMatch
+        XCTAssertTrue(preferences.waitForExistence(timeout: 12))
+        preferences.tap()
+        id(A11y.prefsExport, in: app).tap()
+        XCTAssertTrue(app.secureTextFields[A11y.exportPassword].waitForExistence(timeout: 5))
+        capture("Export")
+        XCTAssertTrue(app.staticTexts["Accounts in the encrypted file — 1"].exists)
+    }
+
+    func testHOTPFeedbackClearsAcrossSettings() throws {
+        guard UIDevice.current.userInterfaceIdiom == .phone else { throw XCTSkip("Requires compact list") }
+        let app = launchApp(seedPassword: "correct horse battery", accounts: [
+            SeedAccount(name: "alice", issuer: "Alpha", secret: "JBSWY3DPEHPK3PXP", type: "hotp", counter: 1)
+        ], biometrics: .success)
+        let code = app.buttons[A11y.code("Alpha", "alice")]
+        XCTAssertTrue(code.waitForExistence(timeout: 12))
+        code.tap()
+        app.buttons[A11y.listPreferences].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 4))
+        Thread.sleep(forTimeInterval: 3)
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(code.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Next code"].waitForExistence(timeout: 3))
+        XCTAssertFalse(id(A11y.copiedToast, in: app).exists)
+    }
+
+    func testMixedPeriodAccessibilityValueFollowsClock() throws {
+        guard UIDevice.current.userInterfaceIdiom == .phone else { throw XCTSkip("Requires compact list") }
+        let app = launchApp(seedPassword: "correct horse battery", accounts: [
+            SeedAccount(name: "alice", issuer: "Alpha", secret: "JBSWY3DPEHPK3PXP", period: 60),
+            SeedAccount(name: "bob", issuer: "Beta", secret: "JBSWY3DPEHPK3PXP")
+        ], biometrics: .success, defaults: ["hideCodesUntilTap": true])
+        let code = app.buttons[A11y.code("Alpha", "alice")]
+        XCTAssertTrue(code.waitForExistence(timeout: 12))
+        let initialValue = try XCTUnwrap(code.value as? String)
+        XCTAssertTrue(initialValue.hasPrefix("Hidden, Time left"))
+        let changed = NSPredicate(format: "value != %@ AND value BEGINSWITH 'Hidden, Time left'", initialValue)
+        let updatedValue = XCTNSPredicateExpectation(predicate: changed, object: code)
+        wait(for: [updatedValue], timeout: 4)
+    }
+
+    func testMaskedCodeAndCountdownAccessibility() throws {
+        guard UIDevice.current.userInterfaceIdiom == .phone else { throw XCTSkip("Requires compact list") }
+        let app = launchApp(seedPassword: "correct horse battery", accounts: [
+            SeedAccount(name: "alice", issuer: "Alpha", secret: "JBSWY3DPEHPK3PXP")
+        ], biometrics: .success, defaults: ["hideCodesUntilTap": true])
+        let code = app.buttons[A11y.code("Alpha", "alice")]
+        XCTAssertTrue(code.waitForExistence(timeout: 12))
+        XCTAssertEqual(code.value as? String, "Hidden")
+        XCTAssertTrue(code.label.contains("Show code"))
+        code.tap()
+        XCTAssertTrue(code.label.contains("Copy code"))
+        XCTAssertEqual((code.value as? String)?.filter(\.isNumber).count, 6)
+        let timer = id(A11y.liveCyclePill, in: app)
+        XCTAssertEqual(timer.label, "Time left")
+        XCTAssertTrue((timer.value as? String)?.contains(where: \.isNumber) == true)
     }
 
     func testU5HOTP() {
@@ -201,7 +286,7 @@ final class MoreUITests: XCTestCase {
         let app = unlocked(accounts: [SeedAccount(name: "alice", issuer: "GitHub", secret: "JBSWY3DPEHPK3PXP",
                                                   type: "hotp", counter: 1)])
         let code = app.buttons.matching(NSPredicate(format: "identifier IN %@",
-                                                     ["code.GitHub.alice", A11y.row("GitHub", "alice")])).firstMatch
+                                                     [A11y.code("GitHub", "alice"), A11y.row("GitHub", "alice")])).firstMatch
         XCTAssertTrue(code.waitForExistence(timeout: 10))
         let digits = (code.value as? String)?.replacingOccurrences(of: " ", with: "")
         XCTAssertEqual(digits?.count, 6)
@@ -273,8 +358,8 @@ final class MoreUITests: XCTestCase {
 
         unlock(app)
         id(A11y.listPreferences, in: app).tap()
-        id("prefs.import", in: app).tap()
-        id("import.submit", in: app).tap()
+        id(A11y.prefsImport, in: app).tap()
+        id(A11y.importSubmit, in: app).tap()
 
         let name = "Open2FATest-" + fixture.uuidString
         let file = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
@@ -285,7 +370,7 @@ final class MoreUITests: XCTestCase {
         }
         XCTAssertTrue(file.waitForExistence(timeout: 10))
         file.tap()
-        let confirm = app.buttons["import.confirm"]
+        let confirm = app.buttons[A11y.importConfirm]
         XCTAssertTrue(confirm.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["UI fixture (Picker account)"].exists)
         confirm.tap()
@@ -307,7 +392,7 @@ final class MoreUITests: XCTestCase {
 
     func testConflictBannerDefersThenAcceptsVerifiedServerVersion() {
         let app = unlocked(accounts: [SeedAccount(name: "alice", issuer: "GitHub", secret: "JBSWY3DPEHPK3PXP")], cloud: .conflict)
-        let banner = app.buttons["cloud.review"]
+        let banner = app.buttons[A11y.cloudReview]
         XCTAssertTrue(banner.waitForExistence(timeout: 5))
         banner.tap()
         XCTAssertTrue(app.staticTexts["The secrets differ."].waitForExistence(timeout: 5))
@@ -371,7 +456,7 @@ final class MoreUITests: XCTestCase {
         let app = unlocked(accounts: [
             SeedAccount(name: "alice", issuer: "GitHub", secret: "JBSWY3DPEHPK3PXP", type: "hotp", counter: 1)
         ])
-        let code = app.buttons[A11y.codeID("GitHub", "alice")]
+        let code = app.buttons[A11y.code("GitHub", "alice")]
         XCTAssertTrue(code.waitForExistence(timeout: 10))
         code.tap()
         XCTAssertTrue(app.descendants(matching: .any)[A11y.copiedToast].waitForExistence(timeout: 5))

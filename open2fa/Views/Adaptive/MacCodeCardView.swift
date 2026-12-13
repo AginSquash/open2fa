@@ -21,6 +21,11 @@ struct MacCodeCardView: View {
     private var displayCode: String { CodeFormatter.display(code.currentCode, isSteam: code.steam, hidden: isMasked) }
     private var upcomingText: String? { CodeFormatter.upcomingDisplay(code.upcomingCode, isSteam: code.steam, hidden: isMasked) }
 
+    private func activateCode() {
+        guard code.currentCode != nil else { return }
+        if isMasked { revealed = true } else { onSelectAndCopy() }
+    }
+
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: CalmLayout.macCardCornerRadius, style: .continuous)
 
@@ -89,6 +94,10 @@ struct MacCodeCardView: View {
                             .minimumScaleFactor(0.75)
                             .lineLimit(1)
                             .contentTransition(.numericText())
+                            .accessibilityLabel(isMasked ? String(localized: "Show code") : String(localized: "Copy code"))
+                            .accessibilityValue(CodeFormatter.accessibilityValue(code.currentCode, hidden: isMasked))
+                            .accessibilityAddTraits(.isButton)
+                            .accessibilityAction { activateCode() }
 
                         if let upcomingText {
                             Text(upcomingText)
@@ -124,13 +133,7 @@ struct MacCodeCardView: View {
         )
         .contentShape(shape)
         .onHover { isHovered = $0 }
-        .onTapGesture {
-            if hideCodes && !revealed {
-                revealed = true
-                return
-            }
-            onSelectAndCopy()
-        }
+        .onTapGesture { activateCode() }
         .onDisappear { revealed = false }
         .onChange(of: hideCodes) { revealed = false }
         .accessibilityElement(children: .contain)

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Compact 3-column grid card for iPadOS (`Col 18 · iPad Main`, `minHeight: 112`, `r=18`, `inside 2pt` focus border).
+/// Adaptive account card for the iPad workspace.
 struct IPadCodeCardView: View {
     let code: AccountCurrentCode
     let isSelected: Bool
@@ -12,6 +12,7 @@ struct IPadCodeCardView: View {
     let onAdvanceHOTP: () -> Void
 
     @AppStorage(AppSettings.SettingsKeys.hideCodesUntilTap.rawValue) private var hideCodes = false
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var revealed = false
 
     private var isMasked: Bool { hideCodes && !revealed }
@@ -19,6 +20,11 @@ struct IPadCodeCardView: View {
     private var primaryTitle: String { code.issuer.isEmpty ? code.name : code.issuer }
     private var displayCode: String { CodeFormatter.display(code.currentCode, isSteam: code.steam, hidden: isMasked) }
     private var upcomingText: String? { CodeFormatter.upcomingDisplay(code.upcomingCode, isSteam: code.steam, hidden: isMasked) }
+
+    private func activateCode() {
+        guard code.currentCode != nil else { return }
+        if isMasked { revealed = true } else { onSelectAndCopy() }
+    }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: CalmLayout.ipadCardCornerRadius, style: .continuous)
@@ -38,7 +44,8 @@ struct IPadCodeCardView: View {
                         Text(primaryTitle)
                             .font(CalmTypography.issuer)
                             .foregroundStyle(CalmColor.ink)
-                            .lineLimit(1)
+                            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                            .fixedSize(horizontal: false, vertical: true)
                         if code.isFavorite {
                             Image(systemName: "star.fill")
                                 .font(.system(size: 11, weight: .semibold))
@@ -53,12 +60,14 @@ struct IPadCodeCardView: View {
                         Text(code.name)
                             .font(CalmTypography.account)
                             .foregroundStyle(CalmColor.secondary)
-                            .lineLimit(1)
+                            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                            .fixedSize(horizontal: false, vertical: true)
                     } else if code.type == .HOTP {
                         Text("HOTP · #\(code.hotpCounter)")
                             .font(CalmTypography.account)
                             .foregroundStyle(CalmColor.secondary)
-                            .lineLimit(1)
+                            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
 
@@ -75,18 +84,25 @@ struct IPadCodeCardView: View {
                 .accessibilityLabel(String(localized: "Details"))
             }
 
-            HStack(alignment: .lastTextBaseline, spacing: 8) {
+            let codeLayout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                : AnyLayout(HStackLayout(alignment: .lastTextBaseline, spacing: 8))
+            codeLayout {
                 if isCopied {
                     Text("Copied")
                         .font(CalmTypography.copiedStatus)
                         .foregroundStyle(CalmColor.copied)
                 } else {
                     Text(displayCode)
-                        .font(CalmTypography.gridCode)
+                        .font(typeSize.isAccessibilitySize ? CalmTypography.rowCode : CalmTypography.gridCode)
                         .foregroundStyle(code.currentCode == nil ? CalmColor.secondary : (isExpiring ? CalmColor.expiring : CalmColor.ink))
                         .minimumScaleFactor(0.75)
                         .lineLimit(1)
                         .contentTransition(.numericText())
+                        .accessibilityLabel(isMasked ? String(localized: "Show code") : String(localized: "Copy code"))
+                        .accessibilityValue(CodeFormatter.accessibilityValue(code.currentCode, hidden: isMasked))
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityAction { activateCode() }
 
                     if let upcomingText {
                         Text(upcomingText)
@@ -96,7 +112,7 @@ struct IPadCodeCardView: View {
                     }
                 }
 
-                Spacer(minLength: 4)
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 4) }
 
                 if code.type == .HOTP && !isCopied {
                     Button(action: onAdvanceHOTP) {
@@ -112,7 +128,7 @@ struct IPadCodeCardView: View {
             }
         }
         .padding(14)
-        .frame(minHeight: CalmLayout.ipadCardMinHeight, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: CalmLayout.ipadCardMinHeight, alignment: .topLeading)
         .background(CalmColor.surface, in: shape)
         .overlay(
             shape.strokeBorder(
@@ -121,13 +137,7 @@ struct IPadCodeCardView: View {
             )
         )
         .contentShape(shape)
-        .onTapGesture {
-            if hideCodes && !revealed {
-                revealed = true
-                return
-            }
-            onSelectAndCopy()
-        }
+        .onTapGesture { activateCode() }
         .onDisappear { revealed = false }
         .onChange(of: hideCodes) { revealed = false }
         .accessibilityElement(children: .contain)

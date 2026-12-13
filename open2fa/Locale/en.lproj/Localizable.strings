@@ -34,7 +34,6 @@
 "Password" = "Password";
 "Imported!" = "Imported!";
 "Your o2fa file was imported successfully!" = "Your o2fa file was imported successfully!";
-"Error" = "Error";
 
 /// CodePreview
 "Copied!" = "Copied!";
@@ -91,10 +90,10 @@
 "This is not an otpauth link" = "This is not an otpauth link";
 "The link has no secret" = "The link has no secret";
 "Invalid parameter: %@" = "Invalid parameter: %@";
-"Imported %d accounts" = "Imported %d accounts";
-"Skipped %d HOTP accounts" = "Skipped %d HOTP accounts";
-"Failed to import %d accounts" = "Failed to import %d accounts";
-"%d records could not be opened. They may belong to another vault or a newer version of the app." = "%d records could not be opened. They may belong to another vault or a newer version of the app.";
+"Imported %d accounts" = "Accounts imported — %d";
+"Skipped %d HOTP accounts" = "HOTP accounts skipped — %d";
+"Failed to import %d accounts" = "Accounts that failed to import — %d";
+"%d records could not be opened. They may belong to another vault or a newer version of the app." = "Unreadable records — %d. This can happen when data comes from another vault or a newer version of the app.";
 "Add" = "Add";
 
 
@@ -198,12 +197,9 @@
 "File is not in the correct format or is corrupted" = "File is not in the correct format or is corrupted";
 "Cannot encode Accounts" = "Cannot encode Accounts";
 "Nothing to import" = "Nothing to import";
-"Imported %d accounts" = "Imported %d accounts";
-"Skipped %d HOTP accounts" = "Skipped %d HOTP accounts";
-"Failed to import %d accounts" = "Failed to import %d accounts";
-"Successfully imported %d accounts" = "Successfully imported %d accounts";
-"Skipped %d duplicate accounts" = "Skipped %d duplicate accounts";
-"Successfully exported %d accounts" = "Successfully exported %d accounts";
+"Successfully imported %d accounts" = "Accounts imported — %d";
+"Skipped %d duplicate accounts" = "Duplicates skipped — %d";
+"Successfully exported %d accounts" = "Accounts exported — %d";
 "Exported!" = "Exported!";
 "Imported" = "Imported";
 "Last synced %@" = "Last synced %@";
@@ -212,7 +208,6 @@
 "Next code" = "Next code";
 "Favorite" = "Favorite";
 "Unfavorite" = "Unfavorite";
-"%d records could not be opened. They may belong to another vault or a newer version of the app." = "%d records could not be opened. They may belong to another vault or a newer version of the app.";
 "Export a backup. iCloud sync is off." = "Export a backup. iCloud sync is off.";
 "Hide codes until tapped" = "Hide codes until tapped";
 "Show account names on the widget" = "Show account names on the widget";
@@ -226,10 +221,6 @@
 "Tags" = "Tags";
 "Type" = "Type";
 "Dismiss" = "Dismiss";
-"This is not an otpauth link" = "This is not an otpauth link";
-"The link has no secret" = "The link has no secret";
-"Invalid parameter: %@" = "Invalid parameter: %@";
-"Could not update iCloud. Sync was not changed." = "Could not update iCloud. Sync was not changed.";
 
 
 "Vault needs recovery" = "Vault needs recovery";
@@ -255,11 +246,11 @@
 "This backup version is not supported." = "This backup version is not supported.";
 "This backup exceeds the 32 MB limit." = "This backup exceeds the 32 MB limit.";
 "The vault changed. Review the import again." = "The vault changed. Review the import again.";
-"Updated accounts: %d" = "Updated accounts: %d";
-"Skipped accounts: %d" = "Skipped accounts: %d";
-"Skipped accounts: %lld" = "Skipped accounts: %lld";
-"Unreadable accounts: %lld" = "Unreadable accounts: %lld";
-"New accounts: %lld" = "New accounts: %lld";
+"Updated accounts: %d" = "Updated accounts — %d";
+"Skipped accounts: %d" = "Skipped accounts — %d";
+"Skipped accounts: %lld" = "Skipped accounts — %lld";
+"Unreadable accounts: %lld" = "Unreadable accounts — %lld";
+"New accounts: %lld" = "New accounts — %lld";
 "Update %@" = "Update %@";
 "Backup password" = "Backup password";
 "Select file" = "Select file";
@@ -354,7 +345,7 @@
 "At least 12 characters" = "At least 12 characters";
 "At least 4 different characters" = "At least 4 different characters";
 "Not a common password" = "Not a common password";
-"%d accounts · AES-256" = "%d accounts · AES-256";
+"%d accounts · AES-256" = "Accounts — %d · AES-256";
 "Vault · AES-256" = "Vault · AES-256";
 "Unlock with %@" = "Unlock with %@";
 "Enter password" = "Enter password";
@@ -394,7 +385,7 @@
 "About" = "About";
 "About Open2FA" = "About Open2FA";
 "Back up your codes" = "Back up your codes";
-"%d accounts will be saved to an encrypted file." = "%d accounts will be saved to an encrypted file.";
+"%d accounts will be saved to an encrypted file." = "Accounts in the encrypted file — %d";
 "Encrypted .o2fa (AES-256)" = "Encrypted .o2fa (AES-256)";
 "All your codes remain encrypted with AES-256 using your master password." = "All your codes remain encrypted with AES-256 using your master password.";
 "Verify master password" = "Verify master password";
@@ -459,9 +450,18 @@
 "Invalid OTP link" = "Invalid OTP link";
 "Missing or invalid secret" = "Missing or invalid secret";
 "Row %d — %@" = "Row %d — %@";
-"Duplicates: %d" = "Duplicates: %d";
-"Updates declined: %d" = "Updates declined: %d";
+"Duplicates: %d" = "Duplicates — %d";
+"Updates declined: %d" = "Updates declined — %d";
 "The QR code would change the name or issuer. Edit the label or use an encrypted backup." = "The QR code would change the name or issuer. Edit the label or use an encrypted backup.";
 "Reset filters" = "Reset filters";
 "No matching accounts" = "No matching accounts";
 "Copy secret key" = "Copy secret key";
+"Show code" = "Show code";
+"Time left — %d s" = "Time left — %d s";
+"Keyboard shortcuts" = "Keyboard shortcuts";
+"%lld sec." = "%lld sec.";
+"%lld min." = "%lld min.";
+"Camera unavailable" = "Camera unavailable";
+"Choose a QR image from Photos or enter the key manually." = "Choose a QR image from Photos or enter the key manually.";
+"Could not open this photo. Try another image or enter the key manually." = "Could not open this photo. Try another image or enter the key manually.";
+"Try again" = "Try again";

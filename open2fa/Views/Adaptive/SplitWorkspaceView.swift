@@ -24,6 +24,7 @@ struct SplitWorkspaceView: View {
         }
     }
 
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -68,16 +69,17 @@ struct SplitWorkspaceView: View {
     var body: some View {
         GeometryReader { geo in
             let showSidebar = geo.size.width >= 680
+            let sidebarWidth: CGFloat = typeSize.isAccessibilitySize ? min(320, geo.size.width * 0.39) : layout.sidebarWidth
 
             HStack(spacing: 0) {
                 if showSidebar {
                     WorkspaceSidebarView(
-                        width: layout.sidebarWidth,
+                        width: sidebarWidth,
                         onOpenSettings: onOpenSettings
                     )
                 }
 
-                workspaceMain(showCompactSettingsButton: !showSidebar)
+                workspaceMain(showCompactSettingsButton: !showSidebar, width: geo.size.width - (showSidebar ? sidebarWidth : 0))
             }
         }
         .background(CalmColor.canvas.ignoresSafeArea())
@@ -89,10 +91,7 @@ struct SplitWorkspaceView: View {
             isSearchFocused = true
         }
         .onReceive(NotificationCenter.default.publisher(for: .toggleInspectorRequested)) { _ in
-            if selectedID == nil {
-                selectedID = visibleCodes.first?.id
-            }
-            showInspector.toggle()
+            toggleInspector()
         }
         .onReceive(NotificationCenter.default.publisher(for: .selectAllAccountsRequested)) { _ in
             app.codes.showFavoritesOnly = false
@@ -126,13 +125,18 @@ struct SplitWorkspaceView: View {
         .onDisappear {
             copiedClearTask?.cancel()
             toastClearTask?.cancel()
+            copiedClearTask = nil
+            toastClearTask = nil
+            copiedID = nil
+            toastExpiry = nil
         }
     }
 
-    private func workspaceMain(showCompactSettingsButton: Bool) -> some View {
+    private func workspaceMain(showCompactSettingsButton: Bool, width: CGFloat) -> some View {
         let list = app.codes.presentation
         return VStack(spacing: 0) {
-            workspaceToolbar(showCompactSettingsButton: showCompactSettingsButton, countdown: list.countdown)
+            workspaceToolbar(showCompactSettingsButton: showCompactSettingsButton, countdown: list.countdown,
+                             stacked: typeSize.isAccessibilitySize || width < 510)
 
             ZStack(alignment: .bottom) {
                 gridScrollView(list, sidebarHidden: showCompactSettingsButton)
@@ -143,30 +147,42 @@ struct SplitWorkspaceView: View {
                             .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                     }
 
-                    if layout == .ipad {
-                        ShortcutsHintBar(style: .ipadCapsule)
+                    if layout == .ipad && !typeSize.isAccessibilitySize {
+                        shortcutHints(.ipadCapsule)
                     }
                 }
                 .animation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.3, dampingFraction: 0.82), value: toastExpiry != nil)
             }
 
             if layout == .mac {
-                ShortcutsHintBar(style: .macFooter)
+                shortcutHints(.macFooter)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func workspaceToolbar(showCompactSettingsButton: Bool, countdown: CodesListModel.Countdown) -> some View {
-        HStack(spacing: 12) {
+    private func shortcutHints(_ style: ShortcutsHintBar.Style) -> some View {
+        ShortcutsHintBar(style: style, onSearch: { isSearchFocused = true }, onAdd: onAdd,
+                         onCopy: { _ = copySelectedOrSingle() }, onInspect: toggleInspector, onSettings: onOpenSettings,
+                         copyEnabled: !isSearchFocused && (selectedID != nil || visibleCodes.count == 1))
+    }
+
+    private func toggleInspector() {
+        if selectedID == nil { selectedID = visibleCodes.first?.id }
+        showInspector.toggle()
+    }
+
+    private func workspaceToolbar(showCompactSettingsButton: Bool, countdown: CodesListModel.Countdown, stacked: Bool) -> some View {
+        let bar = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
+        return bar {
             Text(workspaceTitle)
                 .font(CalmTypography.pageTitle)
                 .foregroundStyle(CalmColor.ink)
-                .lineLimit(1)
+                .lineLimit(stacked ? 2 : 1)
                 .minimumScaleFactor(0.85)
                 .layoutPriority(1)
 
-            Spacer(minLength: 8)
+            if !stacked { Spacer(minLength: 8) }
 
             CalmGlassContainer(spacing: 8) {
                 HStack(spacing: 8) {
@@ -174,7 +190,7 @@ struct SplitWorkspaceView: View {
                         LiveCyclePill(period: period, size: .header, paused: !app.codes.isActive)
                     }
 
-                    toolbarSearchField
+                    if !stacked { toolbarSearchField }
 
                     Button(action: onAdd) {
                         Image(systemName: "plus")
@@ -184,18 +200,17 @@ struct SplitWorkspaceView: View {
                     .accessibilityIdentifier(AccessibilityID.listAdd)
                     .accessibilityLabel(String(localized: "Add Account"))
 
-                    Button {
-                        if selectedID == nil {
-                            selectedID = visibleCodes.first?.id
-                        }
-                        showInspector.toggle()
-                    } label: {
+                    Button(action: toggleInspector) {
                         Image(systemName: "sidebar.right")
                             .font(.system(size: 16, weight: .medium))
                     }
                     .buttonStyle(.calmCircleGlass(size: 38))
                     .accessibilityIdentifier(AccessibilityID.toggleInspector)
                     .accessibilityLabel(String(localized: "Inspector"))
+
+                    if typeSize.isAccessibilitySize && layout == .ipad {
+                        shortcutHints(.ipadCapsule)
+                    }
 
                     if showCompactSettingsButton {
                         Button(action: onOpenSettings) {
@@ -208,7 +223,9 @@ struct SplitWorkspaceView: View {
                     }
                 }
             }
+            if stacked { toolbarSearchField }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 20)
         .padding(.top, 16)
         .padding(.bottom, 12)
@@ -240,15 +257,16 @@ struct SplitWorkspaceView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(String(localized: "Clear search"))
-            } else {
+            } else if !typeSize.isAccessibilitySize {
                 Text("⌘F")
                     .font(.caption2.weight(.semibold).monospacedDigit())
                     .foregroundStyle(CalmColor.secondary.opacity(0.8))
             }
         }
         .padding(.horizontal, 12)
-        .frame(minWidth: 130, idealWidth: layout == .ipad ? 220 : 200, maxWidth: layout == .ipad ? 220 : 200)
-        .frame(height: 38)
+        .frame(minWidth: 130, idealWidth: layout == .ipad ? 220 : 200, maxWidth: typeSize.isAccessibilitySize ? .infinity : (layout == .ipad ? 220 : 200))
+        .padding(.vertical, 4)
+        .frame(minHeight: 38)
         .calmGlassCapsule(interactive: true)
     }
 
@@ -271,7 +289,7 @@ struct SplitWorkspaceView: View {
                 if list.state == .empty {
                     emptyVaultView
                 } else if list.state == .populated {
-                    LazyVGrid(columns: layout.gridColumns, spacing: layout == .ipad ? 12 : 10) {
+                    LazyVGrid(columns: typeSize.isAccessibilitySize ? [GridItem(.flexible())] : layout.gridColumns, spacing: layout == .ipad ? 12 : 10) {
                         ForEach(list.rows) { code in
                             cardView(for: code, individual: list.countdown == .individual)
                                 .contextMenu { cardContextMenu(code) }

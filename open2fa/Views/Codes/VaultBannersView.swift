@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Calm Vault styled status banners for backup reminders and undecryptable vault records.
 struct VaultBannersView: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let showBackupReminder: Bool
     let undecryptableCount: Int
     let onDismissBackup: () -> Void
@@ -22,7 +23,10 @@ struct VaultBannersView: View {
     }
 
     private var backupBanner: some View {
-        HStack(spacing: 12) {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
             Image(systemName: "externaldrive.badge.icloud")
                 .font(.system(size: 18, weight: .medium))
                 .foregroundStyle(CalmColor.accent)

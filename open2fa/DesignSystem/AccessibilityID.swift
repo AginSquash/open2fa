@@ -30,6 +30,8 @@ enum AccessibilityID {
     static let listPreferences = "list.preferences"
     static let rowCountdown = "list.rowCountdown"
     static let resetFilters = "list.resetFilters"
+    static let cloudReview = "cloud.review"
+    static let cloudStatus = "cloud.status"
     static let listEmpty = "list.empty"
     static let listUndecryptable = "list.undecryptableBanner"
     static let listBackup = "list.backupBanner"
@@ -60,6 +62,7 @@ enum AccessibilityID {
 
     // MARK: - Detail & Transfer
     static let detailEdit = "detail.edit"
+    static let detailCode = "detail.code"
     static let detailCopy = "detail.copy"
     static let detailPin = "detail.pin"
     static let detailNextHOTP = "detail.nextHOTP"

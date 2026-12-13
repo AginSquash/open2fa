@@ -17,9 +17,13 @@ enum BiometricsMode: String { case none, success, failure }
 @MainActor
 func launchApp(seedPassword: String? = nil, accounts: [SeedAccount] = [], biometrics: BiometricsMode = .none,
                cloud: CloudMode = .off, lockTimeout: Double? = nil, broken: Int? = nil,
-               defaults: [String: Bool] = [:], twoFASFixture: UUID? = nil) -> XCUIApplication {
+               defaults: [String: Bool] = [:], twoFASFixture: UUID? = nil,
+               language: String = "en", accessibilitySize: Bool = false) -> XCUIApplication {
     let app = XCUIApplication()
-    var arguments = ["-uiTesting", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+    var arguments = ["-uiTesting", "-AppleLanguages", "(\(language))", "-AppleLocale", language == "ru" ? "ru_RU" : "en_US"]
+    if accessibilitySize {
+        arguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+    }
     if let twoFASFixture { arguments += ["-uiTwoFASFixture", twoFASFixture.uuidString] }
     if let seedPassword { arguments += ["-uiSeedPassword", seedPassword] }
     if biometrics != .none { arguments += ["-uiBiometrics", biometrics.rawValue] }

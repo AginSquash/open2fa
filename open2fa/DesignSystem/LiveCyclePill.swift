@@ -63,10 +63,11 @@ struct LiveCyclePill: View {
         TimelineView(.periodic(from: .now, by: paused ? 60 : (reduceMotion ? 1.0 : 1.0 / 30.0))) { context in
             let state = CycleClockState.evaluate(at: context.date, period: period)
             pillContent(state: state)
+                .accessibilityElement(children: .ignore)
+                .accessibilityIdentifier(AccessibilityID.liveCyclePill)
+                .accessibilityLabel(String(localized: "Time left"))
+                .accessibilityValue(String(format: String(localized: "%d s"), state.remainingSeconds))
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityIdentifier(AccessibilityID.liveCyclePill)
-        .accessibilityLabel(String(localized: "Time left"))
     }
 
     private func pillContent(state: CycleClockState) -> some View {
@@ -94,10 +95,9 @@ struct LiveCyclePill: View {
         }
         .padding(.leading, 8)
         .padding(.trailing, 12)
-        .frame(height: size.height)
+        .frame(minHeight: size.height)
         .background(bgColor, in: Capsule())
         .overlay(Capsule().strokeBorder(borderColor, lineWidth: 1))
-        .accessibilityValue(String(format: String(localized: "%d s"), state.remainingSeconds))
     }
 }
 

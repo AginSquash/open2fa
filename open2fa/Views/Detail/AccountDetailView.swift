@@ -190,9 +190,11 @@ private struct AccountDetailContent: View {
                         .lineLimit(1)
                         .contentTransition(.numericText())
                         .animation(reduceMotion ? nil : .snappy, value: code.currentCode)
-                        .onTapGesture {
-                            if hideCodes && !revealed { revealed = true }
-                        }
+                        .onTapGesture { copyCode(code) }
+                        .accessibilityIdentifier(AccessibilityID.detailCode)
+                        .accessibilityLabel(isMasked ? String(localized: "Show code") : String(localized: "Copy code"))
+                        .accessibilityValue(CodeFormatter.accessibilityValue(code.currentCode, hidden: isMasked))
+                        .accessibilityAddTraits(.isButton)
 
                     if let upcoming {
                         Text(upcoming)
@@ -208,12 +210,13 @@ private struct AccountDetailContent: View {
                     HStack(spacing: 8) {
                         Image(systemName: copied ? "checkmark" : "doc.on.doc")
                             .font(.system(size: 15, weight: .semibold))
-                        Text(copied ? "Copied" : "Copy")
+                        Text(isMasked ? "Show code" : (copied ? "Copied" : "Copy"))
                     }
                 }
                 .buttonStyle(.calmPrimary(height: 48))
                 .disabled(code.currentCode == nil)
                 .accessibilityIdentifier(AccessibilityID.detailCopy)
+                .accessibilityLabel(isMasked ? String(localized: "Show code") : String(localized: "Copy code"))
 
                 if code.type == .HOTP {
                     Button {
@@ -377,8 +380,9 @@ private struct AccountDetailContent: View {
     }
 
     private func copyCode(_ code: AccountCurrentCode) {
-        if hideCodes && !revealed {
+        if isMasked {
             revealed = true
+            return
         }
         guard SensitivePasteboard.copy(code, at: Date()) else { return }
         copyTick += 1
