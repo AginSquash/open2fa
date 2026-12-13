@@ -4,6 +4,31 @@ import XCTest
 
 @MainActor
 final class CloudInboxTests: AppTestCase {
+    func testGraceReturnDrainsPersistedPacketOnlyForVerifiedAccount() async throws {
+        let app = AppModel(dependencies: env.dependencies)
+        env.preferences.set(60, for: .lockTimeout)
+        try await app.unlock(password: TestVault.password, saveKey: false, enforcePolicy: true)
+        try await app.connectCloud(password: TestVault.password)
+        let sync = env.dependencies.sync
+        let session = try XCTUnwrap(sync.openSession())
+        let scope = try XCTUnwrap(sync.verified?.stateIdentifier)
+        let first = Sample.totp(name: "server")
+        app.noteScenePhase(.background)
+        try sync.inbox.receive(modifications: [AccountCloudRecord.makeRecord(row(first, session: session))], deletions: [], scope: scope)
+        XCTAssertNil(try env.storage.account(id: first.id))
+        app.noteScenePhase(.active)
+        await waitUntil { app.codes.accountData(id: first.id) != nil }
+        XCTAssertTrue(try sync.inbox.awaitingDecryption(scope: scope).isEmpty)
+        let second = Sample.totp(name: "other")
+        app.noteScenePhase(.background)
+        try sync.inbox.receive(modifications: [AccountCloudRecord.makeRecord(row(second, session: session))], deletions: [], scope: scope)
+        env.cloud.accountID = "another"
+        app.noteScenePhase(.active)
+        await waitUntil { sync.verified == nil && app.codes.accountData(id: first.id) != nil }
+        XCTAssertNil(try env.storage.account(id: second.id))
+        XCTAssertEqual(try sync.inbox.awaitingDecryption(scope: scope), [second.id])
+    }
+
     func testConflictingRecordIsNotOfferedEvenAfterRestartOrLateAcknowledgement() async throws {
         let path = env.folder.appendingPathComponent("two-stores.store")
         func open() -> VaultStore {

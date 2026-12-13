@@ -172,7 +172,7 @@ private struct SettingsContentView: View {
                     rowIconLabel(icon: "icloud", title: "Sync on this device")
                 }
                 .tint(CalmColor.ink)
-                .disabled(!settings.cloudSyncAvailable || settings.cloudBusy)
+                .disabled((!cloudEnabled && !settings.cloudSyncAvailable) || settings.cloudBusy)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
                 .accessibilityIdentifier(AccessibilityID.prefsSync)
@@ -185,7 +185,18 @@ private struct SettingsContentView: View {
                     }
                     .padding()
                 }
-                if cloudEnabled && settings.isEnableCloudSync {
+                if settings.pendingOperation != nil {
+                    Button("Continue pending operation") { settings.continuePendingOperation() }
+                        .disabled(settings.cloudBusy)
+                        .padding()
+                } else if settings.needsReconnect {
+                    Button("Reconnect iCloud") { settings.onChangeCloudSync(true) }
+                        .disabled(settings.cloudBusy)
+                        .padding()
+                    Button("Keep sync off") { settings.stopCloudSync() }
+                        .padding(.bottom)
+                }
+                if cloudEnabled || settings.cloudWarning != nil {
                     Text(settings.syncStatusText)
                         .font(.footnote)
                         .foregroundStyle(CalmColor.secondary)
@@ -195,7 +206,7 @@ private struct SettingsContentView: View {
                         .accessibilityIdentifier(AccessibilityID.prefsSyncStatus)
                 }
 
-                if settings.isEnableCloudSync || settings.isCloudAlreadyUsed {
+                if settings.pendingOperation == nil && (settings.isEnableCloudSync || settings.isCloudAlreadyUsed) {
                     CalmDivider(leadingInset: 60, trailingInset: 16)
 
                     Button(role: .destructive) {

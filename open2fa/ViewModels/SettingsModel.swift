@@ -19,7 +19,29 @@ final class SettingsModel {
     var showDeleteCloudConfirm = false
     var cloudErrorMessage: String?
     var hideCodesUntilTap = false
-    var backupReminder = false
+    private var backupDue = false
+    private var backupDeadline: Date?
+    private(set) var reconnectRequested = false
+    var backupReminder: Bool { backupDue && !isConnected }
+    var isConnected: Bool {
+        sync.verified != nil && sync.lastError == nil && vault.preferences.get(key: .cloudSync)
+    }
+    var needsReconnect: Bool {
+        reconnectRequested || (sync.verified == nil && vault.preferences.get(key: .cloudReconnect))
+    }
+    var pendingOperation: String? {
+        _ = cloudBusy
+        _ = sync.verified
+        guard let pending = try? vault.storage.cloudReplacement() else { return nil }
+        return pending.target == nil ? String(localized: "iCloud deletion is unfinished.") :
+            String(localized: "iCloud replacement is unfinished.")
+    }
+
+    func refreshCloudState() {
+        reconnectRequested = vault.preferences.get(key: .cloudReconnect)
+        isEnableCloudSync = vault.preferences.get(key: .cloudSync) && (try? vault.storage.cloudBinding()) != nil
+    }
+
 
     private var isRollbackKeychain = false
     private var preview: CloudVaultPreview?
@@ -39,9 +61,9 @@ final class SettingsModel {
         self.repository = repository
         self.extensionFolder = extensionFolder
         isEnableLocalKeychain = vault.preferences.get(key: .storageLocalKeychainEnable)
-        isEnableCloudSync = vault.preferences.get(key: .cloudSync) && (try? vault.storage.cloudBinding()) != nil
+        refreshCloudState()
         hideCodesUntilTap = vault.preferences.bool(.hideCodesUntilTap)
-        backupReminder = Self.shouldRemindBackup(vault)
+        updateBackupDeadline()
         startupTask = Task {
             await sync.refreshAccountStatus()
             cloudSyncAvailable = sync.accountStatus == .available || sync.accountStatus == nil
@@ -54,14 +76,25 @@ final class SettingsModel {
     private(set) var startupTask: Task<Void, Never>?
 
     var syncStatusText: String {
-        if let error = sync.lastError { return error }
+        if let pendingOperation { return pendingOperation }
+        if needsReconnect { return String(localized: "Reconnect iCloud") }
+        guard vault.preferences.get(key: .cloudSync) else { return String(localized: "iCloud sync is off") }
+        var messages: [String] = []
+        if let error = sync.lastError { messages.append(error) }
+        else if !isConnected { messages.append(String(localized: "Checking iCloud connection…")) }
+        if conflictCount > 0 { messages.append(String(format: String(localized: "Review iCloud conflicts (%d)"), conflictCount)) }
+        if sync.pendingCount > 0 { messages.append(String(format: String(localized: "Waiting to upload: %d"), sync.pendingCount)) }
         if let date = sync.lastSync ?? vault.preferences.date(.lastCloudSync) {
-            return String(format: String(localized: "Last synced %@"), date.formatted(date: .abbreviated, time: .shortened))
+            messages.append(String(format: String(localized: "Last synced %@"), date.formatted(date: .abbreviated, time: .shortened)))
         }
-        if let status = sync.accountStatus, status != .available {
-            return String(localized: "iCloud is unreachable. Connect to the internet to continue.")
-        }
-        return String(localized: "Sync on this device")
+        return messages.isEmpty ? String(localized: "Connected to iCloud") : messages.joined(separator: "\n")
+    }
+
+    var cloudWarning: String? {
+        if let pendingOperation { return pendingOperation }
+        if needsReconnect { return String(localized: "Reconnect iCloud") }
+        if vault.preferences.get(key: .cloudSync), sync.lastError != nil { return syncStatusText }
+        return nil
     }
 
     var conflictVersion: UInt64 { sync.inbox.version }
@@ -99,11 +132,8 @@ final class SettingsModel {
 
     func onChangeCloudSync(_ value: Bool) {
         guard !cloudBusy, repository.activeSession != nil else { return }
-        if (try? vault.storage.cloudReplacement()) != nil {
-            changeRemoteData(replacing: false)
-            return
-        }
         guard value else { stopCloudSync(); return }
+        if let pendingOperation { cloudErrorMessage = pendingOperation; return }
         cloudBusy = true
         Task {
             defer { cloudBusy = false }
@@ -138,6 +168,8 @@ final class SettingsModel {
     func stopCloudSync() {
         guard repository.activeSession != nil else { return }
         sync.stop()
+        vault.preferences.set(false, forKey: .cloudReconnect)
+        reconnectRequested = false
         vault.preferences.set(false, forKey: .cloudSync)
         isEnableCloudSync = false
         sync.connection.invalidate()
@@ -177,6 +209,8 @@ final class SettingsModel {
             preview = CloudVaultPreview(account: binding.accountID, header: updated.header, legacy: [])
         }
         isCloudAlreadyUsed = true
+        vault.preferences.set(false, forKey: .cloudReconnect)
+        reconnectRequested = false
         isEnableCloudSync = true
     }
 
@@ -209,16 +243,22 @@ final class SettingsModel {
         changeRemoteData(replacing: false)
     }
 
-    private func changeRemoteData(replacing: Bool) {
+    func continuePendingOperation() {
+        guard let job = try? vault.storage.cloudReplacement() else { return }
+        changeRemoteData(replacing: job.target != nil, continuing: job.id)
+    }
+
+    private func changeRemoteData(replacing: Bool, continuing: UUID? = nil) {
         guard !cloudBusy, repository.activeSession != nil else { return }
         cloudBusy = true
         Task {
             defer { cloudBusy = false }
             do {
-                if try vault.storage.cloudReplacement() != nil {
+                if let job = try vault.storage.cloudReplacement() {
+                    guard job.id == continuing else { cloudErrorMessage = pendingOperation; return }
                     try await sync.replacement.resume(session: try self.repository.currentSession())
                 } else {
-                    guard let preview else { throw VaultUnlockError.headerConflict }
+                    guard continuing == nil, let preview else { throw VaultUnlockError.headerConflict }
                     try await sync.replacement.begin(preview: preview, session: replacing ? try self.repository.currentSession() : nil)
                 }
                 isEnableCloudSync = vault.preferences.get(key: .cloudSync)
@@ -256,6 +296,10 @@ final class SettingsModel {
         }
         guard repository.generation == operation, repository.activeSession != nil else { throw AccountEditorError.locked }
         repository.resume(updated)
+        if vault.preferences.get(key: .cloudSync) {
+            await sync.startVerified(pull: true)
+            refreshCloudState()
+        }
     }
 
     func exportBackup(password: String) async throws -> (file: AccountsFileStruct, count: Int, generation: UUID) {
@@ -264,7 +308,7 @@ final class SettingsModel {
 
     func backupFileSaved() {
         authorization.backupFileSaved()
-        backupReminder = false
+        updateBackupDeadline()
     }
 
     func setHideCodes(_ value: Bool) {
@@ -275,19 +319,18 @@ final class SettingsModel {
     func dismissBackupReminder() {
         let until = Date().addingTimeInterval(14 * 24 * 60 * 60)
         vault.preferences.set(until, for: .backupReminderDismissedUntil)
-        backupReminder = false
+        updateBackupDeadline()
     }
 
-    private static func shouldRemindBackup(_ vault: VaultService) -> Bool {
-        let preferences = vault.preferences
-        guard !preferences.get(key: .cloudSync) else { return false }
-        if let until = preferences.date(.backupReminderDismissedUntil),
-           until > Date() {
-            return false
-        }
-        guard let last = preferences.date(.lastBackup) else {
-            return (try? vault.storage.vaultHeader()) != nil
-        }
-        return Date().timeIntervalSince(last) > 14 * 24 * 60 * 60
+    func refreshBackupDeadline(now: Date = Date()) {
+        if let backupDeadline, backupDeadline <= now { updateBackupDeadline(now: now) }
+    }
+
+    private func updateBackupDeadline(now: Date = Date()) {
+        let hidden = vault.preferences.date(.backupReminderDismissedUntil) ?? .distantPast
+        let recent = vault.preferences.date(.lastBackup)?.addingTimeInterval(14 * 24 * 60 * 60) ?? .distantPast
+        let deadline = max(hidden, recent)
+        backupDeadline = deadline > now ? deadline : nil
+        backupDue = deadline <= now && (try? vault.storage.vaultHeader()) != nil
     }
 }

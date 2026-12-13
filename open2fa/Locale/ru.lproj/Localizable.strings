@@ -445,3 +445,14 @@
 "Check again" = "Проверить ещё раз";
 "Apply decision" = "Применить решение";
 "Review the latest versions before choosing again." = "Версии изменились. Сравните их ещё раз перед выбором.";
+"Sign in to iCloud on this device and try again." = "Войдите в iCloud на этом устройстве и повторите попытку.";
+"Choose another restore method" = "Выбрать другой способ восстановления";
+"Reconnect iCloud" = "Подключить iCloud заново";
+"Reconnect iCloud in Preferences to resume syncing this vault." = "Чтобы возобновить синхронизацию этого хранилища, подключите iCloud заново в настройках.";
+"Keep sync off" = "Оставить синхронизацию выключенной";
+"Checking iCloud connection…" = "Проверка подключения к iCloud…";
+"Waiting to upload: %d" = "Ожидают отправки — %d";
+"Connected to iCloud" = "Подключено к iCloud";
+"iCloud deletion is unfinished." = "Удаление данных из iCloud не завершено.";
+"iCloud replacement is unfinished." = "Замена данных в iCloud не завершена.";
+"Continue pending operation" = "Продолжить незавершённую операцию";

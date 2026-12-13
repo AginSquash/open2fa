@@ -77,6 +77,16 @@ struct ContentView: View {
         .tint(CalmColor.ink)
         .onAppear { app.dependencies.sync.pull() }
         .safeAreaInset(edge: .top, spacing: 0) {
+            if app.codes.isActive, let message = app.settings?.cloudWarning {
+                Button { showSettingsSheet = true } label: {
+                    Label(message, systemImage: "icloud.slash")
+                        .font(.footnote.weight(.medium))
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(CalmColor.expiringSurface)
+                }
+                .accessibilityIdentifier("cloud.status")
+            }
             if app.codes.isActive, let settings = app.settings, settings.conflictCount > 0 {
                 Button { showConflicts = true } label: {
                     CloudConflictLabel(count: settings.conflictCount)

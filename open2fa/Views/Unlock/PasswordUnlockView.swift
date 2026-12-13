@@ -83,6 +83,10 @@ struct PasswordUnlockView: View {
                             }
                         }
 
+                        if vm.isLoadedFromCloud {
+                            Button("Choose another restore method") { vm.cancelCloudRestore() }
+                                .disabled(vm.isUnlocking)
+                        }
                         Button(action: submit) {
                             if vm.isUnlocking {
                                 ProgressView()

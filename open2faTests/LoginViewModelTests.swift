@@ -4,6 +4,34 @@ import LocalAuthentication
 
 @MainActor
 final class LoginViewModelTests: AppTestCase {
+    func testManualRestoreDistinguishesAbsenceFailureAndRetry() async throws {
+        let app = AppModel(dependencies: env.dependencies)
+        let login = LoginViewModel(app: app)
+        env.cloud.error = URLError(.notConnectedToInternet)
+        let offline = await login.checkCloudForManualRestore()
+        XCTAssertEqual(offline, .offline)
+        env.cloud.error = nil
+        env.cloud.accountStatus = .noAccount
+        let absent = await login.checkCloudForManualRestore()
+        XCTAssertEqual(absent, .signedOut)
+        env.cloud.accountStatus = .available
+        let empty = await login.checkCloudForManualRestore()
+        XCTAssertEqual(empty, .empty)
+        env.cloud.hasAccounts = true
+        let damaged = await login.checkCloudForManualRestore()
+        XCTAssertEqual(damaged, .damaged)
+        let source = makeTestDependencies()
+        defer { source.tearDown() }
+        env.cloud.header = try await TestVault.realSession(vault: source.vault).header
+        let found = await login.checkCloudForManualRestore()
+        XCTAssertEqual(found, .found)
+        XCTAssertTrue(login.isLoadedFromCloud)
+        login.cancelCloudRestore()
+        XCTAssertTrue(login.isFirstRun)
+        XCTAssertFalse(login.isLoadedFromCloud)
+        XCTAssertNil(try env.storage.vaultHeader())
+    }
+
     func testLateRestoreMustRespectBackgroundTimeout() async throws {
         let remote = makeTestDependencies()
         defer { remote.tearDown() }

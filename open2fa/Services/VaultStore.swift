@@ -285,6 +285,10 @@ final class VaultStore {
         try saveChanges(in: context, changedIDs: Array(ids))
     }
 
+    func pendingAccountCount() throws -> Int {
+        try context().fetchCount(FetchDescriptor<StoredAccount>(predicate: #Predicate { $0.needsSync }))
+    }
+
     func pendingAccounts() throws -> [AccountRecord] {
         let context = try context()
         let rows = try context.fetch(FetchDescriptor<StoredAccount>(predicate: #Predicate { $0.needsSync }))

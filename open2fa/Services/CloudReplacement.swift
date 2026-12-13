@@ -36,7 +36,6 @@ extension VaultStore {
             guard try accounts().sorted(by: { $0.id < $1.id }) == verified.sorted(by: { $0.id < $1.id }) else {
                 throw VaultUnlockError.headerConflict
             }
-            _ = try enqueueAll(in: context, clearSystemFields: true)
         }
         context.insert(try StoredCloudReplacement(job))
         try context.save()
@@ -46,10 +45,31 @@ extension VaultStore {
         let context = try context()
         guard let stored = try context.fetch(FetchDescriptor<StoredCloudReplacement>()).first,
               try JSONDecoder().decode(CloudReplacement.self, from: stored.data) == job else { throw VaultUnlockError.headerConflict }
+        // Old reserve journals may already have enqueued rows. Keep them pending and
+        // discard the previous generation's change tags only after both markers are ours.
+        if job.phase == .reserve && next == .clear && job.target != nil {
+            _ = try enqueueAll(in: context, clearSystemFields: true)
+        }
         var updated = job
         updated.phase = next
         stored.data = try JSONEncoder().encode(updated)
         try context.save()
+    }
+
+    func abandonUnreserved(_ job: CloudReplacement) throws {
+        let context = try context()
+        guard job.phase == .reserve,
+              let stored = try context.fetch(FetchDescriptor<StoredCloudReplacement>()).first,
+              try JSONDecoder().decode(CloudReplacement.self, from: stored.data) == job else {
+            throw VaultUnlockError.headerConflict
+        }
+        if let header = try context.fetch(FetchDescriptor<StoredVaultHeader>()).first {
+            header.cloudBinding = nil
+        }
+        context.delete(stored)
+        try context.save()
+        if preferences.get(key: .cloudSync) { preferences.set(true, forKey: .cloudReconnect) }
+        preferences.set(false, forKey: .cloudSync)
     }
 
     func finishReplacement(_ job: CloudReplacement) throws -> Bool {
@@ -80,6 +100,7 @@ extension VaultStore {
 protocol ReplacementGateway: Sendable {
     func activeGeneration(account: String, vaultID: Data) async throws -> UUID?
     func syncFence(for binding: CloudBinding) async throws -> CKRecord
+    func canAbandon(_ job: CloudReplacement) async throws -> Bool
     func reserve(_ job: CloudReplacement) async throws
     func clearRows(_ job: CloudReplacement) async throws
     func upload(_ rows: [AccountRecord], job: CloudReplacement) async throws -> [String: Data]
@@ -177,7 +198,15 @@ final class CloudReplacementService {
             }
             switch job.phase {
             case .reserve:
-                try await cloud.reserve(job)
+                do {
+                    try await cloud.reserve(job)
+                } catch VaultUnlockError.headerConflict {
+                    // A transport failure is never proof of a rejected reservation.
+                    if try await cloud.canAbandon(job), try await cloud.accountIdentifier() == job.preview.account {
+                        try storage.abandonUnreserved(job)
+                    }
+                    throw VaultUnlockError.headerConflict
+                }
                 try storage.advanceReplacement(job, to: .clear)
             case .clear:
                 if job.target != nil {
@@ -248,6 +277,18 @@ extension LiveCloudGateway {
         active.vaultID = binding.vaultID
         try active.fill(record)
         return record
+    }
+
+    func canAbandon(_ job: CloudReplacement) async throws -> Bool {
+        try await checkAccount(job)
+        let head = try await optionalRecord(CloudKitService.headerID)
+        guard head.flatMap(CloudHeadMarker.decode) == nil else { return false }
+        let state = try await optionalRecord(CloudFenceState.recordID).map(CloudFenceState.decode)
+        guard state?.owner == nil, state?.generation != job.id else { return false }
+        let current = try head.map(CloudKitService.checkedHeader)
+        if current != job.preview.header { return true }
+        guard current == nil else { return false }
+        return try await Set(fetchPublicEncryptData()) != Set(job.preview.legacy)
     }
 
     func reserve(_ job: CloudReplacement) async throws {
@@ -406,14 +447,30 @@ extension InMemoryCloudGateway {
         return record
     }
 
+    func canAbandon(_ job: CloudReplacement) async throws -> Bool {
+        try await checkAvailability(job.preview.account)
+        return lock.withLock {
+            headMarker == nil && fence.owner == nil && fence.generation != job.id &&
+                (header != job.preview.header || (header == nil && Set(publicData) != Set(job.preview.legacy)))
+        }
+    }
+
     func reserve(_ job: CloudReplacement) async throws {
         await beforeReserve?()
         try await checkAvailability(job.preview.account)
         try lock.withLock {
             if fence.owner == job.id { return }
-            guard fence.owner == nil, header == job.preview.header,
-                  header != nil || Set(publicData) == Set(job.preview.legacy) else { throw VaultUnlockError.headerConflict }
+            guard fence.owner == nil, headMarker == nil || headMarker?.finished == true || headMarker?.replacement == job.id,
+                  header == job.preview.header, header != nil || Set(publicData) == Set(job.preview.legacy)
+            else { throw VaultUnlockError.headerConflict }
             headMarker = CloudHeadMarker(replacement: job.id, finished: false)
+        }
+        try await afterHeadReservation?()
+        try await checkAvailability(job.preview.account)
+        try lock.withLock {
+            guard headMarker?.replacement == job.id, fence.owner == nil || fence.owner == job.id else {
+                throw VaultUnlockError.headerConflict
+            }
             fence.owner = job.id
         }
         try await replacementHook?(.reserve)

@@ -3,7 +3,6 @@ import SwiftUI
 /// Sidebar navigation for iPadOS (`260 pt`) and Mac Catalyst (`212 pt`).
 struct WorkspaceSidebarView: View {
     @Environment(AppModel.self) private var app
-    @AppStorage("cloudSync") private var cloudEnabled = false
 
     let width: CGFloat
     let onOpenSettings: () -> Void
@@ -17,10 +16,7 @@ struct WorkspaceSidebarView: View {
     }
 
     private var syncSummary: String {
-        if cloudEnabled, let settings = app.settings, settings.isEnableCloudSync {
-            return settings.syncStatusText
-        }
-        return String(localized: "iCloud sync is off")
+        app.settings?.syncStatusText ?? String(localized: "iCloud sync is off")
     }
 
     var body: some View {
@@ -115,7 +111,7 @@ struct WorkspaceSidebarView: View {
                 .accessibilityIdentifier(AccessibilityID.listPreferences)
 
                 HStack(spacing: 6) {
-                    Image(systemName: cloudEnabled && app.settings?.isEnableCloudSync == true ? "icloud" : "icloud.slash")
+                    Image(systemName: app.settings?.isConnected == true ? "icloud" : "icloud.slash")
                         .font(.caption2)
                         .foregroundStyle(CalmColor.secondary)
                     Text(syncSummary)

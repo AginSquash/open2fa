@@ -4,6 +4,87 @@ import LocalAuthentication
 
 @MainActor
 final class SettingsModelTests: AppTestCase {
+    func testBackupReminderTracksEnablingSync() async throws {
+        let app = AppModel(dependencies: env.dependencies)
+        try await app.unlock(password: TestVault.password, saveKey: false, enforcePolicy: true)
+        try await app.connectCloud(password: TestVault.password)
+        XCTAssertTrue(env.preferences.get(key: .cloudSync))
+        XCTAssertEqual(app.settings?.backupReminder, false)
+        let settings = try XCTUnwrap(app.settings)
+        settings.stopCloudSync()
+        XCTAssertTrue(settings.backupReminder)
+        settings.dismissBackupReminder()
+        XCTAssertFalse(settings.backupReminder)
+        settings.refreshBackupDeadline(now: Date().addingTimeInterval(15 * 86400))
+        XCTAssertTrue(settings.backupReminder)
+        settings.backupFileSaved()
+        XCTAssertFalse(settings.backupReminder)
+    }
+
+    func testV1UpgradeKeepsSyncOrExplainsReconnection() async throws {
+        let e = makeTestDependencies(cloudEnabled: true)
+        defer { e.tearDown() }
+        e.preferences.set(true, forKey: .cloudSync)
+        _ = try TestVault.seedV1Vault(keychain: e.keychain, storage: e.storage, password: TestVault.password, accounts: [Sample.totp()])
+        let app = AppModel(dependencies: e.dependencies)
+        try await app.unlock(password: TestVault.password, saveKey: false, enforcePolicy: false)
+        await app.settings?.startupTask?.value
+        await waitUntil { app.cloudConnectionMessage != nil }
+        XCTAssertNotNil(e.cloud.header)
+        XCTAssertFalse(e.preferences.get(key: .cloudSync))
+        XCTAssertTrue(app.settings?.needsReconnect == true)
+        app.lock()
+        let next = AppModel(dependencies: e.dependencies)
+        try await next.unlock(password: TestVault.password, saveKey: false, enforcePolicy: false)
+        XCTAssertTrue(next.settings?.needsReconnect == true)
+        next.settings?.stopCloudSync()
+        XCTAssertFalse(e.preferences.get(key: .cloudReconnect))
+    }
+
+    func testPasswordChangeRebindsAndDeliversNextEditWithoutRestart() async throws {
+        let e = makeTestDependencies(cloudEnabled: true)
+        defer { e.tearDown() }
+        let app = AppModel(dependencies: e.dependencies)
+        try await app.unlock(password: TestVault.password, saveKey: false, enforcePolicy: true)
+        try await app.connectCloud(password: TestVault.password)
+        let sync = e.dependencies.sync
+        let first = try XCTUnwrap(sync.verified)
+        let settings = try XCTUnwrap(app.settings)
+        try await settings.changePassword(current: TestVault.password, newPassword: "different test password")
+        let current = try XCTUnwrap(sync.verified)
+        XCTAssertNotEqual(first, current)
+        XCTAssertEqual(current, try e.storage.cloudBinding())
+        try app.editor?.add(name: "just added", issuer: "test", secret: Sample.secretBase32)
+        XCTAssertEqual(sync.pendingCount, 1)
+        let id = try XCTUnwrap(app.codes.codes.first?.id)
+        let changes = OutgoingAccountChanges(storage: e.storage)
+        XCTAssertThrowsError(try changes.prepare(ids: [id], binding: first))
+        let wire = try XCTUnwrap(changes.prepare(ids: [id], binding: current).records.first)
+        let other = VaultStore(inMemory: true)
+        let session = try XCTUnwrap(sync.openSession())
+        try other.persistCloudBinding(current, replacing: nil, with: session.header)
+        try CloudInbox(storage: other).receive(modifications: [wire], deletions: [], scope: current.stateIdentifier, session: session)
+        XCTAssertNotNil(try other.account(id: id))
+        XCTAssertFalse(try changes.saved(wire))
+        sync.accountDidChange()
+        XCTAssertTrue(settings.backupReminder)
+        XCTAssertTrue(settings.needsReconnect)
+    }
+
+    func testToggleOffCannotResumeInterruptedDeletion() async throws {
+        let session = try await TestVault.realSession(vault: env.vault)
+        let settings = try await openSettings(env, session: session)
+        let preview = try await CloudVaultPreview.read(from: env.cloud)
+        let job = CloudReplacement(id: UUID(), preview: preview, target: nil, binding: nil, manifest: [:])
+        try env.storage.beginReplacement(job, verified: [])
+        settings.onChangeCloudSync(false)
+        XCTAssertFalse(settings.cloudBusy)
+        XCTAssertNotNil(settings.pendingOperation)
+        XCTAssertEqual(try env.storage.cloudReplacement(), job)
+        XCTAssertNil(env.cloud.headMarker)
+        XCTAssertEqual(env.cloud.deleteAccountsCount, 0)
+    }
+
     func testOpenSettingsUsesUpdatedPasswordAndLockRevokesSecretGrant() async throws {
         let session = try await TestVault.realSession(vault: env.vault)
         let app = AppModel(dependencies: env.dependencies)
@@ -172,7 +253,7 @@ final class SettingsModelTests: AppTestCase {
 
         env.preferences.set(true, forKey: .cloudSync)
         settings = try await makeSettings()
-        XCTAssertFalse(settings.backupReminder)
+        XCTAssertTrue(settings.backupReminder, "A preference without a verified binding is not a backup")
         env.preferences.set(false, forKey: .cloudSync)
         env.preferences.set(Date().addingTimeInterval(3600), for: .backupReminderDismissedUntil)
         settings = try await makeSettings()
@@ -244,6 +325,69 @@ final class SettingsModelTests: AppTestCase {
 
 @MainActor
 final class CloudReplacementTests: AppTestCase {
+    func testChangedHeaderBeforeReservationAllowsLocalRecovery() async throws {
+        let session = try await TestVault.realSession(vault: env.vault)
+        let preview = try await CloudVaultPreview.read(from: env.cloud)
+        // State at the end of beginReplacement, before the first network call to reserve.
+        let id = UUID()
+        let binding = try CloudBinding(accountID: preview.account, dek: session.dek, header: session.header, generation: id)
+        let job = CloudReplacement(id: id, preview: preview, target: session.header, binding: binding, manifest: [:])
+        try env.storage.beginReplacement(job, verified: [])
+        env.cloud.header = session.header
+        for _ in 0..<2 {
+            do {
+                try await env.dependencies.sync.replacement.resume(session: session)
+            } catch VaultUnlockError.headerConflict {}
+        }
+        XCTAssertNil(env.cloud.headMarker)
+        XCTAssertNil(env.cloud.fence.owner)
+        XCTAssertEqual(env.cloud.deleteAccountsCount, 0)
+        do {
+            _ = try await env.vault.changePassword(current: TestVault.password, newPassword: "different test password", session: session)
+        } catch VaultUnlockError.headerConflict {
+            XCTFail("Unreserved journal still blocks the local password change")
+        }
+    }
+
+    func testInterruptedBetweenMarkersRetainsJobButDoesNotDirtyRows() async throws {
+        let session = try await TestVault.realSession(vault: env.vault)
+        let record = try encrypted(Sample.totp(), session: session)
+        try env.storage.upsert([record])
+        let preview = try await CloudVaultPreview.read(from: env.cloud)
+        let replacement = env.dependencies.sync.replacement
+        env.cloud.afterHeadReservation = { throw URLError(.networkConnectionLost) }
+        do { try await replacement.begin(preview: preview, session: session); XCTFail() } catch is URLError {}
+        let job = try XCTUnwrap(env.storage.cloudReplacement())
+        XCTAssertEqual(env.cloud.headMarker?.replacement, job.id)
+        XCTAssertNil(env.cloud.fence.owner)
+        XCTAssertEqual(try env.storage.account(id: record.id), record)
+        let allowed = try await env.cloud.canAbandon(job)
+        XCTAssertFalse(allowed)
+        env.cloud.afterHeadReservation = nil
+        try await replacement.resume(session: session)
+        XCTAssertNil(try env.storage.cloudReplacement())
+        XCTAssertEqual(env.cloud.replacementRows[record.id]?.accountData, record.accountData)
+    }
+
+    func testForeignReservationAndOfflineErrorsNeverDiscardJournal() async throws {
+        let session = try await TestVault.realSession(vault: env.vault)
+        let preview = try await CloudVaultPreview.read(from: env.cloud)
+        let gate = TestGate()
+        env.cloud.beforeReserve = { await gate.pause() }
+        let service = env.dependencies.sync.replacement
+        let attempt = Task { try await service.begin(preview: preview, session: session) }
+        await gate.waitForArrival()
+        env.cloud.header = session.header
+        env.cloud.fence.owner = UUID()
+        gate.release()
+        do { try await attempt.value; XCTFail() } catch VaultUnlockError.headerConflict {}
+        let job = try XCTUnwrap(env.storage.cloudReplacement())
+        env.cloud.error = URLError(.notConnectedToInternet)
+        do { try await service.resume(session: session); XCTFail() } catch is URLError {}
+        XCTAssertEqual(try env.storage.cloudReplacement(), job)
+        XCTAssertEqual(env.cloud.deleteAccountsCount, 0)
+    }
+
     func testReplacedCloudRejectsPasswordChangeFromPreviousGenerationWithSameHeader() async throws {
         let session = try await TestVault.realSession(vault: env.vault)
         let stale = try CloudBinding(accountID: env.cloud.accountID, dek: session.dek, header: session.header)

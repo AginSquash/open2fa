@@ -123,21 +123,28 @@ final class AppModel {
               (try? dependencies.storage.cloudReplacement()) == nil else { return }
         let operation = repository.generation
         Task {
+            guard self.repository === repository, repository.generation == operation else { return }
             do {
                 guard let binding = try dependencies.storage.cloudBinding() else {
-                    // Older installations need an explicit attachment in Settings.
+                    dependencies.preferences.set(true, forKey: .cloudReconnect)
                     dependencies.preferences.set(false, forKey: .cloudSync)
+                    settings?.refreshCloudState()
+                    cloudConnectionMessage = String(localized: "Reconnect iCloud in Preferences to resume syncing this vault.")
                     return
                 }
-                guard try await dependencies.cloud.accountIdentifier() == binding.accountID else {
+                let account = try await dependencies.cloud.accountIdentifier()
+                guard self.repository === repository, repository.generation == operation, repository.activeSession != nil else { return }
+                guard account == binding.accountID else {
                     dependencies.sync.accountDidChange()
                     return
                 }
-                guard self.repository === repository, repository.generation == operation, repository.activeSession != nil else { return }
                 try await connectCloud(password: password, account: binding.accountID, allowClaim: false)
             } catch VaultUnlockError.headerConflict {
+                guard self.repository === repository, repository.generation == operation else { return }
+                dependencies.sync.connectionFailed(VaultUnlockError.headerConflict)
                 cloudConnectionMessage = VaultUnlockError.headerConflict.userFacingMessage
             } catch {
+                guard self.repository === repository, repository.generation == operation else { return }
                 // Local unlock stays available offline. A later connection retries verification.
                 dependencies.sync.connectionFailed(error)
             }
@@ -164,9 +171,9 @@ final class AppModel {
         let epoch = owner.generation
         do {
             let replacement = try dependencies.storage.cloudReplacement()
-            if replacement == nil, let binding = try dependencies.storage.cloudBinding(), binding.matches(session.header) {
-                try dependencies.sync.inbox.drain(scope: binding.stateIdentifier, session: session)
-            }
+            // The local unlock never waits for a network round trip. Only a verified
+            // connection may release packets received while the vault was closed.
+            _ = try dependencies.storage.cloudBinding()
             let verifiedRows = try await reload()
             guard repository === owner, owner.generation == epoch, owner.activeSession != nil else { throw AccountEditorError.locked }
             if let verifiedRows {
@@ -318,8 +325,16 @@ final class AppModel {
     private func restorePlaintext() {
         guard reauthentication?.restore() == true else { lock(); return }
         codes.setActive(true)
-        Task { try? await reload() }
-        dependencies.sync.pull()
+        guard let owner = repository else { lock(); return }
+        let epoch = owner.generation
+        Task {
+            if dependencies.preferences.get(key: .cloudSync) {
+                await dependencies.sync.startVerified(pull: true)
+            }
+            guard self.repository === owner, owner.generation == epoch, owner.activeSession != nil, codes.isActive else { return }
+            do { try await reload() }
+            catch { if self.repository === owner, owner.generation == epoch { recoverFromReadFailure() } }
+        }
         startTimer()
     }
 
@@ -327,6 +342,7 @@ final class AppModel {
         guard timer?.isValid != true else { return }
         let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
+                self?.settings?.refreshBackupDeadline()
                 self?.codes.rebuild()
                 self?.lockController?.tick()
             }

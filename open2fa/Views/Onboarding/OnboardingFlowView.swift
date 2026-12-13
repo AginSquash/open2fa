@@ -50,7 +50,8 @@ struct OnboardingFlowView: View {
             ImportView(app: app, merge: false, importedSuccessfully: vm.importHandler)
         }
         .alert("iCloud", isPresented: Binding(get: { cloudRestoreMessage != nil }, set: { if !$0 { cloudRestoreMessage = nil } })) {
-            Button("OK", role: .cancel) { cloudRestoreMessage = nil }
+            Button("Retry") { handleManualCloudRestore() }
+            Button("Cancel", role: .cancel) { cloudRestoreMessage = nil }
         } message: {
             Text(cloudRestoreMessage ?? "")
         }
@@ -58,10 +59,8 @@ struct OnboardingFlowView: View {
 
     private func handleManualCloudRestore() {
         Task { @MainActor in
-            let found = await vm.checkCloudForManualRestore()
-            if !found {
-                cloudRestoreMessage = String(localized: "No Open2FA vault was found in iCloud.")
-            }
+            let result = await vm.checkCloudForManualRestore()
+            cloudRestoreMessage = result.message
         }
     }
 }

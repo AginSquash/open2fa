@@ -7,6 +7,9 @@ import UIKit
 @MainActor
 @Observable
 final class SyncCoordinator {
+    private(set) var verified: CloudBinding?
+    private(set) var pendingCount = 0
+    private var verification = UUID()
     private(set) var lastSync: Date?
     private(set) var lastError: String?
     private(set) var accountStatus: CKAccountStatus?
@@ -18,7 +21,6 @@ final class SyncCoordinator {
     private var changeObserver: AnyCancellable?
     private var cancellation: Task<Void, Never>?
     private var accountObserver: AnyCancellable?
-    private var generation: UInt64 = 0
     private let storage: VaultStore
     fileprivate let cloud: any CloudGateway
     private var engine: AccountSyncEngine?
@@ -30,13 +32,14 @@ final class SyncCoordinator {
         self.inbox = CloudInbox(storage: storage)
         self.connection = CloudConnection(storage: storage, cloud: cloud)
         self.syncingEnabled = syncingEnabled
-        if syncingEnabled {
-            changeObserver = NotificationCenter.default.publisher(for: .vaultPendingAccountsDidChange, object: storage)
-                .sink { [weak self] notification in
-                    if let ids = notification.userInfo?[VaultStore.pendingIDsKey] as? [String] {
-                        self?.engine?.schedule(ids)
-                    }
+        changeObserver = NotificationCenter.default.publisher(for: .vaultPendingAccountsDidChange, object: storage)
+            .sink { [weak self] notification in
+                if let ids = notification.userInfo?[VaultStore.pendingIDsKey] as? [String] {
+                    self?.updatePendingCount()
+                    self?.engine?.schedule(ids)
                 }
+            }
+        if syncingEnabled {
             accountObserver = NotificationCenter.default.publisher(for: .CKAccountChanged)
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in self?.accountDidChange() }
@@ -50,14 +53,26 @@ final class SyncCoordinator {
 
     /// The saved preference is insufficient to start CloudKit after an upgrade or account change.
     func startVerified(pull: Bool) async {
-        let expected = generation
+        guard storage.preferences.get(key: .cloudSync) else { stop(); return }
+        let request = UUID()
+        verification = request
         do {
-            guard try storage.cloudReplacement() == nil,
-                  let binding = try await connection.verifiedBinding(), generation == expected else { return }
+            guard try storage.cloudReplacement() == nil else { stop(); return }
+            let binding = try await connection.verifiedBinding()
+            guard request == verification, storage.preferences.get(key: .cloudSync) else { return }
+            guard let binding else {
+                stop()
+                noteSyncFailure(VaultUnlockError.headerConflict.userFacingMessage)
+                return
+            }
+            if let engine, engine.binding != binding { stop(); verification = request }
             if let session = openSession() { try inbox.drain(scope: binding.stateIdentifier, session: session) }
-            guard syncingEnabled else { return }
             let pending = try storage.pendingAccounts().map(\.id)
-            if let engine, engine.binding != binding { stop() }
+            verified = binding
+            pendingCount = pending.count
+            storage.preferences.set(false, forKey: .cloudReconnect)
+            lastError = nil
+            guard syncingEnabled else { return }
             if engine == nil {
                 let next = AccountSyncEngine(storage: storage, owner: self, binding: binding)
                 engine = next
@@ -66,15 +81,17 @@ final class SyncCoordinator {
             engine?.schedule(pending)
             if pull { engine?.pull() }
         } catch {
-            if generation == expected {
-                stop()
-                noteSyncFailure(error.localizedDescription)
-            }
+            if verification == request { connectionFailed(error) }
         }
     }
 
+    private func updatePendingCount() {
+        if let count = try? storage.pendingAccountCount() { pendingCount = count }
+    }
+
     func stop() {
-        generation &+= 1
+        verification = UUID()
+        verified = nil
         if let old = engine {
             engine = nil
             let previous = cancellation
@@ -94,8 +111,10 @@ final class SyncCoordinator {
     func accountDidChange() {
         stop()
         connection.invalidate()
+        if storage.preferences.get(key: .cloudSync) { storage.preferences.set(true, forKey: .cloudReconnect) }
         storage.preferences.set(false, forKey: .cloudSync)
         accountStatus = nil
+        lastError = String(localized: "Reconnect iCloud")
     }
 
     /// Check again at the delegate boundary. Background delivery can outlive an account switch.
@@ -148,6 +167,7 @@ final class SyncCoordinator {
     }
 
     fileprivate func noteSyncSuccess() {
+        updatePendingCount()
         lastSync = Date()
         lastError = nil
         storage.preferences.set(lastSync, for: .lastCloudSync)
@@ -348,7 +368,7 @@ private final class AccountSyncEngine: NSObject, CKSyncEngineDelegate {
             records.append(fence)
             return CKSyncEngine.RecordZoneChangeBatch(recordsToSave: records, atomicByZone: true)
         } catch {
-            owner.connectionFailed(error)
+            if engine === syncEngine { owner.connectionFailed(error) }
             return nil
         }
     }

@@ -259,6 +259,7 @@ final class InMemoryCloudGateway: CloudGateway, @unchecked Sendable {
     var fence = CloudFenceState()
     var headMarker: CloudHeadMarker?
     var replacementRows: [String: AccountRecord] = [:]
+    var afterHeadReservation: (@MainActor @Sendable () async throws -> Void)?
     var beforeReserve: (@MainActor @Sendable () async -> Void)?
     var beforeHeaderRead: (@MainActor @Sendable () async -> Void)?
     var beforeHeaderReply: (@MainActor @Sendable () async -> Void)?

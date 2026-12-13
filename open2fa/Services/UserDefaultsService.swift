@@ -21,6 +21,7 @@ final class UserDefaultsService {
     enum UserDefaultsTags: String {
         case storageLocalKeychainEnable
         case cloudSync
+        case cloudReconnect
         case alreadyInited
         case biometricKeyStored
     }

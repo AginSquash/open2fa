@@ -27,6 +27,7 @@ class LoginViewModel: ObservableObject {
     private let app: AppModel
     
     @Published var publicEncryptData: PublicEncryptData? = nil
+    private var cloudRequest = UUID()
     private var candidate: CloudVaultPreview?
     @Published var isLoadedFromCloud: Bool = false
     @Published var isFirstRun = false
@@ -77,7 +78,8 @@ class LoginViewModel: ObservableObject {
         
         if isFirstRun {
             lockedAccountCount = 0
-            Task { await getSavedFromCloud() }
+            let request = cloudRequest
+            Task { await getSavedFromCloud(request: request) }
         } else {
             self.isEnablelocalKeychain = app.dependencies.preferences.get(key: .storageLocalKeychainEnable)
             self.lockedAccountCount = app.lockedAccountCount()
@@ -271,34 +273,70 @@ class LoginViewModel: ObservableObject {
         }
     }
 
-    func checkCloudForManualRestore() async -> Bool {
-        if candidate != nil {
-            restoreCloudData()
-            return true
+    enum ManualRestore: Equatable {
+        case found, empty, signedOut, offline, damaged, changed
+        var message: String? {
+            switch self {
+            case .found: return nil
+            case .empty: return String(localized: "No Open2FA vault was found in iCloud.")
+            case .signedOut: return String(localized: "Sign in to iCloud on this device and try again.")
+            case .offline: return VaultUnlockError.cloudUnavailable.userFacingMessage
+            case .damaged: return CloudVaultPreview.message(for: VaultUnlockError.needsRecovery)
+            case .changed: return CloudVaultPreview.message(for: VaultUnlockError.headerConflict)
+            }
         }
-        await getSavedFromCloud()
-        if candidate != nil {
-            showCloudLoadedAlert = false
-            restoreCloudData()
-            return true
-        }
-        return false
     }
-    
-    private func getSavedFromCloud() async {
+
+    func checkCloudForManualRestore() async -> ManualRestore {
+        let request = UUID()
+        cloudRequest = request
+        candidate = nil
+        showCloudLoadedAlert = false
+        do {
+            let status = try await app.dependencies.cloud.checkAccountStatus()
+            if status == .noAccount { return .signedOut }
+            guard status == .available else { return .offline }
+            let found = try await CloudVaultPreview.read(from: app.dependencies.cloud)
+            guard request == cloudRequest, !isUnlocking, case .uninitialized = app.dependencies.vault.state() else { return .changed }
+            guard !found.orphanedAccounts else { return .damaged }
+            guard found.hasVault else { return .empty }
+            cloudSyncAvailable = true
+            candidate = found
+            publicEncryptData = found.legacy.first
+            restoreCloudData()
+            return .found
+        } catch VaultUnlockError.needsRecovery { return .damaged }
+        catch VaultUnlockError.headerConflict { return .changed }
+        catch { return .offline }
+    }
+
+    func cancelCloudRestore() {
+        guard !isUnlocking, case .uninitialized = app.dependencies.vault.state() else { return }
+        enteredPassword = ""
+        enteredPasswordSecond = ""
+        candidate = nil
+        publicEncryptData = nil
+        isLoadedFromCloud = false
+        isLegacyVault = false
+        isFirstRun = true
+        isEnableCloudSync = false
+    }
+
+    private func getSavedFromCloud(request: UUID) async {
+        guard request == cloudRequest else { return }
         do {
             if try app.dependencies.storage.cloudReplacement() != nil {
                 try await app.dependencies.sync.replacement.resume(session: nil)
             }
             let preview = try await CloudVaultPreview.read(from: app.dependencies.cloud)
-            guard !isUnlocking, isFirstRun, case .uninitialized = app.dependencies.vault.state() else { return }
+            guard request == cloudRequest, !isUnlocking, isFirstRun, case .uninitialized = app.dependencies.vault.state() else { return }
             cloudSyncAvailable = true
             guard preview.hasVault else { return }
             candidate = preview
             publicEncryptData = preview.legacy.first
             showCloudLoadedAlert = true
         } catch {
-            guard isFirstRun, !isUnlocking else { return }
+            guard request == cloudRequest, isFirstRun, !isUnlocking else { return }
             disableCloud()
             if case VaultUnlockError.needsRecovery = error {
                 errorDiscription = .init(error: .vault, message: CloudVaultPreview.message(for: error))
@@ -369,6 +407,7 @@ struct CloudVaultPreview: Codable, Equatable, Sendable {
         let legacy = header == nil ? try await cloud.fetchPublicEncryptData() : []
         guard try await cloud.accountIdentifier() == account else { throw VaultUnlockError.headerConflict }
         let orphans = if header == nil && legacy.isEmpty { try await cloud.hasCloudAccounts() } else { false }
+        guard try await cloud.accountIdentifier() == account else { throw VaultUnlockError.headerConflict }
         return Self(account: account, header: header, legacy: legacy, orphanedAccounts: orphans)
     }
 

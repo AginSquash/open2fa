@@ -441,3 +441,14 @@
 "Check again" = "Check again";
 "Apply decision" = "Apply decision";
 "Review the latest versions before choosing again." = "Review the latest versions before choosing again.";
+"Sign in to iCloud on this device and try again." = "Sign in to iCloud on this device and try again.";
+"Choose another restore method" = "Choose another restore method";
+"Reconnect iCloud" = "Reconnect iCloud";
+"Reconnect iCloud in Preferences to resume syncing this vault." = "Reconnect iCloud in Preferences to resume syncing this vault.";
+"Keep sync off" = "Keep sync off";
+"Checking iCloud connection…" = "Checking iCloud connection…";
+"Waiting to upload: %d" = "Waiting to upload: %d";
+"Connected to iCloud" = "Connected to iCloud";
+"iCloud deletion is unfinished." = "iCloud deletion is unfinished.";
+"iCloud replacement is unfinished." = "iCloud replacement is unfinished.";
+"Continue pending operation" = "Continue pending operation";
