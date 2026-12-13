@@ -31,6 +31,7 @@ final class SyncCoordinatorTests: AppTestCase {
         let outgoing = OutgoingAccountChanges(storage: env.storage)
         let peer = VaultStore(inMemory: true)
         let binding = try CloudBinding(accountID: env.cloud.accountID, dek: session.dek, header: session.header)
+        try env.storage.persistCloudBinding(binding, replacing: session.header)
         try peer.persistCloudBinding(binding, replacing: nil, with: session.header)
         let inbox = CloudInbox(storage: peer)
         let account = Sample.totp()
@@ -40,7 +41,7 @@ final class SyncCoordinatorTests: AppTestCase {
         }
         try repository.add(account)
         await fulfillment(of: [wake], timeout: 1)
-        let sent = try XCTUnwrap(outgoing.record(for: account.id))
+        let sent = try XCTUnwrap(outgoing.prepare(ids: [account.id], binding: binding).records.first)
         try inbox.receive(modifications: [sent], deletions: [], scope: binding.stateIdentifier, session: session)
         let reader = AccountRepository(storage: peer)
         reader.bind(session) {}
@@ -57,7 +58,7 @@ final class SyncCoordinatorTests: AppTestCase {
         response.release()
         let stillPending = try await acknowledgement.value
         XCTAssertTrue(stillPending)
-        let tombstone = try XCTUnwrap(outgoing.record(for: account.id))
+        let tombstone = try XCTUnwrap(outgoing.prepare(ids: [account.id], binding: binding).records.first)
         XCTAssertFalse(try outgoing.saved(tombstone))
         XCTAssertTrue(try env.storage.pendingAccounts().isEmpty)
     }

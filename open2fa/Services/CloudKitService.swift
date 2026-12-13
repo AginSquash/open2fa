@@ -179,6 +179,8 @@ protocol CloudGateway: ReplacementGateway, AnyObject, Sendable {
     func accountIdentifier() async throws -> String
     func checkAccountStatus() async throws -> CKAccountStatus
     func hasCloudAccounts() async throws -> Bool
+    func accountSnapshot() async throws -> [CKRecord]
+    func currentRecord(id: String) async throws -> CKRecord?
     func fetchVaultHeader() async throws -> VaultHeader?
     func claimVaultHeader(_ header: VaultHeader) async throws -> VaultHeader
     func pushVaultHeader(_ header: VaultHeader, replacing expected: VaultHeader, binding: CloudBinding?) async throws
@@ -190,6 +192,30 @@ protocol CloudGateway: ReplacementGateway, AnyObject, Sendable {
 final class LiveCloudGateway: CloudGateway, @unchecked Sendable {
     func accountIdentifier() async throws -> String {
         try await CKContainer.default().userRecordID().recordName
+    }
+
+    /// A saved CKSyncEngine cursor is not proof of an empty zone. Read every page once
+    /// when attaching a store to a new scope, independently of incremental delivery.
+    func accountSnapshot() async throws -> [CKRecord] {
+        var token: CKServerChangeToken?
+        var rows: [CKRecord.ID: CKRecord] = [:]
+        do {
+            repeat {
+                let page = try await CloudKitService.database.recordZoneChanges(inZoneWith: AccountCloudRecord.zoneID, since: token)
+                for (id, result) in page.modificationResultsByID where id != CloudFenceState.recordID {
+                    let record = try result.get().record
+                    if record.recordType == AccountCloudRecord.recordType { rows[id] = record }
+                }
+                for deletion in page.deletions { rows[deletion.recordID] = nil }
+                token = page.changeToken
+                if !page.moreComing { return Array(rows.values) }
+            } while true
+        } catch let error as CKError where error.code == .zoneNotFound && token == nil { return [] }
+    }
+
+    func currentRecord(id: String) async throws -> CKRecord? {
+        do { return try await CloudKitService.database.record(for: AccountCloudRecord.recordID(id)) }
+        catch let error as CKError where error.code == .unknownItem { return nil }
     }
 
     func hasCloudAccounts() async throws -> Bool {
@@ -242,6 +268,16 @@ final class InMemoryCloudGateway: CloudGateway, @unchecked Sendable {
     var accountStatus: CKAccountStatus = .available
     var accountID = "test-account"
     var hasAccounts = false
+
+    func accountSnapshot() async throws -> [CKRecord] {
+        try throwIfNeeded()
+        return lock.withLock { replacementRows.values.map(AccountCloudRecord.makeRecord) }
+    }
+
+    func currentRecord(id: String) async throws -> CKRecord? {
+        try throwIfNeeded()
+        return lock.withLock { replacementRows[id].map(AccountCloudRecord.makeRecord) }
+    }
 
     func hasCloudAccounts() async throws -> Bool {
         try throwIfNeeded()

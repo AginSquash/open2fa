@@ -23,6 +23,7 @@ struct ContentView: View {
     @State private var path: [Route] = []
     @State private var showAddSheet = false
     @State private var addSheetDetent: PresentationDetent = .medium
+    @State private var showConflicts = false
     @State private var showSettingsSheet = false
     @State private var editingAccount: AccountCurrentCode?
     @State private var actionError: String?
@@ -75,6 +76,22 @@ struct ContentView: View {
         }
         .tint(CalmColor.ink)
         .onAppear { app.dependencies.sync.pull() }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if app.codes.isActive, let settings = app.settings, settings.conflictCount > 0 {
+                Button { showConflicts = true } label: {
+                    CloudConflictLabel(count: settings.conflictCount)
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(CalmColor.expiringSurface)
+                }
+                .accessibilityIdentifier("cloud.review")
+            }
+        }
+        .sheet(isPresented: $showConflicts) {
+            if app.codes.isActive, let settings = app.settings {
+                NavigationStack { CloudConflictsView(settings: settings) }
+            }
+        }
         .blur(radius: app.codes.isActive ? 0 : 5)
         .sheet(isPresented: $showAddSheet, onDismiss: { addSheetDetent = .medium }) {
             AddMethodSheet(selectedDetent: $addSheetDetent)

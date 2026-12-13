@@ -1,4 +1,5 @@
 import Foundation
+import CloudKit
 import SwiftData
 
 extension Notification.Name {
@@ -435,7 +436,8 @@ final class VaultStore {
         try context.save()
     }
 
-    func persistCloudBinding(_ binding: CloudBinding?, replacing expectedLocal: VaultHeader?, with newHeader: VaultHeader? = nil) throws {
+    func persistCloudBinding(_ binding: CloudBinding?, replacing expectedLocal: VaultHeader?, with newHeader: VaultHeader? = nil,
+                             snapshot: [CKRecord]? = nil) throws {
         let context = try context()
         let existing = try fetchHeader(in: context)
         guard try existing.map({ try Self.decodeHeader($0.payload) }) == expectedLocal else { throw VaultUnlockError.headerConflict }
@@ -452,11 +454,22 @@ final class VaultStore {
             context.insert(stored)
         }
         let prior = try stored.cloudBinding.map { try JSONDecoder().decode(CloudBinding.self, from: $0) }
-        let pendingIDs: [String]
-        if let binding, binding.stateIdentifier != prior?.stateIdentifier {
-            pendingIDs = try enqueueAll(in: context, clearSystemFields: true)
-        } else {
-            pendingIDs = []
+        var pendingIDs = [String]()
+        if let snapshot, let binding, binding.stateIdentifier != prior?.stateIdentifier {
+            let present = Set(snapshot.map { $0.recordID.recordName })
+            var missing: [(id: CKRecord.ID, type: String)] = []
+            for row in try context.fetch(FetchDescriptor<StoredAccount>()) where !present.contains(row.id) {
+                if row.systemFields != nil && !row.tombstone {
+                    // This account had a server version. Absence could be a physical deletion.
+                    missing.append((AccountCloudRecord.recordID(row.id), AccountCloudRecord.recordType))
+                } else {
+                    row.systemFields = nil
+                    if !row.needsSync { try row.markForUpload() }
+                    pendingIDs.append(row.id)
+                }
+            }
+            try CloudInbox.stage(modifications: snapshot, deletions: missing, scope: binding.stateIdentifier, in: context)
+            try checkCloudBatchWrite()
         }
         if let newHeader { stored.payload = try JSONEncoder().encode(newHeader) }
         stored.cloudBinding = try binding.map { try JSONEncoder().encode($0) }

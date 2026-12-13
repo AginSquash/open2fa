@@ -177,6 +177,14 @@ private struct SettingsContentView: View {
                 .padding(.vertical, 10)
                 .accessibilityIdentifier(AccessibilityID.prefsSync)
 
+                if settings.conflictCount > 0 {
+                    NavigationLink {
+                        CloudConflictsView(settings: settings)
+                    } label: {
+                        CloudConflictLabel(count: settings.conflictCount)
+                    }
+                    .padding()
+                }
                 if cloudEnabled && settings.isEnableCloudSync {
                     Text(settings.syncStatusText)
                         .font(.footnote)

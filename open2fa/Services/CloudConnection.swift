@@ -182,7 +182,18 @@ final class CloudConnection {
         try await checkAccount(account, generation: token)
         guard try storage.cloudReplacement() == nil else { throw VaultUnlockError.headerConflict }
         let binding = try CloudBinding(accountID: account, dek: dek, header: selected, generation: epoch)
-        try storage.persistCloudBinding(binding, replacing: local, with: selected)
+        if try storage.cloudBinding()?.stateIdentifier != binding.stateIdentifier {
+            let snapshot = try await network { try await cloud.accountSnapshot() }
+            guard try await remoteHeader() == selected,
+                  try await cloud.activeGeneration(account: account, vaultID: binding.vaultID) == epoch else {
+                throw VaultUnlockError.headerConflict
+            }
+            try await checkAccount(account, generation: token)
+            guard try storage.cloudReplacement() == nil else { throw VaultUnlockError.headerConflict }
+            try storage.persistCloudBinding(binding, replacing: local, with: selected, snapshot: snapshot)
+        } else {
+            try storage.persistCloudBinding(binding, replacing: local, with: selected)
+        }
         revoked = false
         return VaultSession(dek: dek, legacyKey: selected.unwrapLegacyKey(dek: dek), header: selected)
     }

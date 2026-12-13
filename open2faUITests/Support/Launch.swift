@@ -10,7 +10,7 @@ struct SeedAccount: Encodable {
     var tags: [String] = []
 }
 
-enum CloudMode: String { case off, empty, sameVault, foreignVault, offline }
+enum CloudMode: String { case off, empty, sameVault, foreignVault, offline, conflict }
 enum BiometricsMode: String { case none, success, failure }
 
 @MainActor

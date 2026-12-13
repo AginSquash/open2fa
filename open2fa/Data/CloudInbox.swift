@@ -40,8 +40,11 @@ final class StoredCloudPacket {
 }
 
 @MainActor
+@Observable
 final class CloudInbox {
-    private let storage: VaultStore
+    private(set) var version: UInt64 = 0
+    func didResolve() { version &+= 1 }
+    let storage: VaultStore
 
     init(storage: VaultStore) {
         self.storage = storage
@@ -51,6 +54,16 @@ final class CloudInbox {
                  session: VaultSession? = nil) throws {
         _ = try binding(scope: scope)
         let context = try storage.context()
+        try Self.stage(modifications: modifications, deletions: deletions, scope: scope, in: context)
+        try storage.checkCloudBatchWrite()
+        try context.save()
+        version &+= 1
+        if let session { try drain(scope: scope, session: session) }
+    }
+
+    /// The initial cloud snapshot and binding can share a single transaction.
+    static func stage(modifications: [CKRecord], deletions: [(id: CKRecord.ID, type: String)],
+                      scope: String, in context: ModelContext) throws {
         var last = FetchDescriptor<StoredCloudPacket>(sortBy: [SortDescriptor(\.sequence, order: .reverse)])
         last.fetchLimit = 1
         var sequence = try context.fetch(last).first?.sequence ?? 0
@@ -74,13 +87,17 @@ final class CloudInbox {
         for deletion in deletions {
             try insert(id: deletion.id, type: deletion.type, tag: nil, archive: nil)
         }
-        try storage.checkCloudBatchWrite()
-        try context.save()
-        if let session { try drain(scope: scope, session: session) }
     }
 
     func drain(scope: String, session: VaultSession) throws {
         try process(scope: scope, session: session, retry: nil)
+    }
+
+    /// Includes both locked input and disputed packets, even those from older app versions.
+    func blockedIDs(scope: String) throws -> Set<String> {
+        var query = FetchDescriptor<StoredCloudPacket>(predicate: #Predicate { $0.scope == scope })
+        query.propertiesToFetch = [\.recordName]
+        return Set(try storage.context().fetch(query).map(\.recordName))
     }
 
     func awaitingDecryption(scope: String) throws -> Set<String> {
@@ -96,6 +113,7 @@ final class CloudInbox {
     }
 
     func heldPackets(scope: String) throws -> [HeldPacket] {
+        _ = version
         let descriptor = FetchDescriptor<StoredCloudPacket>(predicate: #Predicate { $0.scope == scope && $0.reviewReason != nil },
                                                             sortBy: [SortDescriptor(\.sequence)])
         return try storage.context().fetch(descriptor).compactMap { packet in
@@ -114,7 +132,7 @@ final class CloudInbox {
         }
     }
 
-    private func binding(scope: String) throws -> CloudBinding {
+    func binding(scope: String) throws -> CloudBinding {
         guard let binding = try storage.cloudBinding(), let header = try storage.vaultHeader(),
               binding.stateIdentifier == scope, binding.matches(header) else { throw VaultUnlockError.headerConflict }
         return binding
@@ -142,15 +160,24 @@ final class CloudInbox {
         let crypto = CryptoService(key: session.dek, legacyKey: header.unwrapLegacyKey(dek: session.dek))
         defer { crypto.wipe() }
         var changes = Changes()
+        var disputed = Set(try heldPackets(scope: scope).map(\.recordID))
         for packet in packets {
+            if token == nil && disputed.contains(packet.recordName) {
+                packet.reviewReason = packet.archive == nil ? Review.disputedDeletion.rawValue : Review.pendingEdit.rawValue
+                continue
+            }
             do {
                 try apply(packet, in: context, crypto: crypto, changes: &changes)
                 context.delete(packet)
+                if try storage.fetchAccount(packet.recordName, in: context)?.needsSync == true {
+                    changes.pendingIDs.insert(packet.recordName)
+                }
             } catch let reason as Review {
                 packet.reviewReason = reason.rawValue
             } catch let reason as AccountCloudRecord.InvalidRecord {
                 packet.reviewReason = reason.rawValue
             }
+            if packet.reviewReason != nil { disputed.insert(packet.recordName) }
         }
         if !changes.changedIDs.isEmpty {
             try storage.saveChanges(in: context, pendingIDs: Array(changes.pendingIDs), changedIDs: Array(changes.changedIDs))
@@ -158,6 +185,7 @@ final class CloudInbox {
             try context.save()
             storage.notifyPending(Array(changes.pendingIDs))
         }
+        version &+= 1
     }
 
     private enum Review: String, Error {
@@ -198,11 +226,14 @@ final class CloudInbox {
             store(remote, replacing: existing, in: context, changes: &changes)
             return
         }
-        guard let decoded = AccountData(record: remote, cm: crypto) else { throw Review.unreadableCiphertext }
+        guard let decoded = AccountData(record: remote, cm: crypto), decoded.id == remote.id else { throw Review.unreadableCiphertext }
         guard let existing else {
             store(remote, replacing: nil, in: context, changes: &changes)
             return
         }
+        // An offline edit based on this exact server change tag has no competing edit.
+        if existing.needsSync, let tag = wire.recordChangeTag,
+           AccountCloudRecord.makeRecord(existing.record).recordChangeTag == tag { return }
         existing.systemFields = remote.systemFields
         if existing.needsSync { changes.pendingIDs.insert(existing.id) }
         guard !existing.tombstone else { throw Review.disputedDeletion }

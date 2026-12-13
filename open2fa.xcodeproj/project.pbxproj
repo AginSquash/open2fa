@@ -32,6 +32,7 @@
 		B1A0A0A82C0F000100A01F4F /* SyncCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1A0A0A72C0F000100A01F4F /* SyncCoordinator.swift */; };
 		B2FA10102C0F100100A01F10 /* CloudConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2FA10102C0F100100A01F10 /* CloudConnection.swift */; };
 		B2FA10112C0F100100A01F11 /* CloudInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2FA10112C0F100100A01F11 /* CloudInbox.swift */; };
+		9EA7C860EBFB9424C4994341 /* CloudConflict.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33173E30A2693ADA9E2E8319 /* CloudConflict.swift */; };
 		B2FA10302C0F100100A01F10 /* CloudReplacement.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2FA10302C0F100100A01F10 /* CloudReplacement.swift */; };
 		BF2D028A6C9BBB974FA99F63 /* VaultService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AF3176CCF51AB1E3892A952 /* VaultService.swift */; };
 		A58F011E7CE8BA5F01CA2092 /* VaultTransfer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A572517DC8D079811A94C07 /* VaultTransfer.swift */; };
@@ -108,6 +109,7 @@
 		9B3F62FA431122E0F30994AF /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5F97447CEA61E40AB2F5237 /* SettingsView.swift */; };
 		418E65992A5E217F610BF47D /* BackupWizardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 544308A34D2E8A0C9CC83F96 /* BackupWizardView.swift */; };
 		DC57E2EABB34DA5CC1163DC0 /* ChangePasswordView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 065198979780F5F35B845652 /* ChangePasswordView.swift */; };
+		3BC924DB5BB52E1D0E01C6F0 /* CloudConflictsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E8BB9C80EF95DBF6BC818D4 /* CloudConflictsView.swift */; };
 		E9D25EEE1E2E0393164E8A2F /* AboutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B4B4AC2511929F199336E5F /* AboutView.swift */; };
 		68BE0EB815848223BE8CB8CE /* ShortcutsHintBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5ED587C083E05DFAD3C6CA3A /* ShortcutsHintBar.swift */; };
 		FA03B843FF3577DA21F43305 /* WorkspaceSidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 201F070ADC6FE607FF93B31A /* WorkspaceSidebarView.swift */; };
@@ -158,6 +160,7 @@
 		A2FA00052C0F200100A01F05 /* Open2FACore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Open2FACore.swift; sourceTree = "<group>"; };
 		A2FA10102C0F100100A01F10 /* CloudConnection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudConnection.swift; sourceTree = "<group>"; };
 		A2FA10112C0F100100A01F11 /* CloudInbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudInbox.swift; sourceTree = "<group>"; };
+		33173E30A2693ADA9E2E8319 /* CloudConflict.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudConflict.swift; sourceTree = "<group>"; };
 		A2FA10302C0F100100A01F10 /* CloudReplacement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudReplacement.swift; sourceTree = "<group>"; };
 		B1A0A0A42C0F000100A01F4F /* AccountRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountRepository.swift; sourceTree = "<group>"; };
 		B1A0A0A72C0F000100A01F4F /* SyncCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncCoordinator.swift; sourceTree = "<group>"; };
@@ -236,6 +239,7 @@
 		A5F97447CEA61E40AB2F5237 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		544308A34D2E8A0C9CC83F96 /* BackupWizardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupWizardView.swift; sourceTree = "<group>"; };
 		065198979780F5F35B845652 /* ChangePasswordView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChangePasswordView.swift; sourceTree = "<group>"; };
+		4E8BB9C80EF95DBF6BC818D4 /* CloudConflictsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudConflictsView.swift; sourceTree = "<group>"; };
 		0B4B4AC2511929F199336E5F /* AboutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutView.swift; sourceTree = "<group>"; };
 		5ED587C083E05DFAD3C6CA3A /* ShortcutsHintBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutsHintBar.swift; sourceTree = "<group>"; };
 		201F070ADC6FE607FF93B31A /* WorkspaceSidebarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceSidebarView.swift; sourceTree = "<group>"; };
@@ -323,6 +327,7 @@
 				A11A00052C0F100100A01F05 /* RealmMigrator.swift */,
 				A11A00062C0F100100A01F06 /* AccountCloudRecord.swift */,
 				A2FA10112C0F100100A01F11 /* CloudInbox.swift */,
+				33173E30A2693ADA9E2E8319 /* CloudConflict.swift */,
 			);
 			path = Data;
 			sourceTree = "<group>";
@@ -561,6 +566,7 @@
 			children = (
 				0B4B4AC2511929F199336E5F /* AboutView.swift */,
 				065198979780F5F35B845652 /* ChangePasswordView.swift */,
+				4E8BB9C80EF95DBF6BC818D4 /* CloudConflictsView.swift */,
 				544308A34D2E8A0C9CC83F96 /* BackupWizardView.swift */,
 				A5F97447CEA61E40AB2F5237 /* SettingsView.swift */,
 			);
@@ -752,6 +758,7 @@
 				68BE0EB815848223BE8CB8CE /* ShortcutsHintBar.swift in Sources */,
 				E9D25EEE1E2E0393164E8A2F /* AboutView.swift in Sources */,
 				DC57E2EABB34DA5CC1163DC0 /* ChangePasswordView.swift in Sources */,
+				3BC924DB5BB52E1D0E01C6F0 /* CloudConflictsView.swift in Sources */,
 				418E65992A5E217F610BF47D /* BackupWizardView.swift in Sources */,
 				9B3F62FA431122E0F30994AF /* SettingsView.swift in Sources */,
 				6D3A579A49B1FC185862EC5F /* OnboardingFlowView.swift in Sources */,
@@ -824,6 +831,7 @@
 				B11B00052C0F100100A01F05 /* RealmMigrator.swift in Sources */,
 				B11B00062C0F100100A01F06 /* AccountCloudRecord.swift in Sources */,
 				B2FA10112C0F100100A01F11 /* CloudInbox.swift in Sources */,
+				9EA7C860EBFB9424C4994341 /* CloudConflict.swift in Sources */,
 				B11B00072C0F100100A01F07 /* AccountRecord.swift in Sources */,
 				B11B00082C0F100100A01F08 /* AppError.swift in Sources */,
 				B11B00092C0F100100A01F09 /* VaultStore.swift in Sources */,

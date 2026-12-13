@@ -101,7 +101,7 @@ struct UITestLaunch {
     var defaults: [String: Bool] = [:]
 
     enum BiometricsMode { case none, success, failure }
-    enum CloudMode { case off, empty, sameVault, foreignVault, offline }
+    enum CloudMode { case off, empty, sameVault, foreignVault, offline, conflict }
 
     struct SeedAccount: Decodable {
         var name: String
@@ -150,6 +150,7 @@ struct UITestLaunch {
         case "empty": launch.cloud = .empty
         case "sameVault": launch.cloud = .sameVault
         case "foreignVault": launch.cloud = .foreignVault
+        case "conflict": launch.cloud = .conflict
         case "offline": launch.cloud = .offline
         default: launch.cloud = .off
         }
@@ -190,7 +191,7 @@ struct UITestLaunch {
         case .offline:
             cloud.accountStatus = .couldNotDetermine
             cloud.error = URLError(.notConnectedToInternet)
-        case .empty, .sameVault, .foreignVault: cloud.accountStatus = .available
+        case .empty, .sameVault, .foreignVault, .conflict: cloud.accountStatus = .available
         }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("open2fa-uitest-\(UUID().uuidString)", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -232,6 +233,18 @@ struct UITestLaunch {
         }
         dependencies.preferences.set(true, forKey: .alreadyInited)
         switch launch.cloud {
+        case .conflict:
+            guard var remote = accounts.first else { return }
+            remote.secret = Data(repeating: 0x67, count: 20)
+            remote.name = "Server account"
+            let crypto = CryptoService(key: session.dek)
+            defer { crypto.wipe() }
+            guard let update = try? VaultService.reencrypted(remote, crypto: crypto) else { return }
+            cloud.header = session.header
+            cloud.replacementRows[remote.id] = AccountRecord(id: remote.id, iv: update.iv, accountData: update.accountData,
+                                                              cipherVersion: update.cipherVersion, isDeleted: false)
+            _ = try? await dependencies.connection.connect(session: session)
+            dependencies.preferences.set(true, forKey: .cloudSync)
         case .sameVault:
             cloud.header = session.header
         case .foreignVault:

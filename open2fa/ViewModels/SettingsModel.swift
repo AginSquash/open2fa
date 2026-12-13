@@ -64,6 +64,25 @@ final class SettingsModel {
         return String(localized: "Sync on this device")
     }
 
+    var conflictVersion: UInt64 { sync.inbox.version }
+
+    var conflictCount: Int {
+        guard repository.activeSession != nil, let binding = try? vault.storage.cloudBinding() else { return 0 }
+        let held = (try? sync.inbox.heldPackets(scope: binding.stateIdentifier)) ?? []
+        return Set(held.map(\.recordID)).count
+    }
+
+    func cloudConflicts() throws -> [CloudConflict] {
+        let session = try repository.currentSession()
+        guard let binding = try vault.storage.cloudBinding() else { return [] }
+        return try sync.inbox.comparisons(scope: binding.stateIdentifier, session: session)
+    }
+
+    func resolve(_ conflict: CloudConflict, choice: CloudConflict.Choice) async throws {
+        try await sync.inbox.resolve(conflict, choice: choice, repository: repository,
+                                     connection: sync.connection, cloud: cloud)
+    }
+
     func onChangeLocalKeychain(_ value: Bool) {
         guard let session = try? repository.currentSession() else { return }
         guard !isRollbackKeychain else { isRollbackKeychain = false; return }

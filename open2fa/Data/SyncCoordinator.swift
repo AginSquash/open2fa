@@ -171,7 +171,23 @@ final class OutgoingAccountChanges {
 
     init(storage: VaultStore) { self.storage = storage }
 
-    func record(for id: String) throws -> CKRecord? {
+    /// Remove deferred changes only from CKSyncEngine's transient queue. SwiftData retains
+    /// the upload obligation and draining or resolving the packet schedules it again.
+    func prepare(ids: [String], binding: CloudBinding) throws -> (records: [CKRecord], remove: [String]) {
+        guard try storage.cloudBinding() == binding else { throw VaultUnlockError.headerConflict }
+        let blocked = try CloudInbox(storage: storage).blockedIDs(scope: binding.stateIdentifier)
+        var records: [CKRecord] = []
+        var remove: [String] = []
+        for id in ids {
+            if blocked.contains(id) { remove.append(id); continue }
+            if records.count == 199 { break }
+            if let record = try record(for: id) { records.append(record) }
+            else if try storage.account(id: id)?.needsSync != true { remove.append(id) }
+        }
+        return (records, remove)
+    }
+
+    private func record(for id: String) throws -> CKRecord? {
         guard sent[id] == nil, let row = try storage.account(id: id), row.needsSync else { return nil }
         sent[id] = row.localRevision
         return AccountCloudRecord.makeRecord(row)
@@ -321,15 +337,13 @@ private final class AccountSyncEngine: NSObject, CKSyncEngineDelegate {
         do {
             let fence = try await owner.cloud.syncFence(for: binding)
             guard engine === syncEngine else { return nil }
-            var records: [CKRecord] = []
-            let deferred = try owner.inbox.awaitingDecryption(scope: binding.stateIdentifier)
-            for case .saveRecord(let id) in pending where !deferred.contains(id.recordName) {
-                if records.count == 199 { break }
-                if let record = try outgoing.record(for: id.recordName) { records.append(record) }
-                else if try storage.account(id: id.recordName)?.needsSync != true {
-                    syncEngine.state.remove(pendingRecordZoneChanges: [.saveRecord(id)])
-                }
+            let ids = pending.compactMap { change -> String? in
+                guard case .saveRecord(let id) = change else { return nil }
+                return id.recordName
             }
+            let batch = try outgoing.prepare(ids: ids, binding: binding)
+            syncEngine.state.remove(pendingRecordZoneChanges: batch.remove.map { .saveRecord(AccountCloudRecord.recordID($0)) })
+            var records = batch.records
             guard !records.isEmpty else { return nil }
             records.append(fence)
             return CKSyncEngine.RecordZoneChangeBatch(recordsToSave: records, atomicByZone: true)

@@ -209,6 +209,25 @@ final class MoreUITests: XCTestCase {
         XCTAssertTrue(app.buttons[A11y.listAdd].firstMatch.waitForExistence(timeout: 20))
     }
 
+    func testConflictBannerDefersThenAcceptsVerifiedServerVersion() {
+        let app = unlocked(accounts: [SeedAccount(name: "alice", issuer: "GitHub", secret: "JBSWY3DPEHPK3PXP")], cloud: .conflict)
+        let banner = app.buttons["cloud.review"]
+        XCTAssertTrue(banner.waitForExistence(timeout: 5))
+        banner.tap()
+        XCTAssertTrue(app.staticTexts["The secrets differ."].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["JBSWY3DPEHPK3PXP"].exists)
+        app.buttons["Decide later"].tap()
+        XCTAssertTrue(banner.waitForExistence(timeout: 5))
+        banner.tap()
+        let accept = app.buttons["Use iCloud copy"]
+        XCTAssertTrue(accept.waitForExistence(timeout: 5))
+        accept.tap()
+        XCTAssertTrue(app.staticTexts["Nothing to review"].waitForExistence(timeout: 5))
+        app.buttons["Decide later"].tap()
+        XCTAssertTrue(app.otherElements[A11y.row("GitHub", "Server account")].waitForExistence(timeout: 5))
+        XCTAssertFalse(banner.exists)
+    }
+
     func testU15CloudSettings() {
         let foreign = unlocked(cloud: .foreignVault)
         id(A11y.listPreferences, in: foreign).tap()
