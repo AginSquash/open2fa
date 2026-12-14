@@ -61,6 +61,7 @@
 		CDD361F82BDD457000583AC6 /* AccountCurrentCode.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDD361F72BDD457000583AC6 /* AccountCurrentCode.swift */; };
 		CDDBFE6624A61A2000EE41AF /* KeychainService.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDDBFE6524A61A2000EE41AF /* KeychainService.swift */; };
 		CDDDB67D2BD5C30600FEB3F8 /* RealmSwift in Frameworks */ = {isa = PBXBuildFile; productRef = CDDDB67C2BD5C30600FEB3F8 /* RealmSwift */; };
+		CDDDB67E2BD5C30600FEB3F8 /* RealmSwift in Embed Frameworks */ = {isa = PBXBuildFile; productRef = CDDDB67C2BD5C30600FEB3F8 /* RealmSwift */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		CDDDB6812BD5EBB900FEB3F8 /* CryptoService.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDDDB6802BD5EBB900FEB3F8 /* CryptoService.swift */; };
 		CDDFC0FB2BEA73DF0091DFEE /* Debug.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDDFC0FA2BEA73DF0091DFEE /* Debug.swift */; };
 		CDE763072BD998BE00234D18 /* CryptoSwift in Frameworks */ = {isa = PBXBuildFile; productRef = CDE763062BD998BE00234D18 /* CryptoSwift */; };
@@ -136,6 +137,20 @@
 			remoteInfo = open2fa;
 		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		CDDDB67F2BD5C30600FEB3F8 /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				CDDDB67E2BD5C30600FEB3F8 /* RealmSwift in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		1AF3176CCF51AB1E3892A952 /* VaultService.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VaultService.swift; sourceTree = "<group>"; };
@@ -620,6 +635,7 @@
 				CD87B4C8246F53B800E04D70 /* Sources */,
 				CD87B4C9246F53B800E04D70 /* Frameworks */,
 				CD87B4CA246F53B800E04D70 /* Resources */,
+				CDDDB67F2BD5C30600FEB3F8 /* Embed Frameworks */,
 			);
 			buildRules = (
 			);

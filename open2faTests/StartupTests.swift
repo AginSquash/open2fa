@@ -5,6 +5,17 @@ import XCTest
 
 @MainActor
 final class StartupTests: AppTestCase {
+    func testAppEmbedsRealmSwiftForLaunchOutsideXcode() throws {
+        // The simulator can resolve @rpath from DerivedData even if the device app is missing the framework.
+        let frameworks = try XCTUnwrap(Bundle.main.privateFrameworksURL)
+        let realm = try XCTUnwrap(Bundle(url: frameworks.appendingPathComponent("RealmSwift.framework")))
+        let executable = try XCTUnwrap(realm.executableURL)
+        XCTAssertEqual(executable.lastPathComponent, "RealmSwift")
+        let attributes = try executable.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        XCTAssertEqual(attributes.isRegularFile, true)
+        XCTAssertGreaterThan(try XCTUnwrap(attributes.fileSize), 0)
+    }
+
     func testIndependentGraphsKeepSettingsVaultsAndKeysSeparate() async throws {
         let other = makeTestDependencies()
         defer { other.tearDown() }
