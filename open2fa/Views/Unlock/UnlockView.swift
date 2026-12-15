@@ -2,25 +2,27 @@ import SwiftUI
 
 /// Biometric vault unlock screen (`Col 3 · Unlock Face ID`).
 struct UnlockView: View {
-    @ObservedObject var vm: LoginViewModel
+    let biometry: String
+    let accountCount: Int
+    let onRetry: () -> Void
     let onUsePassword: () -> Void
 
     private var biometricSymbol: String {
-        vm.availableBiometricAuthImg.isEmpty ? "faceid" : vm.availableBiometricAuthImg
+        biometry.lowercased()
     }
 
     private var biometricDisplayName: String {
-        switch vm.availableBiometricAuth {
+        switch biometry {
         case "FaceID": return "Face ID"
         case "TouchID": return "Touch ID"
         case "OpticID": return "Optic ID"
-        default: return vm.availableBiometricAuth
+        default: return biometry
         }
     }
 
     private var vaultBadgeText: String {
-        if vm.lockedAccountCount > 0 {
-            return String(format: String(localized: "%d accounts · AES-256"), vm.lockedAccountCount)
+        if accountCount > 0 {
+            return String(format: String(localized: "%d accounts · AES-256"), accountCount)
         }
         return String(localized: "Vault · AES-256")
     }
@@ -56,9 +58,7 @@ struct UnlockView: View {
                 Spacer()
 
                 VStack(spacing: 12) {
-                    Button {
-                        vm.tryBiometricAuth()
-                    } label: {
+                    Button(action: onRetry) {
                         HStack(spacing: 10) {
                             Image(systemName: biometricSymbol)
                                 .font(.system(size: 19, weight: .medium))

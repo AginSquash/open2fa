@@ -14,6 +14,7 @@ struct LoginView: View {
     private let app: AppModel
 
     @State private var usePasswordMode = false
+    @State private var requestedBiometrics = false
     @State private var inlinePasswordError: String?
 
     init(app: AppModel) {
@@ -52,8 +53,12 @@ struct LoginView: View {
                 } else if vm.isFirstRun {
                     OnboardingFlowView(vm: vm, app: app)
                 } else if canUseBiometrics && !usePasswordMode {
-                    UnlockView(vm: vm) {
-                        usePasswordMode = true
+                    UnlockView(biometry: vm.availableBiometricAuth, accountCount: vm.lockedAccountCount,
+                               onRetry: vm.tryBiometricAuth, onUsePassword: { usePasswordMode = true })
+                    .task(id: app.isSceneActive) {
+                        guard app.isSceneActive, !requestedBiometrics else { return }
+                        requestedBiometrics = true
+                        vm.tryBiometricAuth()
                     }
                 } else {
                     PasswordUnlockView(
@@ -76,7 +81,6 @@ struct LoginView: View {
             }
         }
         .tint(CalmColor.ink)
-        .onAppear { vm.onAppear() }
         .onChange(of: vm.errorDiscription?.id) { _, _ in
             guard let err = vm.errorDiscription else { return }
             if err.error == .passwordIncorrect {

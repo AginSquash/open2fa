@@ -1,9 +1,172 @@
 import CloudKit
+import SwiftData
 import XCTest
 @testable import open2fa
 
 @MainActor
 final class CloudInboxTests: AppTestCase {
+    func testPostponeIsReversibleAndNewCloudVersionCanRestoreMissingAccount() async throws {
+        let (session, scope) = try bind(env.storage)
+        env.cloud.header = session.header
+        env.cloud.accountID = "test"
+        let inbox = env.dependencies.sync.inbox
+        let repo = AccountRepository(storage: env.storage)
+        repo.resume(session)
+        let connection = CloudConnection(storage: env.storage, cloud: env.cloud)
+        let account = Sample.totp(name: "recover")
+        let verified = try row(account, session: session)
+        var damaged = verified
+        damaged.accountData = Data(repeating: 1, count: 40)
+        env.cloud.replacementRows[account.id] = damaged
+        try inbox.receive(modifications: [AccountCloudRecord.makeRecord(damaged)], deletions: [], scope: scope, session: session)
+        func review() throws -> CloudConflict { try XCTUnwrap(inbox.comparisons(scope: scope, session: session).first) }
+        let item = try review()
+        XCTAssertNil(item.repair)
+        XCTAssertEqual(item.issue, .cloudCopy)
+        XCTAssertNil(item.localDate)
+        do {
+            try await inbox.resolve(item, choice: .repairFromCloud, repository: repo, connection: connection, cloud: env.cloud)
+            XCTFail("Accepted unreadable server data")
+        } catch VaultUnlockError.needsRecovery {}
+        try inbox.setPostponed(true, item: item, session: session)
+        let reopened = CloudInbox(storage: env.storage)
+        XCTAssertTrue(try XCTUnwrap(reopened.heldPackets(scope: scope).first).isPostponed)
+        XCTAssertEqual(try inbox.blockedIDs(scope: scope), [account.id])
+        XCTAssertNil(try env.storage.account(id: account.id))
+        XCTAssertEqual(env.cloud.replacementRows[account.id], damaged)
+        try inbox.setPostponed(false, item: review(), session: session)
+        XCTAssertFalse(try review().isPostponed)
+        try inbox.setPostponed(true, item: review(), session: session)
+        env.cloud.replacementRows[account.id] = verified
+        try await inbox.resolve(review(), choice: .retry, repository: repo, connection: connection, cloud: env.cloud)
+        let replacement = try review()
+        XCTAssertFalse(replacement.isPostponed)
+        XCTAssertEqual(replacement.repair, .repairFromCloud)
+        XCTAssertEqual(replacement.versionCount, 2)
+        try await inbox.resolve(replacement, choice: .retry, repository: repo, connection: connection, cloud: env.cloud)
+        XCTAssertNil(try env.storage.account(id: account.id))
+        XCTAssertEqual(try review().versionCount, 2)
+        XCTAssertThrowsError(try inbox.setPostponed(true, item: item, session: session))
+        try await inbox.resolve(replacement, choice: .repairFromCloud, repository: repo, connection: connection, cloud: env.cloud)
+        XCTAssertEqual(try repo.account(id: account.id)?.name, account.name)
+        XCTAssertTrue(try inbox.blockedIDs(scope: scope).isEmpty)
+    }
+
+    func testRepairOnlyUsesVerifiedSourceAndRechecksBothRevisions() async throws {
+        let (session, scope) = try bind(env.storage)
+        env.cloud.header = session.header
+        env.cloud.accountID = "test"
+        let inbox = env.dependencies.sync.inbox
+        let repo = AccountRepository(storage: env.storage)
+        repo.resume(session)
+        let connection = CloudConnection(storage: env.storage, cloud: env.cloud)
+        let local = Sample.totp(name: "verified here")
+        try repo.add(local)
+        var damaged = try row(local, session: session)
+        damaged.accountData = Data(repeating: 2, count: 40)
+        env.cloud.replacementRows[local.id] = damaged
+        try inbox.receive(modifications: [AccountCloudRecord.makeRecord(damaged)], deletions: [], scope: scope, session: session)
+        func review() throws -> CloudConflict { try XCTUnwrap(inbox.comparisons(scope: scope, session: session).first) }
+        let original = try review()
+        XCTAssertEqual(original.repair, .repairFromDevice)
+        do {
+            try await inbox.resolve(original, choice: .remote, repository: repo, connection: connection, cloud: env.cloud)
+            XCTFail("Applied an unreadable copy")
+        } catch VaultUnlockError.needsRecovery {}
+        try repo.modify(id: local.id) { $0.name = "renamed" }
+        do {
+            try await inbox.resolve(original, choice: .repairFromDevice, repository: repo, connection: connection, cloud: env.cloud)
+            XCTFail("Ignored a local change")
+        } catch AccountEditorError.changed {}
+        damaged.accountData = Data(repeating: 3, count: 40)
+        env.cloud.replacementRows[local.id] = damaged
+        do {
+            try await inbox.resolve(review(), choice: .repairFromDevice, repository: repo, connection: connection, cloud: env.cloud)
+            XCTFail("Ignored a server change")
+        } catch AccountEditorError.changed {}
+        try await inbox.resolve(review(), choice: .repairFromDevice, repository: repo, connection: connection, cloud: env.cloud)
+        XCTAssertEqual(try repo.account(id: local.id)?.name, "renamed")
+        XCTAssertTrue(try XCTUnwrap(env.storage.account(id: local.id)).needsSync)
+        XCTAssertTrue(try inbox.blockedIDs(scope: scope).isEmpty)
+
+        let server = Sample.totp(name: "verified there")
+        let remote = try row(server, session: session)
+        var brokenLocal = remote
+        brokenLocal.accountData = Data(repeating: 4, count: 40)
+        try env.storage.upsert([brokenLocal])
+        env.cloud.replacementRows[server.id] = remote
+        try inbox.receive(modifications: [AccountCloudRecord.makeRecord(remote)], deletions: [], scope: scope, session: session)
+        XCTAssertEqual(try review().repair, .repairFromCloud)
+        try await inbox.resolve(review(), choice: .repairFromCloud, repository: repo, connection: connection, cloud: env.cloud)
+        XCTAssertEqual(try repo.account(id: server.id)?.name, server.name)
+        XCTAssertTrue(try inbox.blockedIDs(scope: scope).isEmpty)
+    }
+
+    func testMetadataAndOtherZonesNeverBlockAccountsIncludingPreviouslyStagedInput() throws {
+        let store = env.storage
+        let (session, scope) = try bind(store)
+        let inbox = CloudInbox(storage: store)
+        let account = try row(Sample.totp(), session: session)
+        let otherZone = CKRecord.ID(recordName: account.id, zoneID: CKRecordZone.ID(zoneName: "Metadata"))
+        let records = [
+            CKRecord(recordType: VaultHeader.recordType, recordID: AccountCloudRecord.recordID("header")),
+            CKRecord(recordType: AccountCloudRecord.recordType, recordID: otherZone),
+            CKRecord(recordType: AccountCloudRecord.recordType, recordID: CloudFenceState.recordID)
+        ]
+        let deletions = records.map { (id: $0.recordID, type: $0.recordType) }
+        try inbox.receive(modifications: records, deletions: deletions, scope: scope)
+        let context = try store.context()
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<StoredCloudPacket>()), 0)
+
+        for (index, record) in records.enumerated() {
+            let packet = StoredCloudPacket(scope: scope, id: record.recordID, type: record.recordType,
+                                           changeTag: nil, archive: nil, sequence: Int64(index + 1))
+            if index != 0 { packet.reviewReason = "wrongTypeOrZone" }
+            context.insert(packet)
+        }
+        try context.save()
+        XCTAssertTrue(try inbox.awaitingDecryption(scope: scope).isEmpty)
+        XCTAssertTrue(try inbox.blockedIDs(scope: scope).isEmpty)
+        XCTAssertTrue(try inbox.heldPackets(scope: scope).isEmpty)
+        XCTAssertTrue(try inbox.comparisons(scope: scope, session: session).isEmpty)
+        try inbox.receive(modifications: [AccountCloudRecord.makeRecord(account)], deletions: [], scope: scope, session: session)
+        XCTAssertEqual(try store.account(id: account.id)?.accountData, account.accountData)
+        XCTAssertTrue(try inbox.heldPackets(scope: scope).isEmpty)
+    }
+
+    func testUnreadableCopiesKeepTheVerifiedNameAndGroupRevisionsPerAccount() throws {
+        let store = env.storage
+        let (session, scope) = try bind(store)
+        let inbox = CloudInbox(storage: store)
+        let local = try row(Sample.totp(name: "local name"), session: session)
+        let remote = try row(Sample.totp(name: "remote name"), session: session)
+        var damagedDevice = remote
+        damagedDevice.accountData = Data(repeating: 1, count: 40)
+        try store.upsert([local, damagedDevice])
+        var damagedCloud = local
+        damagedCloud.accountData = Data(repeating: 2, count: 40)
+        let first = AccountCloudRecord.makeRecord(damagedCloud)
+        damagedCloud.accountData = Data(repeating: 3, count: 40)
+        try inbox.receive(modifications: [first, AccountCloudRecord.makeRecord(damagedCloud), AccountCloudRecord.makeRecord(remote)],
+                          deletions: [], scope: scope, session: session)
+        let held = try inbox.heldPackets(scope: scope)
+        XCTAssertEqual(held.count, 3)
+        let items = try inbox.comparisons(scope: scope, session: session)
+        XCTAssertEqual(items.count, 2)
+        XCTAssertEqual(Set(items.map(\.reference)).count, 2)
+        XCTAssertFalse(items.contains(where: \.canChoose))
+        let lhs = try XCTUnwrap(items.first { $0.id == local.id })
+        XCTAssertEqual(lhs.issue, .cloudCopy)
+        XCTAssertTrue(lhs.localLabel?.contains("local name") == true)
+        XCTAssertNil(lhs.remoteLabel)
+        let rhs = try XCTUnwrap(items.first { $0.id == remote.id })
+        XCTAssertEqual(rhs.issue, .deviceCopy)
+        XCTAssertTrue(rhs.remoteLabel?.contains("remote name") == true)
+        XCTAssertNil(rhs.localLabel)
+        XCTAssertEqual(try store.account(id: local.id)?.accountData, local.accountData)
+        XCTAssertEqual(try store.account(id: remote.id)?.accountData, damagedDevice.accountData)
+    }
+
     func testGraceReturnDrainsPersistedPacketOnlyForVerifiedAccount() async throws {
         let app = AppModel(dependencies: env.dependencies)
         env.preferences.set(60, for: .lockTimeout)

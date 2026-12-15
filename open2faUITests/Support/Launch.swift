@@ -11,14 +11,15 @@ struct SeedAccount: Encodable {
     var period: Int = 30
 }
 
-enum CloudMode: String { case off, empty, sameVault, foreignVault, offline, conflict }
+enum CloudMode: String { case off, empty, sameVault, foreignVault, offline, conflict, unverified }
 enum BiometricsMode: String { case none, success, failure }
 
 @MainActor
 func launchApp(seedPassword: String? = nil, accounts: [SeedAccount] = [], biometrics: BiometricsMode = .none,
                cloud: CloudMode = .off, lockTimeout: Double? = nil, broken: Int? = nil,
                defaults: [String: Bool] = [:], twoFASFixture: UUID? = nil,
-               language: String = "en", accessibilitySize: Bool = false) -> XCUIApplication {
+               language: String = "en", accessibilitySize: Bool = false, legacyVault: Bool = false,
+               simulateInteractions: Bool = false) -> XCUIApplication {
     let app = XCUIApplication()
     var arguments = ["-uiTesting", "-AppleLanguages", "(\(language))", "-AppleLocale", language == "ru" ? "ru_RU" : "en_US"]
     if accessibilitySize {
@@ -26,6 +27,8 @@ func launchApp(seedPassword: String? = nil, accounts: [SeedAccount] = [], biomet
     }
     if let twoFASFixture { arguments += ["-uiTwoFASFixture", twoFASFixture.uuidString] }
     if let seedPassword { arguments += ["-uiSeedPassword", seedPassword] }
+    if legacyVault { arguments.append("-uiLegacyVault") }
+    if simulateInteractions { arguments.append("-uiSimulateInteractions") }
     if biometrics != .none { arguments += ["-uiBiometrics", biometrics.rawValue] }
     if cloud != .off { arguments += ["-uiCloud", cloud.rawValue] }
     if let lockTimeout { arguments += ["-uiLockTimeout", String(lockTimeout)] }

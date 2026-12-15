@@ -115,6 +115,8 @@ enum AccessibilityID {
     static let prefsChange = "prefs.changePassword"
     static let prefsSync = "prefs.sync"
     static let prefsSyncStatus = "prefs.syncStatus"
+    static let prefsReconnect = "prefs.reconnect"
+    static let prefsKeepSyncOff = "prefs.keepSyncOff"
     static let prefsDeleteCloud = "prefs.deleteCloud"
     static let prefsExport = "prefs.export"
     static let prefsImport = "prefs.import"

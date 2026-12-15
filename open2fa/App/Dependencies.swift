@@ -92,6 +92,7 @@ final class Dependencies {
 #if DEBUG
 struct UITestLaunch {
     var seedPassword: String?
+    var legacyVault = false
     var twoFASFixture: UUID?
     var accounts: [SeedAccount] = []
     var brokenCount = 0
@@ -101,7 +102,7 @@ struct UITestLaunch {
     var defaults: [String: Bool] = [:]
 
     enum BiometricsMode { case none, success, failure }
-    enum CloudMode { case off, empty, sameVault, foreignVault, offline, conflict }
+    enum CloudMode { case off, empty, sameVault, foreignVault, offline, conflict, unverified }
 
     struct SeedAccount: Decodable {
         var name: String
@@ -140,6 +141,7 @@ struct UITestLaunch {
         }
         var launch = UITestLaunch()
         launch.seedPassword = value(after: "-uiSeedPassword")
+        launch.legacyVault = arguments.contains("-uiLegacyVault")
         launch.twoFASFixture = value(after: "-uiTwoFASFixture").flatMap(UUID.init(uuidString:))
         launch.brokenCount = Int(value(after: "-uiBroken") ?? "") ?? 0
         launch.lockTimeout = Double(value(after: "-uiLockTimeout") ?? "")
@@ -153,6 +155,7 @@ struct UITestLaunch {
         case "sameVault": launch.cloud = .sameVault
         case "foreignVault": launch.cloud = .foreignVault
         case "conflict": launch.cloud = .conflict
+        case "unverified": launch.cloud = .unverified
         case "offline": launch.cloud = .offline
         default: launch.cloud = .off
         }
@@ -193,7 +196,7 @@ struct UITestLaunch {
         case .offline:
             cloud.accountStatus = .couldNotDetermine
             cloud.error = URLError(.notConnectedToInternet)
-        case .empty, .sameVault, .foreignVault, .conflict: cloud.accountStatus = .available
+        case .empty, .sameVault, .foreignVault, .conflict, .unverified: cloud.accountStatus = .available
         }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("open2fa-uitest-\(UUID().uuidString)", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -212,6 +215,10 @@ struct UITestLaunch {
             return
         }
         guard let password = launch.seedPassword else { return }
+        if launch.legacyVault {
+            try? await seedLegacyVault(in: dependencies, password: password)
+            return
+        }
         let saveKey = launch.biometrics != .none
         // `-uiDefaults alreadyInited=true` is applied before seeding. Unlock refuses to
         // create a vault while that flag is set, so clear it for the create call.
@@ -235,6 +242,16 @@ struct UITestLaunch {
         }
         dependencies.preferences.set(true, forKey: .alreadyInited)
         switch launch.cloud {
+        case .unverified:
+            cloud.header = session.header
+            for index in 1...3 {
+                let id = index == 1 ? accounts.first?.id ?? UUID().uuidString : UUID().uuidString
+                cloud.replacementRows[id] = AccountRecord(id: id, iv: Data(repeating: 1, count: 12),
+                    accountData: Data(repeating: 2, count: 40), cipherVersion: KDFParams.current.cipherVersion,
+                    isDeleted: false, modifiedAt: Date().addingTimeInterval(-Double(index) * 86400))
+            }
+            _ = try? await dependencies.connection.connect(session: session)
+            dependencies.preferences.set(true, forKey: .cloudSync)
         case .conflict:
             guard var remote = accounts.first else { return }
             remote.secret = Data(repeating: 0x67, count: 20)
@@ -256,6 +273,16 @@ struct UITestLaunch {
         default:
             break
         }
+    }
+
+    @MainActor
+    private static func seedLegacyVault(in dependencies: Dependencies, password: String) async throws {
+        let salt = try CryptoService.generateSalt()
+        let key = try await CryptoService.deriveKey(password: password, salt: Data(salt.utf8), iterations: KDFParams.legacy.iterations)
+        let check = try JSONEncoder().encode(AccountData(name: "check", issuer: "test", secret: Data([1])))
+        let sealed = try VaultCryptography.seal(plaintext: check, key: key, aad: nil)
+        try dependencies.keychain.apply(PublicEncryptData(salt: salt, iv_kvc: Array(sealed.iv), kvc: sealed.ciphertext))
+        dependencies.preferences.set(true, forKey: .alreadyInited)
     }
 
     @MainActor

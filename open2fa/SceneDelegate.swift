@@ -8,12 +8,14 @@
 
 import UIKit
 import SwiftUI
+import LocalAuthentication
 
 class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     var window: UIWindow?
     private weak var appModel: AppModel?
     private var privacyShield: UIView?
+    private var shieldBiometry: LAContext.BiometricType?
     private var phase = ScenePhaseShim.background
 
 
@@ -44,10 +46,21 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                 if UITestLaunch.isActive {
                     let launch = UITestLaunch.current()
                     launch.applyStandardDefaults()
-                    UIView.setAnimationsEnabled(false)
+                    let simulateInteractions = ProcessInfo.processInfo.arguments.contains("-uiSimulateInteractions")
+                    UIView.setAnimationsEnabled(simulateInteractions)
                     window.rootViewController = UIViewController()
                     install(window, in: windowScene)
-                    let (dependencies, cloud, _) = UITestLaunch.dependencies(for: launch)
+                    let (dependencies, cloud, biometrics) = UITestLaunch.dependencies(for: launch)
+                    if simulateInteractions {
+                        biometrics.onPrompt = { [weak self] in
+                            guard let self, appModel?.phase == .unlocked else { return }
+                            self.apply(.inactive)
+                            Task { @MainActor in
+                                await Task.yield()
+                                if self.phase == .inactive { self.apply(.active) }
+                            }
+                        }
+                    }
                     Task { @MainActor in
                         await UITestLaunch.seed(dependencies, cloud: cloud, launch: launch)
                         guard self.window === window else { return }
@@ -134,8 +147,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         NotificationCenter.default.removeObserver(self, name: UIScreen.capturedDidChangeNotification, object: nil)
         window?.isHidden = true
         window?.rootViewController = nil
-        privacyShield?.removeFromSuperview()
-        privacyShield = nil
+        hidePrivacyShield()
         window = nil
     }
 
@@ -165,27 +177,75 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard let window, let screen = window.windowScene?.screen else { return }
         let hidden = Self.needsPrivacyShield(phase: phase, captured: screen.isCaptured, platform: .current)
         window.rootViewController?.viewIfLoaded?.accessibilityElementsHidden = hidden
-        if hidden { showPrivacyShield() } else { hidePrivacyShield() }
+        if hidden {
+            let prompt = phase == .inactive && !screen.isCaptured ? appModel?.biometricPrompt : nil
+            showPrivacyShield(prompt: prompt == LAContext.BiometricType.none ? nil : prompt)
+        } else {
+            hidePrivacyShield()
+        }
     }
 
-    private func showPrivacyShield() {
+    private func showPrivacyShield(prompt: LAContext.BiometricType?) {
         guard let window else { return }
-        if let privacyShield {
+        if let privacyShield, shieldBiometry == prompt {
             window.bringSubviewToFront(privacyShield)
             return
         }
+        hidePrivacyShield()
         let shield = UIView(frame: window.bounds)
         shield.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         shield.backgroundColor = .systemBackground
         shield.isUserInteractionEnabled = true
         shield.accessibilityViewIsModal = true
+        let cover = UIHostingConfiguration {
+            if let prompt {
+                UnlockView(biometry: prompt.rawValue, accountCount: 0, onRetry: {}, onUsePassword: {})
+                    .accessibilityHidden(true)
+            } else {
+                AppSwitcherView()
+            }
+        }
+        .margins(.all, 0)
+        .makeContentView()
+        cover.accessibilityIdentifier = prompt == nil ? "privacy.appSwitcher" : "privacy.unlock"
+        cover.frame = shield.bounds
+        cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        cover.isUserInteractionEnabled = false
+        shield.addSubview(cover)
         window.addSubview(shield)
+        // UIKit may take the app switcher snapshot as soon as the scene callback returns.
+        shield.layoutIfNeeded()
         privacyShield = shield
+        shieldBiometry = prompt
     }
 
     private func hidePrivacyShield() {
         privacyShield?.removeFromSuperview()
         privacyShield = nil
+        shieldBiometry = nil
     }
 }
 
+/// Static, opaque artwork. Never include a snapshot of the vault or any session state.
+private struct AppSwitcherView: View {
+    var body: some View {
+        ZStack {
+            CalmColor.canvas
+            VStack(spacing: 12) {
+                VaultMarkView(size: 96, showDecorativeRings: true)
+                    .background {
+                        RadialGradient(colors: [CalmColor.brandOrange.opacity(0.13), .clear],
+                                       center: .center, startRadius: 10, endRadius: 194)
+                            .frame(width: 388, height: 388)
+                    }
+                Text("Open2FA")
+                    .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                    .foregroundStyle(CalmColor.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .padding(.horizontal, 24)
+        }
+        .ignoresSafeArea()
+    }
+}

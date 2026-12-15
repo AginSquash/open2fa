@@ -1,25 +1,63 @@
 import SwiftUI
 
-/// Calm Vault styled status banners for backup reminders and undecryptable vault records.
+/// Scrolls with the accounts, keeping the workspace header and its controls accessible.
 struct VaultBannersView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
+    let cloudWarning: String?
+    let conflictCount: Int
     let showBackupReminder: Bool
     let undecryptableCount: Int
+    let onOpenCloudSettings: () -> Void
+    let onReviewConflicts: () -> Void
     let onDismissBackup: () -> Void
     let onOpenBackup: () -> Void
 
     var body: some View {
-        if showBackupReminder || undecryptableCount > 0 {
-            VStack(spacing: 10) {
-                if undecryptableCount > 0 {
-                    undecryptableBanner
+        VStack(spacing: 10) {
+            if let cloudWarning {
+                cloudBanner(action: onOpenCloudSettings) {
+                    Label {
+                        Text(cloudWarning)
+                            .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                    } icon: {
+                        Image(systemName: "icloud.slash")
+                            .foregroundStyle(CalmColor.expiring)
+                    }
                 }
-                if showBackupReminder {
-                    backupBanner
-                }
+                .accessibilityIdentifier(AccessibilityID.cloudStatus)
             }
-            .padding(.horizontal, CalmLayout.screenHorizontalPadding)
+            if conflictCount > 0 {
+                cloudBanner(action: onReviewConflicts) {
+                    CloudConflictLabel(count: conflictCount)
+                }
+                .accessibilityIdentifier(AccessibilityID.cloudReview)
+            }
+            if undecryptableCount > 0 { undecryptableBanner }
+            if showBackupReminder { backupBanner }
         }
+        .padding(.horizontal, CalmLayout.screenHorizontalPadding)
+    }
+
+    private func cloudBanner(action: @escaping () -> Void, @ViewBuilder label: () -> some View) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                label()
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(CalmColor.ink)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.forward")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(CalmColor.secondary)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .frame(minHeight: CalmLayout.minTapTarget)
+            .background(CalmColor.expiringSurface, in: RoundedRectangle(cornerRadius: CalmLayout.bannerCornerRadius))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private var backupBanner: some View {

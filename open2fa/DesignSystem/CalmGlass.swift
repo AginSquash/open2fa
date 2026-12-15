@@ -65,23 +65,3 @@ struct CalmGlassContainer<Content: View>: View {
         }
     }
 }
-
-/// Soft gradient backdrop beneath floating bottom controls so scrolled rows fade cleanly.
-struct CalmScrollEdgeFade: View {
-    var height: CGFloat = 96
-
-    var body: some View {
-        LinearGradient(
-            colors: [
-                CalmColor.canvas.opacity(0),
-                CalmColor.canvas.opacity(0.88),
-                CalmColor.canvas
-            ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-        .frame(height: height)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-}

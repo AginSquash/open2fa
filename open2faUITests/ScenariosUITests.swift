@@ -76,6 +76,9 @@ final class ScenariosUITests: XCTestCase {
         XCTAssertTrue(switchBtn.exists)
         switchBtn.tap()
         XCTAssertTrue(failure.buttons[A11y.loginSubmit].waitForExistence(timeout: 5))
+        typeSecure("correct horse battery", into: failure.secureTextFields[A11y.loginPassword])
+        failure.buttons[A11y.loginSubmit].tap()
+        XCTAssertTrue(failure.buttons[A11y.listAdd].firstMatch.waitForExistence(timeout: 15))
     }
 
     func testU4AddAccount() {

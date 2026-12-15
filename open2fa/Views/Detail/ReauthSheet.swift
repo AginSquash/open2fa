@@ -14,8 +14,7 @@ struct ReauthSheet: View {
     @FocusState private var passwordFocused: Bool
 
     private var biometricsEnabled: Bool {
-        app.dependencies.preferences.get(key: .storageLocalKeychainEnable)
-            && app.dependencies.biometrics.biometryType != .none
+        app.canUseBiometricsForSecret
     }
 
     private var biometricSymbol: String {
@@ -119,7 +118,7 @@ struct ReauthSheet: View {
         inlineError = nil
         Task { @MainActor in
             defer { isChecking = false }
-            if let auth = try? await app.settings?.authorizeSecret(id: serviceID, biometrics: app.dependencies.biometrics) {
+            if let auth = try? await app.authorizeSecretWithBiometrics(id: serviceID) {
                 onAuthorized(auth)
                 dismiss()
             }

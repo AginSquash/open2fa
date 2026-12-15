@@ -4,23 +4,39 @@ import SwiftData
 
 /// Values retained by the comparison screen contain labels and encrypted revisions only.
 struct CloudConflict: Identifiable {
-    enum Choice { case local, remote, retry }
+    enum Choice { case local, remote, retry, repairFromDevice, repairFromCloud }
+    enum Issue: CaseIterable { case deviceCopy, cloudCopy, bothCopies, malformed, noDeviceCopy, pending }
     let id: String
     let scope: String
+    let reference: Int64
     let localLabel: String?
     let remoteLabel: String?
+    let remoteDate: Date?
+    let remoteDeleted: Bool
+    let previousLabel: String?
+    let isPostponed: Bool
+    var hasLocalCopy: Bool { local != nil }
+    var localDate: Date? { local?.modifiedAt == .distantPast ? nil : local?.modifiedAt }
+    var localDeleted: Bool { local?.isDeleted == true }
+    var versionCount: Int { tokens.count }
     let differentSecrets: Bool
-    let canChoose: Bool
+    let issue: Issue?
+    var canChoose: Bool { issue == nil }
     fileprivate let local: AccountRecord?
     fileprivate let tokens: [String]
     var involvesDeletion: Bool { localLabel == nil || remoteLabel == nil }
+    var repair: Choice? {
+        switch issue {
+        case .cloudCopy where localLabel != nil: .repairFromDevice
+        case .deviceCopy, .noDeviceCopy: remoteLabel == nil ? nil : .repairFromCloud
+        default: nil
+        }
+    }
 }
 
 extension CloudInbox {
     private func wire(_ packet: StoredCloudPacket) throws -> CKRecord? {
-        guard packet.recordType == AccountCloudRecord.recordType,
-              packet.zoneName == AccountCloudRecord.zoneID.zoneName,
-              packet.zoneOwner == AccountCloudRecord.zoneID.ownerName else { throw VaultUnlockError.needsRecovery }
+        guard packet.isAccountChange else { throw VaultUnlockError.needsRecovery }
         guard let data = packet.archive else { return nil }
         guard let record = try NSKeyedUnarchiver.unarchivedObject(ofClass: CKRecord.self, from: data),
               record.recordID == AccountCloudRecord.recordID(packet.recordName) else { throw VaultUnlockError.needsRecovery }
@@ -49,23 +65,75 @@ extension CloudInbox {
         func label(_ value: AccountData) -> String {
             value.issuer.isEmpty ? value.name : value.issuer + " · " + value.name
         }
-        let groups = Dictionary(grouping: rows, by: \.recordName)
+        let groups = Dictionary(grouping: rows.filter(\.isAccountChange), by: \.recordName)
         return try groups.keys.sorted().compactMap { id in
-            guard let packets = groups[id], let latest = packets.last,
+            guard let packets = groups[id], let first = packets.first, let latest = packets.last,
                   packets.contains(where: { $0.reviewReason != nil }) else { return nil }
             let local = try storage.fetchAccount(id, in: context)?.record
-            var lhs: AccountData?
-            var rhs: AccountData?
-            var readable = false
-            do {
-                lhs = try plaintext(local, crypto: crypto)
-                rhs = try plaintext(wire(latest).map(AccountCloudRecord.decode), crypto: crypto)
-                readable = local != nil && packets.allSatisfy { $0.reviewReason != nil }
-            } catch { readable = false }
-            return CloudConflict(id: id, scope: scope, localLabel: lhs.map(label), remoteLabel: rhs.map(label),
+            // A failed check on one side must not hide a verified name on the other.
+            // A verified deletion is a successful read with a nil value.
+            let device = Result { try plaintext(local, crypto: crypto) }
+            let archived = Result { try wire(latest) }
+            let record = Result { try archived.get().map(AccountCloudRecord.decode) }
+            let cloud = Result { try plaintext(record.get(), crypto: crypto) }
+            let issue: CloudConflict.Issue?
+            if packets.contains(where: { $0.reviewReason == nil }) {
+                issue = .pending
+            } else if case .failure = record {
+                issue = .malformed
+            } else {
+                switch (device, cloud) {
+                case (.failure, .failure): issue = .bothCopies
+                case (.failure, _): issue = .deviceCopy
+                case (_, .failure): issue = .cloudCopy
+                case (.success, .success): issue = local == nil ? .noDeviceCopy : nil
+                }
+            }
+            let lhs = try? device.get()
+            let rhs = try? cloud.get()
+            var previousLabel: String?
+            if issue != nil, lhs == nil, rhs == nil {
+                for earlier in packets.dropLast().reversed() {
+                    if let verified = try? plaintext(wire(earlier).map(AccountCloudRecord.decode), crypto: crypto) {
+                        previousLabel = label(verified)
+                        break
+                    }
+                }
+            }
+            let remote = try? record.get()
+            let serverDate = try? archived.get()?.modificationDate
+            let date = serverDate ?? remote?.modifiedAt
+            return CloudConflict(id: id, scope: scope, reference: first.sequence,
+                                 localLabel: lhs.map(label), remoteLabel: rhs.map(label),
+                                 remoteDate: date == .distantPast ? nil : date,
+                                 remoteDeleted: remote?.isDeleted == true || latest.archive == nil,
+                                 previousLabel: previousLabel, isPostponed: packets.allSatisfy(\.isPostponed),
                                  differentSecrets: lhs != nil && rhs != nil && lhs?.secret != rhs?.secret,
-                                 canChoose: readable, local: local, tokens: packets.map(\.token))
+                                 issue: issue, local: local, tokens: packets.map(\.token))
         }
+    }
+
+    private func checkedPackets(_ item: CloudConflict, in context: ModelContext) throws -> [StoredCloudPacket] {
+        let scope = item.scope
+        let id = item.id
+        let descriptor = FetchDescriptor<StoredCloudPacket>(
+            predicate: #Predicate { $0.scope == scope && $0.recordName == id },
+            sortBy: [SortDescriptor(\.sequence)])
+        let packets = try context.fetch(descriptor).filter(\.isAccountChange)
+        guard packets.map(\.token) == item.tokens, packets.allSatisfy(\.isPostponed) == item.isPostponed,
+              try storage.fetchAccount(id, in: context)?.record == item.local else { throw AccountEditorError.changed }
+        return packets
+    }
+
+    /// Local only. A newly received revision has its own token and reopens the review.
+    func setPostponed(_ postponed: Bool, item: CloudConflict, session: VaultSession) throws {
+        let binding = try binding(scope: item.scope)
+        guard binding.matches(session.header), session.header.isAuthentic(dek: session.dek),
+              item.issue != .pending else { throw AccountEditorError.changed }
+        let context = try storage.context()
+        for packet in try checkedPackets(item, in: context) { packet.isPostponed = postponed }
+        try context.save()
+        didResolve()
     }
 
     /// The remote read never holds an open write context or a plaintext account across suspension.
@@ -82,14 +150,9 @@ extension CloudInbox {
         let context = try storage.context()
         let scope = item.scope
         let id = item.id
-        let descriptor = FetchDescriptor<StoredCloudPacket>(
-            predicate: #Predicate { $0.scope == scope && $0.recordName == id },
-            sortBy: [SortDescriptor(\.sequence)])
-        let packets = try context.fetch(descriptor)
+        let packets = try checkedPackets(item, in: context)
         let stored = try storage.fetchAccount(id, in: context)
-        guard let latest = packets.last, packets.map(\.token) == item.tokens, stored?.record == item.local else {
-            throw AccountEditorError.changed
-        }
+        guard let latest = packets.last else { throw AccountEditorError.changed }
         let remote = try current.map(AccountCloudRecord.decode)
         let seen = try? wire(latest)
         let sameVersion: Bool
@@ -103,18 +166,33 @@ extension CloudInbox {
             let removed = [(id: AccountCloudRecord.recordID(id), type: AccountCloudRecord.recordType)]
             try receive(modifications: current.map { [$0] } ?? [], deletions: current == nil ? removed : [],
                         scope: scope, session: session)
+            if choice == .retry { return }
             throw AccountEditorError.changed
         }
         if choice == .retry {
-            try retry(packet: latest.token, scope: scope, session: session)
+            // Re-read both copies in comparisons(). Replaying just the newest
+            // packet could apply it without confirmation and expose a stale one.
+            if item.issue == .pending { try drain(scope: scope, session: session) }
             return
         }
-        guard item.canChoose, let stored else { throw VaultUnlockError.needsRecovery }
+        let repairing = choice == .repairFromDevice || choice == .repairFromCloud
+        guard repairing ? item.repair == choice : item.canChoose else { throw VaultUnlockError.needsRecovery }
         let crypto = CryptoService(key: session.dek, legacyKey: session.legacyKey)
         defer { crypto.wipe() }
-        let lhs = try plaintext(stored.record, crypto: crypto)
-        let rhs = try plaintext(remote, crypto: crypto)
-        var selected = choice == .local ? lhs : rhs
+        // A repair may replace an unreadable copy, but its source must be a live
+        // account that passes fresh decryption, identity and OTP validation.
+        let lhs = choice == .repairFromCloud ? nil : try plaintext(stored?.record, crypto: crypto)
+        let rhs = choice == .repairFromDevice ? nil : try plaintext(remote, crypto: crypto)
+        let useLocal = choice == .local || choice == .repairFromDevice
+        var selected = useLocal ? lhs : rhs
+        guard !repairing || selected != nil else { throw VaultUnlockError.needsRecovery }
+        let destination: StoredAccount
+        if let stored {
+            destination = stored
+        } else if choice == .repairFromCloud, let remote {
+            destination = StoredAccount(remote)
+            context.insert(destination)
+        } else { throw AccountEditorError.changed }
         // Every readable packet contributes its counter only to the same secret.
         if var hotp = selected, hotp.type == .HOTP {
             let versions = packets.compactMap { packet -> AccountData? in
@@ -125,22 +203,22 @@ extension CloudInbox {
             }
             selected = hotp
         }
-        let upload = choice == .local || selected != rhs
-        let date = max(Date(), max(stored.modifiedAt, remote?.modifiedAt ?? .distantPast).addingTimeInterval(1))
+        let upload = useLocal || selected != rhs
+        let date = max(Date(), max(destination.modifiedAt, remote?.modifiedAt ?? .distantPast).addingTimeInterval(1))
         if upload, var account = selected {
             account.modified_date = max(date, max(lhs?.modified_date ?? .distantPast, rhs?.modified_date ?? .distantPast).addingTimeInterval(1))
             let encrypted = try VaultService.reencrypted(account, crypto: crypto)
-            stored.fill(AccountRecord(id: id, iv: encrypted.iv, accountData: encrypted.accountData,
+            destination.fill(AccountRecord(id: id, iv: encrypted.iv, accountData: encrypted.accountData,
                                       cipherVersion: encrypted.cipherVersion, isDeleted: false,
                                       modifiedAt: account.modified_date, systemFields: remote?.systemFields))
         } else if let remote, !upload && !remote.isDeleted {
-            stored.fill(remote)
+            destination.fill(remote)
         } else {
-            stored.fill(AccountRecord(id: id, iv: Data(), accountData: Data(), cipherVersion: stored.cipherVersion,
+            destination.fill(AccountRecord(id: id, iv: Data(), accountData: Data(), cipherVersion: destination.cipherVersion,
                                       isDeleted: true, modifiedAt: upload ? date : remote?.modifiedAt ?? date,
                                       systemFields: remote?.systemFields))
         }
-        if upload { try stored.markForUpload() }
+        if upload { try destination.markForUpload() }
         for packet in packets { context.delete(packet) }
         try storage.checkCloudBatchWrite()
         try storage.saveChanges(in: context, pendingIDs: upload ? [id] : [], changedIDs: [id])

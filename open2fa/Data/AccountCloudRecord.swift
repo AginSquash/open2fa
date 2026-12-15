@@ -21,6 +21,10 @@ enum AccountCloudRecord {
         CKRecord.ID(recordName: id, zoneID: zoneID)
     }
 
+    static func isAccount(_ id: CKRecord.ID, type: String) -> Bool {
+        type == recordType && id.zoneID == zoneID && id != CloudFenceState.recordID
+    }
+
     static func makeRecord(_ account: AccountRecord) -> CKRecord {
         let expectedID = recordID(account.id)
         let stored = restore(account.systemFields)

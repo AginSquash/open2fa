@@ -306,9 +306,12 @@ private final class AccountSyncEngine: NSObject, CKSyncEngineDelegate {
                 else if !fetchFailed { try saveState(update.stateSerialization) }
             case .fetchedRecordZoneChanges(let changes):
                 guard await owner.allowsExchange(from: self) else { return }
-                let modifications = changes.modifications.map(\.record).filter { $0.recordID != CloudFenceState.recordID }
-                let deletions = changes.deletions.filter { $0.recordID != CloudFenceState.recordID }
+                let modifications = changes.modifications.map(\.record).filter {
+                    AccountCloudRecord.isAccount($0.recordID, type: $0.recordType)
+                }
+                let deletions = changes.deletions.filter { AccountCloudRecord.isAccount($0.recordID, type: $0.recordType) }
                     .map { (id: $0.recordID, type: $0.recordType) }
+                guard !modifications.isEmpty || !deletions.isEmpty else { return }
                 try owner.inbox.receive(modifications: modifications, deletions: deletions,
                                         scope: binding.stateIdentifier, session: owner.openSession())
                 receivedPackets += modifications.count + deletions.count

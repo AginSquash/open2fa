@@ -29,6 +29,7 @@ struct SplitWorkspaceView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let layout: Layout
+    let banners: VaultBannersView?
     let onAdd: () -> Void
     let onOpenSettings: () -> Void
     let onCopy: (AccountCurrentCode) -> Date?
@@ -273,14 +274,7 @@ struct SplitWorkspaceView: View {
     private func gridScrollView(_ list: CodesListModel.Presentation, sidebarHidden: Bool) -> some View {
         ScrollView {
             VStack(spacing: 14) {
-                if app.settings?.backupReminder == true || app.codes.undecryptableCount > 0 {
-                    VaultBannersView(
-                        showBackupReminder: app.settings?.backupReminder == true,
-                        undecryptableCount: app.codes.undecryptableCount,
-                        onDismissBackup: { app.settings?.dismissBackupReminder() },
-                        onOpenBackup: onOpenSettings
-                    )
-                }
+                banners
 
                 if list.state == .filtered || (sidebarHidden && app.codes.hasFilters) {
                     VaultFilterReset(noMatches: list.state == .filtered)

@@ -159,54 +159,44 @@ private struct SettingsContentView: View {
     }
 
     private var syncAndBackupSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let pendingOperation = settings.pendingOperation
+        return VStack(alignment: .leading, spacing: 8) {
             CalmSectionHeader("Sync & Backups")
 
             CalmCard(contentPadding: EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0)) {
-                Toggle(
-                    isOn: Binding(
-                        get: { cloudEnabled && settings.isEnableCloudSync },
-                        set: { settings.onChangeCloudSync($0) }
-                    )
-                ) {
-                    rowIconLabel(icon: "icloud", title: "Sync on this device")
-                }
-                .tint(CalmColor.ink)
-                .disabled((!cloudEnabled && !settings.cloudSyncAvailable) || settings.cloudBusy)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .accessibilityIdentifier(AccessibilityID.prefsSync)
+                syncControls(pendingOperation: pendingOperation)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
 
-                if settings.conflictCount > 0 {
+                if settings.conflictCount > 0 || settings.hasPostponedConflicts {
+                    CalmDivider(leadingInset: 60, trailingInset: 16)
+
                     NavigationLink {
                         CloudConflictsView(settings: settings)
                     } label: {
-                        CloudConflictLabel(count: settings.conflictCount)
+                        HStack {
+                            if settings.conflictCount > 0 {
+                                CloudConflictLabel(count: settings.conflictCount)
+                            } else {
+                                Label("Postponed iCloud conflicts", systemImage: "icloud")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(CalmColor.ink)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.forward")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(CalmColor.secondary)
+                                .accessibilityHidden(true)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .frame(minHeight: CalmLayout.minTapTarget)
+                        .contentShape(Rectangle())
                     }
-                    .padding()
-                }
-                if settings.pendingOperation != nil {
-                    Button("Continue pending operation") { settings.continuePendingOperation() }
-                        .disabled(settings.cloudBusy)
-                        .padding()
-                } else if settings.needsReconnect {
-                    Button("Reconnect iCloud") { settings.onChangeCloudSync(true) }
-                        .disabled(settings.cloudBusy)
-                        .padding()
-                    Button("Keep sync off") { settings.stopCloudSync() }
-                        .padding(.bottom)
-                }
-                if cloudEnabled || settings.cloudWarning != nil {
-                    Text(settings.syncStatusText)
-                        .font(.footnote)
-                        .foregroundStyle(CalmColor.secondary)
-                        .padding(.leading, 60)
-                        .padding(.trailing, 16)
-                        .padding(.bottom, 10)
-                        .accessibilityIdentifier(AccessibilityID.prefsSyncStatus)
+                    .buttonStyle(.plain)
                 }
 
-                if settings.pendingOperation == nil && (settings.isEnableCloudSync || settings.isCloudAlreadyUsed) {
+                if pendingOperation == nil && (settings.isEnableCloudSync || settings.isCloudAlreadyUsed) {
                     CalmDivider(leadingInset: 60, trailingInset: 16)
 
                     Button(role: .destructive) {
@@ -231,6 +221,7 @@ private struct SettingsContentView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .disabled(settings.cloudBusy)
                     .accessibilityIdentifier(AccessibilityID.prefsDeleteCloud)
                 }
 
@@ -262,6 +253,79 @@ private struct SettingsContentView: View {
                     .padding(.horizontal, 6)
             }
         }
+    }
+
+    private func syncControls(pendingOperation: String?) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if pendingOperation != nil || settings.needsReconnect {
+                HStack {
+                    rowIconLabel(icon: "icloud", title: "iCloud sync")
+                    Spacer()
+                    if settings.cloudBusy { ProgressView() }
+                }
+                syncStatus(pendingOperation ?? String(localized: "Sync is off on this device."))
+
+                if pendingOperation != nil {
+                    Button("Continue pending operation", action: settings.continuePendingOperation)
+                        .buttonStyle(.calmPrimary(height: CalmLayout.minTapTarget))
+                        .padding(.top, 8)
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 10) { reconnectActions }
+                            .fixedSize(horizontal: true, vertical: false)
+                        VStack(spacing: 8) { reconnectActions }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 8)
+                }
+            } else {
+                Toggle(isOn: Binding(
+                    get: { cloudEnabled && settings.isEnableCloudSync },
+                    set: { settings.onChangeCloudSync($0) }
+                )) {
+                    rowIconLabel(icon: "icloud", title: "Sync on this device")
+                }
+                .tint(CalmColor.ink)
+                .disabled(!cloudEnabled && !settings.cloudSyncAvailable)
+                .accessibilityIdentifier(AccessibilityID.prefsSync)
+
+                if cloudEnabled { syncStatus(settings.syncStatusText) }
+            }
+        }
+        .disabled(settings.cloudBusy)
+    }
+
+    private func syncStatus(_ message: String) -> some View {
+        Text(message)
+            .font(.footnote)
+            .foregroundStyle(CalmColor.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.leading, 44)
+            .accessibilityIdentifier(AccessibilityID.prefsSyncStatus)
+    }
+
+    @ViewBuilder
+    private var reconnectActions: some View {
+        reconnectButton("Reconnect iCloud", primary: true) { settings.onChangeCloudSync(true) }
+            .accessibilityIdentifier(AccessibilityID.prefsReconnect)
+        reconnectButton("Keep sync off", primary: false, action: settings.stopCloudSync)
+            .accessibilityIdentifier(AccessibilityID.prefsKeepSyncOff)
+    }
+
+    private func reconnectButton(_ title: LocalizedStringKey, primary: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, minHeight: CalmLayout.minTapTarget)
+                .foregroundStyle(primary ? CalmColor.inkOnPrimary : CalmColor.ink)
+                .background(primary ? CalmColor.ink : CalmColor.surfaceSubtle, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
     }
 
     private var aboutSection: some View {

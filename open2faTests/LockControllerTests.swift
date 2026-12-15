@@ -203,6 +203,69 @@ final class LockControllerTests: XCTestCase {
         XCTAssertEqual(probe.reauth, 2)
     }
 
+    func testBiometricPromptShowsLockScreenAndBackgroundShowsAppMark() async throws {
+        guard LockPlatform.current == .iPhone,
+              let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
+            throw XCTSkip("Requires an iOS window scene")
+        }
+        let env = makeTestDependencies()
+        defer { env.tearDown() }
+        _ = try await env.vault.unlock(password: TestVault.password, saveKey: true, enforcePolicy: true)
+        let app = AppModel(dependencies: env.dependencies)
+        let window = UIWindow(windowScene: scene)
+        let delegate = SceneDelegate()
+        delegate.window = window
+        delegate.showApp(app, in: window)
+        defer { delegate.disconnectWindow() }
+
+        // Hold the mock biometric result until the scene becomes active again.
+        app.noteScenePhase(.inactive)
+        let login = LoginViewModel(app: app)
+        login.tryBiometricAuth()
+        login.tryBiometricAuth()
+        await waitUntil { app.waitingForActivation }
+        XCTAssertEqual(env.biometrics.calls, 1)
+        XCTAssertEqual(app.biometricPrompt, .faceID)
+        window.isHidden = false
+        delegate.sceneWillResignActive(scene)
+        window.layoutIfNeeded()
+        let shield = try XCTUnwrap(window.subviews.last)
+        XCTAssertTrue(shield.accessibilityViewIsModal)
+        XCTAssertEqual(shield.frame, window.bounds)
+        XCTAssertTrue(window.rootViewController?.view.accessibilityElementsHidden == true)
+        XCTAssertEqual(shield.subviews.first?.frame, shield.bounds)
+        XCTAssertFalse(app.codes.isActive)
+        let image = UIGraphicsImageRenderer(bounds: window.bounds).pngData { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        let attachment = XCTAttachment(data: image, uniformTypeIdentifier: "public.png")
+        attachment.name = "BiometricPrompt"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+
+        delegate.sceneDidEnterBackground(scene)
+        XCTAssertNil(shield.superview)
+        window.layoutIfNeeded()
+        let backgroundShield = try XCTUnwrap(window.subviews.last)
+        XCTAssertTrue(backgroundShield.accessibilityViewIsModal)
+        XCTAssertEqual(backgroundShield.frame, window.bounds)
+        let cover = try XCTUnwrap(backgroundShield.subviews.first)
+        XCTAssertEqual(cover.accessibilityIdentifier, "privacy.appSwitcher")
+        XCTAssertEqual(cover.frame, window.bounds)
+        XCTAssertFalse(cover.isUserInteractionEnabled)
+        XCTAssertTrue(window.rootViewController?.view.accessibilityElementsHidden == true)
+        let preview = UIGraphicsImageRenderer(bounds: window.bounds).pngData { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        let snapshot = XCTAttachment(data: preview, uniformTypeIdentifier: "public.png")
+        snapshot.name = "AppSwitcher"
+        snapshot.lifetime = .keepAlways
+        add(snapshot)
+        await waitUntil { !login.isUnlocking }
+        XCTAssertNil(app.biometricPrompt)
+        XCTAssertFalse(app.codes.isActive)
+    }
+
     func testShieldAccountsForCaptureAtConnectionActivationAndLossOfFocus() {
         for platform: LockPlatform in [.iPhone, .mac] {
             for phase: ScenePhaseShim in [.active, .inactive, .background] {

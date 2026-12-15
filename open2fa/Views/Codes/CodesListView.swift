@@ -1,11 +1,19 @@
 import SwiftUI
 
+private extension AccountCurrentCode {
+    // UIKit holds the swiped cell in a separate view until the gesture closes.
+    // Moving that cell leaves its destination empty. Insert a fresh cell only
+    // for the account crossing the boundary between favorites and other rows.
+    var listRowID: String { (isFavorite ? "favorite:" : "account:") + id }
+}
+
 /// Main iPhone Calm Vault codes list (`Col 1 · Codes Light` and `Col 2 · Codes Dark`).
 struct CodesListView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @Binding var path: [ContentView.Route]
+    let banners: VaultBannersView?
     let onAdd: () -> Void
     let onCopy: (AccountCurrentCode) -> Date?
     let onAdvanceHOTP: (String) -> Void
@@ -34,8 +42,22 @@ struct CodesListView: View {
     }
 
     var body: some View {
+        GeometryReader { geometry in
+            // Count the home indicator inset once. Keep a margin on phones
+            // without one, and a smaller gap above the software keyboard.
+            let bottom = geometry.safeAreaInsets.bottom
+            let gap = max(isSearchFocused ? 8 : 0, CalmLayout.screenHorizontalPadding - bottom)
+            content
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    bottomOverlay.padding(.bottom, gap)
+                }
+        }
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private var content: some View {
         let list = app.codes.presentation
-        ZStack {
+        return ZStack {
             CalmColor.canvas
                 .ignoresSafeArea()
 
@@ -51,10 +73,6 @@ struct CodesListView: View {
                     mainList(list)
                 }
             }
-        }
-        .toolbar(.hidden, for: .navigationBar)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            bottomOverlay
         }
         .onReceive(NotificationCenter.default.publisher(for: .focusSearchRequested)) { _ in
             isSearchFocused = true
@@ -118,16 +136,11 @@ struct CodesListView: View {
                     .listRowSeparator(.hidden)
             }
 
-            if app.settings?.backupReminder == true || app.codes.undecryptableCount > 0 {
-                VaultBannersView(
-                    showBackupReminder: app.settings?.backupReminder == true,
-                    undecryptableCount: app.codes.undecryptableCount,
-                    onDismissBackup: { app.settings?.dismissBackupReminder() },
-                    onOpenBackup: { path.append(.preferences) }
-                )
-                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 12, trailing: 0))
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
+            if let banners {
+                banners
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 12, trailing: 0))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             }
 
             if list.state == .filtered || app.codes.showFavoritesOnly {
@@ -137,10 +150,9 @@ struct CodesListView: View {
                     .listRowSeparator(.hidden)
             }
             if list.state == .populated {
-                ForEach(Array(codes.enumerated()), id: \.element.id) { index, code in
-                    let isFirst = index == 0
-                    let isLast = index == codes.count - 1
-                    rowCell(code: code, individual: list.countdown == .individual, isFirst: isFirst, isLast: isLast)
+                ForEach(codes, id: \.listRowID) { code in
+                    rowCell(code: code, individual: list.countdown == .individual,
+                            isFirst: code.id == codes.first?.id, isLast: code.id == codes.last?.id)
                 }
                 .onMove { indices, destination in
                     guard !app.codes.hasFilters else { return }
@@ -150,7 +162,18 @@ struct CodesListView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        .contentMargins(.bottom, 16, for: .scrollContent)
         .environment(\.defaultMinListRowHeight, 1)
+        // Fade the scrolling rows under the floating controls, never the controls themselves.
+        .mask {
+            VStack(spacing: 0) {
+                Color.black
+                LinearGradient(colors: [.black, .black.opacity(0.35), .clear],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: CalmLayout.dockHeight + CalmLayout.screenHorizontalPadding + 8)
+            }
+            .ignoresSafeArea(.container, edges: .bottom)
+        }
     }
 
     private func rowCell(code: AccountCurrentCode, individual: Bool, isFirst: Bool, isLast: Bool) -> some View {
@@ -164,20 +187,19 @@ struct CodesListView: View {
             style: .continuous
         )
 
-        return VStack(spacing: 0) {
-            AccountRowView(
-                code: code,
-                isCopied: copiedID == code.id,
-                paused: !app.codes.isActive,
-                individualCountdown: individual,
-                onCopy: handleCopy,
-                onAdvanceHOTP: onAdvanceHOTP,
-                onOpenDetails: { path.append(.detail(id: $0.id)) },
-                onToggleFavorite: onToggleFavorite,
-                onEdit: { path.append(.edit(id: $0.id)) },
-                onDelete: onRequestDelete
-            )
-
+        return AccountRowView(
+            code: code,
+            isCopied: copiedID == code.id,
+            paused: !app.codes.isActive,
+            individualCountdown: individual,
+            onCopy: handleCopy,
+            onAdvanceHOTP: onAdvanceHOTP,
+            onOpenDetails: { path.append(.detail(id: $0.id)) },
+            onToggleFavorite: toggleFavorite,
+            onEdit: { path.append(.edit(id: $0.id)) },
+            onDelete: onRequestDelete
+        )
+        .overlay(alignment: .bottom) {
             if !isLast {
                 CalmDivider(
                     leadingInset: CalmLayout.rowDividerLeadingInset,
@@ -193,9 +215,9 @@ struct CodesListView: View {
         )
         .clipShape(shape)
         .listRowInsets(EdgeInsets(
-            top: isFirst ? 2 : 0,
+            top: 0,
             leading: CalmLayout.screenHorizontalPadding,
-            bottom: isLast ? 16 : 0,
+            bottom: 0,
             trailing: CalmLayout.screenHorizontalPadding
         ))
         .listRowBackground(Color.clear)
@@ -205,28 +227,35 @@ struct CodesListView: View {
         }
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             Button {
-                onToggleFavorite(code)
+                toggleFavorite(code)
             } label: {
-                Label(
-                    code.isFavorite ? "Unfavorite" : "Favorite",
-                    systemImage: code.isFavorite ? "star.slash" : "star.fill"
-                )
+                Image(systemName: code.isFavorite ? "star.slash" : "star.fill")
             }
+            .accessibilityLabel(code.isFavorite ? Text("Unfavorite") : Text("Favorite"))
             .tint(CalmColor.accent)
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button(role: .destructive) {
                 onRequestDelete(code)
             } label: {
-                Label("Delete", systemImage: "trash")
+                Image(systemName: "trash")
             }
+            .accessibilityLabel(Text("Delete"))
+            .tint(.red)
 
             Button {
                 path.append(.detail(id: code.id))
             } label: {
-                Label("Details", systemImage: "slider.horizontal.3")
+                Image(systemName: "slider.horizontal.3")
             }
+            .accessibilityLabel(Text("Details"))
             .tint(CalmColor.secondary)
+        }
+    }
+
+    private func toggleFavorite(_ code: AccountCurrentCode) {
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.24)) {
+            onToggleFavorite(code)
         }
     }
 
@@ -247,7 +276,7 @@ struct CodesListView: View {
             code.isFavorite ? "Unfavorite" : "Favorite",
             systemImage: code.isFavorite ? "star.slash" : "star"
         ) {
-            onToggleFavorite(code)
+            toggleFavorite(code)
         }
         .accessibilityIdentifier(AccessibilityID.menuFavorite)
 
@@ -261,14 +290,7 @@ struct CodesListView: View {
     private var emptyVaultState: some View {
         ScrollView {
             VStack(spacing: CalmLayout.sectionSpacing) {
-                if app.settings?.backupReminder == true || app.codes.undecryptableCount > 0 {
-                    VaultBannersView(
-                        showBackupReminder: app.settings?.backupReminder == true,
-                        undecryptableCount: app.codes.undecryptableCount,
-                        onDismissBackup: { app.settings?.dismissBackupReminder() },
-                        onOpenBackup: { path.append(.preferences) }
-                    )
-                }
+                banners
 
                 CalmCard(
                     cornerRadius: CalmLayout.heroCardCornerRadius,
@@ -302,23 +324,19 @@ struct CodesListView: View {
     }
 
     private var bottomOverlay: some View {
-        ZStack(alignment: .bottom) {
-            CalmScrollEdgeFade(height: toastExpiry != nil ? 136 : 92)
-
-            VStack(spacing: 10) {
-                if let toastExpiry {
-                    CalmToastView(expiresAt: toastExpiry)
-                        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-                }
-
-                BottomGlassDock(
-                    query: queryBinding,
-                    isSearchFocused: $isSearchFocused,
-                    onAdd: onAdd
-                )
+        VStack(spacing: 10) {
+            if let toastExpiry {
+                CalmToastView(expiresAt: toastExpiry)
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
-            .animation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.3, dampingFraction: 0.82), value: toastExpiry != nil)
+
+            BottomGlassDock(
+                query: queryBinding,
+                isSearchFocused: $isSearchFocused,
+                onAdd: onAdd
+            )
         }
+        .animation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.3, dampingFraction: 0.82), value: toastExpiry != nil)
     }
 
     private func handleCopy(_ code: AccountCurrentCode) {

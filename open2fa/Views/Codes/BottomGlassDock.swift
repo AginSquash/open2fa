@@ -1,21 +1,20 @@
 import SwiftUI
 
-/// Floating Liquid Glass bottom dock containing the search capsule and circular `+` button.
+/// Floating search field and add button at the bottom of the list.
 struct BottomGlassDock: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Binding var query: String
     var isSearchFocused: FocusState<Bool>.Binding
     let onAdd: () -> Void
 
     var body: some View {
-        CalmGlassContainer(spacing: CalmLayout.dockGap) {
-            HStack(spacing: CalmLayout.dockGap) {
-                searchCapsule
-                addButton
-            }
+        HStack(spacing: CalmLayout.dockGap) {
+            searchCapsule
+            addButton
         }
         .padding(.horizontal, CalmLayout.screenHorizontalPadding)
         .padding(.top, 8)
-        .padding(.bottom, 10)
     }
 
     private var searchCapsule: some View {
@@ -51,16 +50,28 @@ struct BottomGlassDock: View {
         }
         .padding(.horizontal, 16)
         .frame(height: CalmLayout.dockHeight)
-        .calmGlassCapsule(interactive: true)
+        .background { dockSurface }
     }
 
     private var addButton: some View {
         Button(action: onAdd) {
             Image(systemName: "plus")
                 .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(CalmColor.ink)
+                .frame(width: CalmLayout.dockHeight, height: CalmLayout.dockHeight)
+                .background { dockSurface }
+                .contentShape(Circle())
         }
-        .buttonStyle(.calmCircleGlass(size: CalmLayout.dockHeight))
+        .buttonStyle(.plain)
         .accessibilityIdentifier(AccessibilityID.listAdd)
         .accessibilityLabel(String(localized: "Add Account"))
+    }
+
+    private var dockSurface: some View {
+        Capsule()
+            .fill(reduceTransparency ? CalmColor.surface : CalmColor.glassTint)
+            .shadow(color: .black.opacity(colorScheme == .dark ? 0.36 : 0.14), radius: 8, y: 3)
+            .background(.regularMaterial, in: Capsule())
+            .overlay(Capsule().strokeBorder(CalmColor.glassBorder, lineWidth: 1))
     }
 }

@@ -17,6 +17,26 @@ final class StoredCloudPacket {
     var sequence: Int64
     var reviewReason: String?
 
+    // A postponed packet is still quarantined. Preserve its reason and keep
+    // blocking uploads for this ID until the user actually resolves the conflict.
+    static let postponedPrefix = "postponed:"
+    var isPostponed: Bool {
+        get { reviewReason?.hasPrefix(Self.postponedPrefix) == true }
+        set {
+            guard let reviewReason, newValue != isPostponed else { return }
+            self.reviewReason = newValue ? Self.postponedPrefix + reviewReason :
+                String(reviewReason.dropFirst(Self.postponedPrefix.count))
+        }
+    }
+
+    // Older versions also staged changes from other zones in the private database.
+    // A name alone is not enough to associate one of those packets with an account.
+    var isAccountChange: Bool {
+        recordType == AccountCloudRecord.recordType &&
+        zoneName == AccountCloudRecord.zoneID.zoneName && zoneOwner == AccountCloudRecord.zoneID.ownerName &&
+        recordName != CloudFenceState.recordID.recordName
+    }
+
     init(scope: String, id: CKRecord.ID, type: String, changeTag: String?, archive: Data?, sequence: Int64) {
         self.scope = scope
         self.recordName = id.recordName
@@ -80,11 +100,11 @@ final class CloudInbox {
             context.insert(packet)
         }
 
-        for record in modifications {
+        for record in modifications where AccountCloudRecord.isAccount(record.recordID, type: record.recordType) {
             let archive = try NSKeyedArchiver.archivedData(withRootObject: record, requiringSecureCoding: true)
             try insert(id: record.recordID, type: record.recordType, tag: record.recordChangeTag, archive: archive)
         }
-        for deletion in deletions {
+        for deletion in deletions where AccountCloudRecord.isAccount(deletion.id, type: deletion.type) {
             try insert(id: deletion.id, type: deletion.type, tag: nil, archive: nil)
         }
     }
@@ -95,29 +115,34 @@ final class CloudInbox {
 
     /// Includes both locked input and disputed packets, even those from older app versions.
     func blockedIDs(scope: String) throws -> Set<String> {
-        var query = FetchDescriptor<StoredCloudPacket>(predicate: #Predicate { $0.scope == scope })
-        query.propertiesToFetch = [\.recordName]
-        return Set(try storage.context().fetch(query).map(\.recordName))
+        try accountIDs(matching: #Predicate { $0.scope == scope })
     }
 
     func awaitingDecryption(scope: String) throws -> Set<String> {
-        var query = FetchDescriptor<StoredCloudPacket>(predicate: #Predicate { $0.scope == scope && $0.reviewReason == nil })
-        query.propertiesToFetch = [\.recordName]
-        return Set(try storage.context().fetch(query).map(\.recordName))
+        try accountIDs(matching: #Predicate { $0.scope == scope && $0.reviewReason == nil })
+    }
+
+    private func accountIDs(matching predicate: Predicate<StoredCloudPacket>) throws -> Set<String> {
+        var query = FetchDescriptor(predicate: predicate)
+        query.propertiesToFetch = [\.recordName, \.recordType, \.zoneName, \.zoneOwner]
+        return Set(try storage.context().fetch(query).filter(\.isAccountChange).map(\.recordName))
     }
 
     struct HeldPacket {
         let token: String
         let recordID: String
         let reason: String
+        let isPostponed: Bool
     }
 
     func heldPackets(scope: String) throws -> [HeldPacket] {
         _ = version
         let descriptor = FetchDescriptor<StoredCloudPacket>(predicate: #Predicate { $0.scope == scope && $0.reviewReason != nil },
                                                             sortBy: [SortDescriptor(\.sequence)])
-        return try storage.context().fetch(descriptor).compactMap { packet in
-            packet.reviewReason.map { HeldPacket(token: packet.token, recordID: packet.recordName, reason: $0) }
+        return try storage.context().fetch(descriptor).filter(\.isAccountChange).compactMap { packet in
+            packet.reviewReason.map {
+                HeldPacket(token: packet.token, recordID: packet.recordName, reason: $0, isPostponed: packet.isPostponed)
+            }
         }
     }
 
@@ -155,7 +180,7 @@ final class CloudInbox {
             descriptor = FetchDescriptor(predicate: #Predicate { $0.scope == scope && $0.reviewReason == nil },
                                          sortBy: [SortDescriptor(\.sequence)])
         }
-        let packets = try context.fetch(descriptor)
+        let packets = try context.fetch(descriptor).filter(\.isAccountChange)
         guard !packets.isEmpty else { return }
         let crypto = CryptoService(key: session.dek, legacyKey: header.unwrapLegacyKey(dek: session.dek))
         defer { crypto.wipe() }
@@ -193,10 +218,7 @@ final class CloudInbox {
     }
 
     private func apply(_ packet: StoredCloudPacket, in context: ModelContext, crypto: CryptoService, changes: inout Changes) throws {
-        guard packet.recordType == AccountCloudRecord.recordType, !packet.recordName.isEmpty,
-              packet.zoneName == AccountCloudRecord.zoneID.zoneName, packet.zoneOwner == AccountCloudRecord.zoneID.ownerName else {
-            throw Review.wrongTypeOrZone
-        }
+        guard packet.isAccountChange, !packet.recordName.isEmpty else { throw Review.wrongTypeOrZone }
         let existing = try storage.fetchAccount(packet.recordName, in: context)
         guard let bytes = packet.archive else {
             // Physical deletion has no authenticated clock or tombstone. Preserve a surviving local

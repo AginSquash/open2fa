@@ -138,10 +138,6 @@ class LoginViewModel: ObservableObject {
         }
     }
     
-    func onAppear() {
-        tryBiometricAuth()
-    }
-    
     func deleteCloudData() {
         guard !isUnlocking, canRestoreIntoEmptyVault(), let candidate else { return }
         isUnlocking = true
@@ -249,9 +245,11 @@ class LoginViewModel: ObservableObject {
         guard !needsRecovery, !isFirstRun, !isLoadedFromCloud, !isUnlocking, !isLegacyVault,
               isEnablelocalKeychain, app.dependencies.preferences.get(key: .storageLocalKeychainEnable),
               !availableBiometricAuth.isEmpty else { return }
-        
+
+        isUnlocking = true
         let attempt = app.beginUnlock()
         Task { @MainActor in
+            defer { isUnlocking = false }
             do {
                 try await app.unlockWithBiometrics(attempt: attempt)
             } catch let error as LAError where [.userCancel, .systemCancel, .appCancel].contains(error.code) {
@@ -276,7 +274,6 @@ class LoginViewModel: ObservableObject {
             isFirstRun = false
             isEnablelocalKeychain = app.dependencies.preferences.get(key: .storageLocalKeychainEnable)
             lockedAccountCount = app.lockedAccountCount()
-            tryBiometricAuth()
         }
     }
 

@@ -45,11 +45,34 @@ struct ContentView: View {
         #endif
     }
 
+    private var vaultBanners: VaultBannersView? {
+        let settings = app.settings
+        let warning = app.codes.isActive ? settings?.cloudWarning : nil
+        let conflicts = app.codes.isActive ? settings?.conflictCount ?? 0 : 0
+        let backupDue = settings?.backupReminder == true
+        let unreadable = app.codes.undecryptableCount
+        guard warning != nil || conflicts > 0 || backupDue || unreadable > 0 else { return nil }
+        return VaultBannersView(
+            cloudWarning: warning,
+            conflictCount: conflicts,
+            showBackupReminder: backupDue,
+            undecryptableCount: unreadable,
+            onOpenCloudSettings: { showSettingsSheet = true },
+            onReviewConflicts: { showConflicts = true },
+            onDismissBackup: { settings?.dismissBackupReminder() },
+            onOpenBackup: {
+                if usesSplitWorkspace { showSettingsSheet = true }
+                else { path.append(.preferences) }
+            }
+        )
+    }
+
     var body: some View {
         Group {
             if usesSplitWorkspace {
                 SplitWorkspaceView(
                     layout: splitLayout,
+                    banners: vaultBanners,
                     onAdd: { showAddSheet = true },
                     onOpenSettings: { showSettingsSheet = true },
                     onCopy: copy(_:),
@@ -62,6 +85,7 @@ struct ContentView: View {
                 NavigationStack(path: $path) {
                     CodesListView(
                         path: $path,
+                        banners: vaultBanners,
                         onAdd: { showAddSheet = true },
                         onCopy: copy(_:),
                         onAdvanceHOTP: advance(_:),
@@ -76,27 +100,6 @@ struct ContentView: View {
         }
         .tint(CalmColor.ink)
         .onAppear { app.dependencies.sync.pull() }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if app.codes.isActive, let message = app.settings?.cloudWarning {
-                Button { showSettingsSheet = true } label: {
-                    Label(message, systemImage: "icloud.slash")
-                        .font(.footnote.weight(.medium))
-                        .padding(12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(CalmColor.expiringSurface)
-                }
-                .accessibilityIdentifier(AccessibilityID.cloudStatus)
-            }
-            if app.codes.isActive, let settings = app.settings, settings.conflictCount > 0 {
-                Button { showConflicts = true } label: {
-                    CloudConflictLabel(count: settings.conflictCount)
-                        .padding(12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(CalmColor.expiringSurface)
-                }
-                .accessibilityIdentifier(AccessibilityID.cloudReview)
-            }
-        }
         .sheet(isPresented: $showConflicts) {
             if app.codes.isActive, let settings = app.settings {
                 NavigationStack { CloudConflictsView(settings: settings) }

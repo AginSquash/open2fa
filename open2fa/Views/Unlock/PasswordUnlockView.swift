@@ -28,9 +28,7 @@ struct PasswordUnlockView: View {
     }
 
     var body: some View {
-        ZStack {
-            CalmColor.canvas.ignoresSafeArea()
-
+        GeometryReader { viewport in
             ScrollView {
                 VStack(spacing: 24) {
                     VStack(spacing: 14) {
@@ -48,7 +46,6 @@ struct PasswordUnlockView: View {
                                 .multilineTextAlignment(.center)
                         }
                     }
-                    .padding(.top, 36)
 
                     VStack(spacing: 16) {
                         CalmTextField(
@@ -113,11 +110,14 @@ struct PasswordUnlockView: View {
                         }
                     }
                 }
+                .frame(maxWidth: 440)
                 .padding(.horizontal, 20)
-                .padding(.bottom, 32)
+                .padding(.vertical, 16)
+                .frame(maxWidth: .infinity, minHeight: viewport.size.height)
             }
             .scrollDismissesKeyboard(.interactively)
         }
+        .background(CalmColor.canvas.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .autofocus($passwordFocused)
     }

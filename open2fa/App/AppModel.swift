@@ -1,4 +1,5 @@
 import Foundation
+import LocalAuthentication
 import SwiftUI
 
 @MainActor
@@ -71,6 +72,9 @@ final class AppModel {
     }
 
     private var scene: ScenePhaseShim = .active
+    var isSceneActive: Bool { scene == .active }
+    @ObservationIgnored private(set) var biometricPrompt: LAContext.BiometricType?
+    @ObservationIgnored private var secretPrompt: UUID?
     private var pendingUnlock: UnlockAttempt?
     private var activation: CheckedContinuation<Void, Never>?
     var waitingForActivation: Bool { activation != nil }
@@ -78,6 +82,7 @@ final class AppModel {
     private func revokeUnlock() {
         if pendingUnlock != nil { dependencies.connection.cancelPendingConnection() }
         pendingUnlock = nil
+        secretPrompt = nil
         resumeWaiter()
     }
 
@@ -115,9 +120,38 @@ final class AppModel {
     func unlockWithBiometrics(attempt supplied: UnlockAttempt? = nil) async throws {
         let attempt = supplied ?? beginUnlock()
         try checkUnlock(attempt)
+        biometricPrompt = LAContext.BiometricType(biometryType: dependencies.biometrics.biometryType)
+        defer { biometricPrompt = nil }
         let session = try await dependencies.vault.unlockWithBiometrics()
         try await finishUnlock(session, attempt: attempt)
         resumeCloudIfEnabled(password: nil)
+    }
+
+    var canUseBiometricsForSecret: Bool {
+        dependencies.preferences.get(key: .storageLocalKeychainEnable) &&
+        dependencies.preferences.get(key: .biometricKeyStored) &&
+        dependencies.biometrics.biometryType != .none
+    }
+
+    func authorizeSecretWithBiometrics(id: String) async throws -> SettingsModel.SecretAuthorization {
+        guard scene == .active, codes.isActive, let settings, canUseBiometricsForSecret,
+              secretPrompt == nil else { throw AccountEditorError.locked }
+        let prompt = UUID()
+        secretPrompt = prompt
+        defer { if secretPrompt == prompt { secretPrompt = nil } }
+        // LocalAuthentication may complete before the system hands the scene back.
+        // Wait for that handoff on both success and cancellation (password fallback).
+        let result: Result<SettingsModel.SecretAuthorization, Error>
+        do {
+            result = .success(try await settings.authorizeSecret(id: id, biometrics: dependencies.biometrics))
+        } catch { result = .failure(error) }
+        while scene == .inactive, secretPrompt == prompt {
+            guard activation == nil else { throw AccountEditorError.locked }
+            await withCheckedContinuation { activation = $0 }
+        }
+        guard secretPrompt == prompt, self.settings === settings, scene == .active,
+              codes.isActive, !Task.isCancelled else { throw AccountEditorError.locked }
+        return try result.get()
     }
 
     private func resumeCloudIfEnabled(password: String?) {
@@ -246,6 +280,9 @@ final class AppModel {
         @unknown default: shim = .inactive
         }
         scene = shim
+        // The window's opaque privacy shield still covers the system prompt. Only
+        // defer this temporary loss of focus. A background transition always wipes.
+        if shim == .inactive, secretPrompt != nil { return }
         if shim == .active { resumeWaiter() }
         if shim == .background {
             revokeUnlock()
@@ -308,7 +345,12 @@ final class AppModel {
             timeout: { [dependencies] in dependencies.preferences.double(.lockTimeout) },
             platform: .current,
             biometricsEnabled: { [dependencies] in dependencies.preferences.get(key: .storageLocalKeychainEnable) },
-            reauthenticate: { [weak self] in await self?.reauthentication?.authenticate() ?? false },
+            reauthenticate: { [weak self] in
+                guard let self, let reauthentication else { return false }
+                biometricPrompt = LAContext.BiometricType(biometryType: dependencies.biometrics.biometryType)
+                defer { biometricPrompt = nil }
+                return await reauthentication.authenticate()
+            },
             onWipe: { [weak self] in self?.wipePlaintext() },
             onRestore: { [weak self] in self?.restorePlaintext() },
             onLock: { [weak self] in self?.lock() }

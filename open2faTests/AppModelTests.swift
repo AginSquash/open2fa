@@ -3,6 +3,34 @@ import XCTest
 
 @MainActor
 final class AppModelTests: XCTestCase {
+    func testRevealWaitsForForegroundAndBackgroundInvalidatesPrompt() async throws {
+        let env = makeTestDependencies()
+        defer { env.tearDown() }
+        let app = AppModel(dependencies: env.dependencies)
+        try await app.unlock(password: TestVault.password, saveKey: true, enforcePolicy: true)
+        let account = Sample.totp()
+        try app.importAccounts([account])
+        let generation = app.presentationGeneration
+        let settings = try XCTUnwrap(app.settings)
+        env.biometrics.onPrompt = { [weak app] in app?.noteScenePhase(.inactive) }
+        let approval = Task { try await app.authorizeSecretWithBiometrics(id: account.id) }
+        await waitUntil { app.waitingForActivation }
+        XCTAssertEqual(app.presentationGeneration, generation)
+        app.noteScenePhase(.active)
+        let token = try await approval.value
+        XCTAssertEqual(try settings.revealSecret(id: account.id, authorization: token).id, account.id)
+        XCTAssertThrowsError(try settings.revealSecret(id: "another", authorization: token))
+
+        let interrupted = Task { try await app.authorizeSecretWithBiometrics(id: account.id) }
+        await waitUntil { app.waitingForActivation }
+        app.noteScenePhase(.background)
+        do { _ = try await interrupted.value; XCTFail("Accepted an interrupted prompt") }
+        catch AccountEditorError.locked {}
+        XCTAssertTrue(app.codes.codes.isEmpty)
+        XCTAssertNotEqual(app.presentationGeneration, generation)
+        XCTAssertThrowsError(try settings.revealSecret(id: account.id, authorization: token))
+    }
+
     func testInactiveAttemptWaitsForActivationAndSupersededAttemptCannotOpen() async throws {
         let env = makeTestDependencies()
         defer { env.tearDown() }

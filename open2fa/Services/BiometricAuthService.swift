@@ -64,11 +64,13 @@ final class LiveBiometrics: BiometricAuthenticating {
 @MainActor
 final class StubBiometrics: BiometricAuthenticating {
     var biometryType: LABiometryType = .faceID
+    var onPrompt: (() -> Void)?
     var result: Result<Void, Error> = .success(())
     private(set) var calls = 0
 
     func authenticatedContext() async throws -> LAContext {
         calls += 1
+        onPrompt?()
         try result.get()
         return LAContext()
     }

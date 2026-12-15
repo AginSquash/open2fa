@@ -11,6 +11,94 @@ final class MoreUITests: XCTestCase {
         add(shot)
     }
 
+    func testMigrationPasswordFollowsKeyboard() throws {
+        guard UIDevice.current.userInterfaceIdiom == .phone else { throw XCTSkip("Requires iPhone keyboard") }
+        let password = "correct horse battery"
+        let app = launchApp(seedPassword: password, legacyVault: true)
+        let hint = app.staticTexts["Enter your password once to upgrade encryption"]
+        XCTAssertTrue(hint.waitForExistence(timeout: 10))
+        let center = hint.frame.midY
+        XCTAssertEqual(center, app.frame.midY, accuracy: 45)
+        capture("Migration")
+
+        typeSecure(password, into: app.secureTextFields[A11y.loginPassword])
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 3))
+        XCTAssertLessThan(hint.frame.midY, center - 60)
+        let submit = app.buttons[A11y.loginSubmit]
+        XCTAssertLessThanOrEqual(submit.frame.maxY, keyboard.frame.minY)
+        capture("Migration-Keyboard")
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95))
+        start.press(forDuration: 0.05, thenDragTo: end)
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 3))
+        XCTAssertEqual(hint.frame.midY, center, accuracy: 3)
+        submit.tap()
+        XCTAssertTrue(app.buttons[A11y.listAdd].firstMatch.waitForExistence(timeout: 15))
+    }
+
+    func testReconnectBannerLeavesSettingsAndDockAccessible() throws {
+        guard UIDevice.current.userInterfaceIdiom == .phone else { throw XCTSkip("Requires compact list") }
+        let accounts = (1...12).map { SeedAccount(name: "Sample \($0)", issuer: "Mail", secret: "JBSWY3DPEHPK3PXP") }
+        let app = launchApp(seedPassword: "correct horse battery", accounts: accounts, biometrics: .success,
+                            cloud: .sameVault, defaults: ["cloudReconnect": true])
+        let banner = app.buttons[A11y.cloudStatus]
+        XCTAssertTrue(banner.waitForExistence(timeout: 12))
+        let gear = app.buttons[A11y.listPreferences]
+        XCTAssertTrue(gear.isHittable)
+        XCTAssertGreaterThanOrEqual(banner.frame.minY, gear.frame.maxY)
+        let addButton = app.buttons[A11y.listAdd].firstMatch
+        let bottomGap = app.frame.maxY - addButton.frame.maxY
+        if app.frame.height > 2 * app.frame.width {
+            XCTAssertTrue((20...36).contains(bottomGap), "Unexpected home indicator gap: \(bottomGap)")
+        } else {
+            XCTAssertEqual(bottomGap, 16, accuracy: 2)
+        }
+        XCTAssertEqual(id(A11y.dockSearch, in: app).frame.midY, addButton.frame.midY, accuracy: 2)
+        capture("Reconnect-List")
+
+        gear.tap()
+        XCTAssertTrue(app.buttons[A11y.prefsKeepSyncOff].waitForExistence(timeout: 5))
+        XCTAssertFalse(banner.exists)
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(banner.waitForExistence(timeout: 5))
+        banner.tap()
+        let reconnect = app.buttons[A11y.prefsReconnect]
+        let keepOff = app.buttons[A11y.prefsKeepSyncOff]
+        XCTAssertTrue(reconnect.waitForExistence(timeout: 5))
+        XCTAssertFalse(reconnect.frame.intersects(keepOff.frame))
+        XCTAssertEqual(app.staticTexts[A11y.prefsSyncStatus].label, "Sync is off on this device.")
+        capture("Reconnect-Settings")
+        reconnect.tap()
+        let choice = app.alerts["iCloud already has a vault"]
+        XCTAssertTrue(choice.waitForExistence(timeout: 5))
+        choice.buttons["Cancel"].tap()
+        keepOff.tap()
+        XCTAssertTrue(app.switches[A11y.prefsSync].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(reconnect.exists)
+        app.buttons["Done"].tap()
+        XCTAssertTrue(gear.waitForExistence(timeout: 5))
+        XCTAssertFalse(banner.exists)
+    }
+
+    func testRussianReconnectOnEmptyVault() throws {
+        guard UIDevice.current.userInterfaceIdiom == .phone else { throw XCTSkip("Requires compact list") }
+        let app = launchApp(seedPassword: "correct horse battery", biometrics: .success, cloud: .empty,
+                            defaults: ["cloudReconnect": true], language: "ru")
+        let banner = app.buttons[A11y.cloudStatus]
+        XCTAssertTrue(banner.waitForExistence(timeout: 12))
+        banner.tap()
+        let reconnect = app.buttons[A11y.prefsReconnect]
+        XCTAssertTrue(reconnect.waitForExistence(timeout: 5))
+        let keepOff = app.buttons[A11y.prefsKeepSyncOff]
+        XCTAssertLessThanOrEqual(reconnect.frame.maxY, keepOff.frame.minY)
+        capture("Reconnect-Russian")
+        reconnect.tap()
+        let toggle = app.switches[A11y.prefsSync].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        XCTAssertEqual(toggle.value as? String, "1")
+    }
+
     func testUnreadableVaultDoesNotInviteFirstAccount() {
         let app = launchApp(seedPassword: "correct horse battery", biometrics: .success, broken: 2)
         XCTAssertTrue(app.buttons[A11y.listAdd].firstMatch.waitForExistence(timeout: 12))
@@ -216,8 +304,53 @@ final class MoreUITests: XCTestCase {
         let search = app.searchFields.firstMatch
         search.tap()
         search.typeText("GitHub")
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            let keyboard = app.keyboards.firstMatch
+            XCTAssertTrue(keyboard.waitForExistence(timeout: 3))
+            XCTAssertLessThanOrEqual(app.buttons[A11y.listAdd].firstMatch.frame.maxY, keyboard.frame.minY)
+            capture("Search-Keyboard")
+        }
         XCTAssertTrue(app.otherElements[A11y.row("GitHub", "alice")].waitForExistence(timeout: 3))
         XCTAssertFalse(app.otherElements[A11y.row("Bank", "cara")].exists)
+    }
+
+    func testSwipeFavoriteKeepsRowsAndLastAccountClearsSearch() throws {
+        guard UIDevice.current.userInterfaceIdiom == .phone else { throw XCTSkip("Requires compact list") }
+        let accounts = (1...18).map { SeedAccount(name: "Sample \($0)", issuer: "Mail", secret: "JBSWY3DPEHPK3PXP") }
+        let app = launchApp(seedPassword: "correct horse battery", accounts: accounts, biometrics: .success,
+                            simulateInteractions: true)
+        func row(_ n: Int) -> XCUIElement { app.otherElements[A11y.row("Mail", "Sample \(n)")] }
+        XCTAssertTrue(row(4).waitForExistence(timeout: 10))
+        capture("FloatingSearch")
+        let top = row(1).frame.minY
+        let original = row(4).frame.minY
+        let start = row(4).coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 90, dy: 0)))
+        XCTAssertTrue(app.buttons["Favorite"].waitForExistence(timeout: 3))
+        capture("SwipeFavorite")
+        app.buttons["Favorite"].tap()
+        XCTAssertEqual(row(4).frame.minY, top, accuracy: 2)
+        XCTAssertLessThan(row(1).frame.minY, row(2).frame.minY)
+        XCTAssertLessThan(row(2).frame.minY, row(3).frame.minY)
+        capture("FavoritePinned")
+        let pinned = row(4).coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: 0.5))
+        let end = row(4).coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5))
+        pinned.press(forDuration: 0.05, thenDragTo: end)
+        XCTAssertEqual(row(1).frame.minY, top, accuracy: 2)
+        XCTAssertEqual(row(4).frame.minY, original, accuracy: 2)
+        capture("FavoriteRemoved")
+        row(1).swipeLeft()
+        XCTAssertTrue(app.buttons["Details"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["Delete"].exists)
+        capture("SwipeDetails")
+        row(1).swipeRight()
+        app.swipeUp()
+        app.swipeUp()
+        let last = row(18)
+        XCTAssertTrue(last.waitForExistence(timeout: 5))
+        XCTAssertTrue(last.isHittable)
+        XCTAssertLessThanOrEqual(last.frame.maxY, app.buttons[A11y.listAdd].firstMatch.frame.minY)
+        capture("LastRow")
     }
 
     func testU7FavoriteAndDelete() {
@@ -390,6 +523,54 @@ final class MoreUITests: XCTestCase {
         XCTAssertTrue(app.buttons[A11y.listAdd].firstMatch.waitForExistence(timeout: 20))
     }
 
+    func testUnverifiedCloudAccountsHaveDistinctReferencesAndIndividualRetries() {
+        let app = launchApp(seedPassword: "correct horse battery", biometrics: .success, cloud: .unverified)
+        let banner = app.buttons[A11y.cloudReview]
+        XCTAssertTrue(banner.waitForExistence(timeout: 10))
+        banner.tap()
+        let retry = app.buttons.matching(NSPredicate(format: "label == %@", "Check again"))
+        XCTAssertTrue(retry.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(retry.count, 3)
+        let references = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "conflict.details."))
+        XCTAssertEqual(Set(references.allElementsBoundByIndex.map(\.label)).count, 3)
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "Couldn’t verify the iCloud copy")).count, 1)
+        XCTAssertFalse(app.buttons["Use iCloud copy"].exists)
+        XCTAssertFalse(app.buttons["Keep on this device"].exists)
+        retry.firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Checked again. Sync is still paused."].waitForExistence(timeout: 5))
+        XCTAssertEqual(retry.count, 3)
+        capture("Unverified")
+        XCTAssertTrue(app.buttons["conflict.shortcutsID"].exists)
+        app.buttons["Postpone on this device"].tap()
+        XCTAssertTrue(app.buttons["Review now"].waitForExistence(timeout: 4))
+        XCTAssertEqual(retry.count, 2)
+        app.buttons["Review now"].tap()
+        XCTAssertEqual(retry.count, 3)
+    }
+
+    func testRussianCloudRepairRequiresConfirmationAndPreservesOtherConflicts() {
+        let account = SeedAccount(name: "alice", issuer: "GitHub", secret: "JBSWY3DPEHPK3PXP")
+        let app = launchApp(seedPassword: "correct horse battery", accounts: [account], biometrics: .success,
+                            cloud: .unverified, language: "ru")
+        let banner = app.buttons[A11y.cloudReview]
+        XCTAssertTrue(banner.waitForExistence(timeout: 10))
+        banner.tap()
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'conflict.details.'"))
+        let named = rows.matching(NSPredicate(format: "label CONTAINS 'GitHub'")).firstMatch
+        XCTAssertTrue(named.waitForExistence(timeout: 5))
+        named.tap()
+        let replace = app.buttons["Заменить копию в iCloud"]
+        XCTAssertTrue(replace.waitForExistence(timeout: 5))
+        scrollTo(replace, in: app)
+        capture("Repair-Russian")
+        replace.tap()
+        let confirmation = app.alerts["Заменить копию в iCloud?"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 4))
+        confirmation.buttons["Заменить копию в iCloud"].tap()
+        XCTAssertTrue(named.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(rows.count, 2)
+    }
+
     func testConflictBannerDefersThenAcceptsVerifiedServerVersion() {
         let app = unlocked(accounts: [SeedAccount(name: "alice", issuer: "GitHub", secret: "JBSWY3DPEHPK3PXP")], cloud: .conflict)
         let banner = app.buttons[A11y.cloudReview]
@@ -484,6 +665,22 @@ final class MoreUITests: XCTestCase {
         deleteBtn.tap()
         app.alerts.buttons["Delete"].tap()
         XCTAssertTrue(id(A11y.listEmpty, in: app).waitForExistence(timeout: 5))
+    }
+
+    func testRevealWithBiometricsReturnsToTheSameAccount() {
+        let account = SeedAccount(name: "alice", issuer: "GitHub", secret: "JBSWY3DPEHPK3PXP")
+        let app = launchApp(seedPassword: "correct horse battery", accounts: [account], biometrics: .success,
+                            simulateInteractions: true)
+        let row = app.otherElements[A11y.row("GitHub", "alice")]
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.swipeLeft()
+        app.buttons["Details"].tap()
+        let reveal = app.buttons[A11y.detailRevealSecret]
+        scrollTo(reveal, in: app)
+        reveal.tap()
+        XCTAssertTrue(app.buttons[A11y.transferClose].waitForExistence(timeout: 8))
+        app.buttons[A11y.transferClose].tap()
+        XCTAssertTrue(reveal.waitForExistence(timeout: 5))
     }
 
     func testTransferQRAfterReauth() {

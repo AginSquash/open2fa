@@ -301,8 +301,7 @@ private struct AccountDetailContent: View {
     }
 
     private func secretKeyCard(_ code: AccountCurrentCode) -> some View {
-        let bioEnabled = app.dependencies.preferences.get(key: .storageLocalKeychainEnable)
-            && app.dependencies.biometrics.biometryType != .none
+        let bioEnabled = app.canUseBiometricsForSecret
         let symbol = bioEnabled
             ? (app.dependencies.biometrics.biometryType == .touchID ? "touchid" : "faceid")
             : "lock"
@@ -412,13 +411,14 @@ private struct AccountDetailContent: View {
     }
 
     private func requestSecretReveal() {
-        let bioEnabled = app.dependencies.preferences.get(key: .storageLocalKeychainEnable)
-            && app.dependencies.biometrics.biometryType != .none
-        if bioEnabled {
+        if app.canUseBiometricsForSecret {
             isAuthorizingBiometrics = true
+            let generation = app.presentationGeneration
             Task { @MainActor in
                 defer { isAuthorizingBiometrics = false }
-                if let auth = try? await app.settings?.authorizeSecret(id: accountID, biometrics: app.dependencies.biometrics) {
+                let auth = try? await app.authorizeSecretWithBiometrics(id: accountID)
+                guard generation == app.presentationGeneration, app.isSceneActive, app.codes.isActive else { return }
+                if let auth {
                     transferRequest = TransferRequest(authorization: auth)
                 } else {
                     showReauthSheet = true

@@ -99,10 +99,19 @@ final class SettingsModel {
 
     var conflictVersion: UInt64 { sync.inbox.version }
 
+    private var heldPackets: [CloudInbox.HeldPacket] {
+        guard repository.activeSession != nil, let binding = try? vault.storage.cloudBinding() else { return [] }
+        return (try? sync.inbox.heldPackets(scope: binding.stateIdentifier)) ?? []
+    }
+
     var conflictCount: Int {
-        guard repository.activeSession != nil, let binding = try? vault.storage.cloudBinding() else { return 0 }
-        let held = (try? sync.inbox.heldPackets(scope: binding.stateIdentifier)) ?? []
-        return Set(held.map(\.recordID)).count
+        Set(heldPackets.filter { !$0.isPostponed }.map(\.recordID)).count
+    }
+
+    var hasPostponedConflicts: Bool { heldPackets.contains(where: \.isPostponed) }
+
+    func setPostponed(_ value: Bool, conflict: CloudConflict) throws {
+        try sync.inbox.setPostponed(value, item: conflict, session: repository.currentSession())
     }
 
     func cloudConflicts() throws -> [CloudConflict] {
