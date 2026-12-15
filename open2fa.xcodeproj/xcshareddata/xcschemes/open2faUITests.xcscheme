@@ -21,6 +21,7 @@
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "F52204D53092A43300D1C796"
                BuildableName = "open2faUITests.xctest"
+               BlueprintName = "open2faUITests"
                ReferencedContainer = "container:open2fa.xcodeproj">
             </BuildableReference>
          </TestableReference>
