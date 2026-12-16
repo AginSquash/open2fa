@@ -1,0 +1,75 @@
+require "fastlane_core/ipa_file_analyser"
+
+default_platform(:ios)
+
+SCHEME = "open2fa"
+PROJECT = "open2fa.xcodeproj"
+PROJECT_FILE = "#{PROJECT}/project.pbxproj"
+ROOT_DIR = File.expand_path("..", __dir__)
+
+def ensure_project_clean
+  unless sh("git", "status", "--porcelain", "--", ":/#{PROJECT_FILE}").empty?
+    UI.user_error!("Commit or stash changes to #{PROJECT_FILE} before running beta")
+  end
+end
+
+def verify_ipa(path)
+  UI.user_error!("IPA not found: #{path}") unless path && File.file?(path)
+  info = FastlaneCore::IpaFileAnalyser.fetch_info_plist_file(path)
+  UI.user_error!("Missing app Info.plist in #{path}") unless info
+  unless info["CFBundleIdentifier"] == CredentialsManager::AppfileConfig.try_fetch_value(:app_identifier)
+    UI.user_error!("Expected an Open2FA IPA, got #{info['CFBundleIdentifier']}")
+  end
+  unless info["ITSAppUsesNonExemptEncryption"] == false
+    UI.user_error!("Expected ITSAppUsesNonExemptEncryption = NO in the exported app. Check open2fa/Info.plist.")
+  end
+  info
+end
+
+platform :ios do
+  desc "Build Open2FA for TestFlight, commit the build number, tag and upload"
+  lane :beta do
+    ensure_project_clean
+    app_store_connect_api_key(duration: 1200, in_house: false)
+    number = Time.now.strftime("%y%m%d%H%M")
+    version = get_version_number(xcodeproj: PROJECT, target: SCHEME, configuration: "Release")
+    tag = "v#{version}-#{number}"
+    UI.user_error!("Tag #{tag} already exists") if git_tag_exists(tag: tag)
+
+    # Keep the project untouched until the exported build passes verification.
+    ipa = build_app(
+      project: PROJECT,
+      scheme: SCHEME,
+      configuration: "Release",
+      destination: "generic/platform=iOS",
+      output_name: "open2fa.ipa",
+      export_method: "app-store",
+      export_options: {
+        signingStyle: "automatic",
+        teamID: CredentialsManager::AppfileConfig.try_fetch_value(:team_id),
+        manageAppVersionAndBuildNumber: false
+      },
+      xcargs: "-allowProvisioningUpdates CURRENT_PROJECT_VERSION=#{number}",
+      export_xcargs: "-allowProvisioningUpdates"
+    )
+    info = verify_ipa(ipa)
+    unless info["CFBundleVersion"] == number && info["CFBundleShortVersionString"] == version
+      UI.user_error!("Expected version #{version} (#{number}) in the exported app")
+    end
+
+    ensure_project_clean
+    # Info.plist must keep its $(CURRENT_PROJECT_VERSION) placeholder.
+    increment_build_number(xcodeproj: PROJECT, build_number: number, skip_info_plist: true)
+    git_commit(path: [PROJECT_FILE], message: "chore: bump build number to #{number}")
+    add_git_tag(tag: tag)
+    upload_to_testflight(ipa: ipa)
+  end
+
+  desc "Upload an existing Open2FA IPA to TestFlight"
+  lane :upload_only do |options|
+    ipa = File.expand_path(options[:ipa] || "open2fa.ipa", ROOT_DIR)
+    verify_ipa(ipa)
+    app_store_connect_api_key(duration: 1200, in_house: false)
+    upload_to_testflight(ipa: ipa)
+  end
+end

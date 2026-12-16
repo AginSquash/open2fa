@@ -70,6 +70,23 @@ Run `./scripts/test-ui.py` from the repository root to test on fresh iPhone, iPh
 
 Use `--include-mac` to also automate the foreground Mac Catalyst app. A separate `--only duo` run checks the compact iPhone Duo display when its simulator runtime is installed. See [UI testing](open2faUITests/README.md) for requirements, coverage and results.
 
+## TestFlight
+
+Run `bundle install` from the repository root. For a new setup, copy
+[`fastlane/.env.example`](fastlane/.env.example) to `fastlane/.env` and set your App Store
+Connect team key ID, issuer ID and path to the private `.p8` file. Keep `.env` and
+`.p8` files out of Git. Xcode needs access to the signing team for automatic provisioning.
+
+Run `bundle exec fastlane beta` to archive the iOS Release build and export
+`open2fa.ipa`. Fastlane checks the bundle ID, encryption flag, version and build
+number, then commits the timestamp build number (`YYMMDDHHmm`) and creates a
+local `v<version>-<build>` tag before uploading to TestFlight. It does not push
+to Git. Commit any changes to `open2fa.xcodeproj/project.pbxproj` first.
+
+To retry an upload without rebuilding or changing Git, run
+`bundle exec fastlane upload_only`. It uses `open2fa.ipa` in the repository root.
+Use `bundle exec fastlane upload_only ipa:path/to/build.ipa` for another file.
+
 ## Support
 Need help with the app? Feel free to contact me via: <br>
 Email: <vladislav.vrublevsky@gmail.com> <br>

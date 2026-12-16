@@ -8,3 +8,19 @@ core-open2fa
 # Swift Package Manager
 .build/
 .swiftpm/
+
+# Bundler and Fastlane
+/.bundle/
+/vendor/bundle/
+*.p8
+*.ipa
+*.dSYM
+*.dSYM.zip
+*.xcarchive
+/fastlane/.env*
+!/fastlane/.env.example
+/fastlane/README.md
+/fastlane/report.xml
+/fastlane/Preview.html
+/fastlane/test_output/
+/fastlane/screenshots/
