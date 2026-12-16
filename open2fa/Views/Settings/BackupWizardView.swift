@@ -20,9 +20,11 @@ struct BackupWizardView: View {
             ScrollView {
                 VStack(spacing: CalmLayout.sectionSpacing) {
                     heroCard
-                    formatCard
-                    passwordSection
-                    submitSection
+                    if app.codes.undecryptableCount == 0 {
+                        formatCard
+                        passwordSection
+                        submitSection
+                    }
                 }
                 .padding(.horizontal, CalmLayout.screenHorizontalPadding)
                 .padding(.top, 12)
@@ -69,10 +71,19 @@ struct BackupWizardView: View {
                     .font(CalmTypography.cardTitle)
                     .foregroundStyle(CalmColor.ink)
 
-                Text(String(format: String(localized: "%d accounts will be saved to an encrypted file."), app.codes.codes.count))
-                    .font(.subheadline)
-                    .foregroundStyle(CalmColor.secondary)
-                    .multilineTextAlignment(.center)
+                // Export rejects incomplete snapshots. Explain this before asking
+                // for a password or promising a backup of only the readable rows.
+                Group {
+                    if app.codes.undecryptableCount > 0 {
+                        Text("Open2FA can’t read some accounts. Recover them before creating a backup.")
+                            .accessibilityIdentifier(AccessibilityID.exportUnavailable)
+                    } else {
+                        Text(String(format: String(localized: "%d accounts will be saved to an encrypted file."), app.codes.codes.count))
+                    }
+                }
+                .font(.subheadline)
+                .foregroundStyle(CalmColor.secondary)
+                .multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity)
         }
@@ -110,6 +121,7 @@ struct BackupWizardView: View {
                 title: "Password",
                 text: $viewModel.passwordEntered,
                 isSecure: true,
+                titlePlacement: .external,
                 accessibilityID: AccessibilityID.exportPassword,
                 submitLabel: .go,
                 onSubmit: {

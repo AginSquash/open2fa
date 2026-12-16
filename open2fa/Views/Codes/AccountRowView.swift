@@ -14,7 +14,7 @@ struct AccountRowView: View {
     let onDelete: (AccountCurrentCode) -> Void
 
     @AppStorage(AppSettings.SettingsKeys.hideCodesUntilTap.rawValue) private var hideCodes = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.calmReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var revealed = false
@@ -42,10 +42,6 @@ struct AccountRowView: View {
 
     private var displayCode: String {
         CodeFormatter.display(code.currentCode, isSteam: code.steam, hidden: isMasked)
-    }
-
-    private var upcomingText: String? {
-        CodeFormatter.upcomingDisplay(code.upcomingCode, isSteam: code.steam, hidden: isMasked)
     }
 
     private var accessibilityName: String {
@@ -78,35 +74,47 @@ struct AccountRowView: View {
     private var standardLayout: some View {
         HStack(spacing: 0) {
             mainTappableRegion
-
-            if !isCopied && code.type == .HOTP {
-                hotpRefreshButton
-                    .padding(.leading, 4)
-            }
-
-            if !isCopied {
-                codeColumn
-                    .padding(.leading, code.type == .HOTP ? 0 : 8)
-                    .contentShape(Rectangle())
-                    .onTapGesture(perform: handleTap)
-                    .accessibilityHidden(true)
-            }
+            codeRegion(stacked: false)
         }
     }
 
     private var accessibilityLayout: some View {
         VStack(alignment: .leading, spacing: 8) {
             mainTappableRegion
-            HStack(spacing: 8) {
-                if !isCopied && code.type == .HOTP {
-                    hotpRefreshButton
-                }
-                if !isCopied {
-                    codeColumn
-                        .contentShape(Rectangle())
-                        .onTapGesture(perform: handleTap)
-                        .accessibilityHidden(true)
-                }
+            codeRegion(stacked: true)
+        }
+    }
+
+    // Keep measuring the code under the confirmation. Removing the digits
+    // would resize the row and shift other accounts during a rapid second tap.
+    private func codeRegion(stacked: Bool) -> some View {
+        HStack(spacing: stacked ? 8 : 0) {
+            if code.type == .HOTP {
+                hotpRefreshButton.padding(.leading, stacked ? 0 : 4)
+            }
+            // Treat both lines as a single 44pt target. VoiceOver has a
+            // single action on the account, separate from HOTP advancement.
+            codeColumn
+                .padding(.leading, stacked || code.type == .HOTP ? 0 : 8)
+                .frame(minHeight: CalmLayout.minTapTarget)
+                .contentShape(Rectangle())
+                .onTapGesture(perform: handleTap)
+                .accessibilityElement(children: .combine)
+                .accessibilityHidden(true)
+        }
+        // The confirmation may be wider than six digits. In the stacked
+        // layout it can use the full row without competing with the name.
+        .frame(maxWidth: stacked ? .infinity : nil, alignment: .leading)
+        .opacity(isCopied ? 0 : 1)
+        .allowsHitTesting(!isCopied)
+        .accessibilityHidden(isCopied)
+        .overlay(alignment: stacked ? .leading : .trailing) {
+            if isCopied {
+                copiedLabel
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: stacked ? .leading : .trailing)
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: handleTap)
+                    .accessibilityHidden(true)
             }
         }
     }
@@ -126,7 +134,8 @@ struct AccountRowView: View {
                     Text(primaryTitle)
                         .font(CalmTypography.issuer)
                         .foregroundStyle(CalmColor.ink)
-                        .lineLimit(1)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     if code.isFavorite {
                         Image(systemName: "star.fill")
@@ -141,7 +150,8 @@ struct AccountRowView: View {
                         Text(secondarySubtitle)
                             .font(CalmTypography.account)
                             .foregroundStyle(CalmColor.secondary)
-                            .lineLimit(1)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
 
                     if individualCountdown && (code.type == .TOTP || code.steam) {
@@ -151,14 +161,8 @@ struct AccountRowView: View {
             }
 
             Spacer(minLength: 4)
-
-            if isCopied {
-                Text("Copied")
-                    .font(CalmTypography.copiedStatus)
-                    .foregroundStyle(CalmColor.copied)
-                    .transition(.opacity)
-            }
         }
+        .frame(minHeight: CalmLayout.minTapTarget)
         .contentShape(Rectangle())
         .onTapGesture(perform: handleTap)
         .accessibilityElement(children: .ignore)
@@ -185,6 +189,15 @@ struct AccountRowView: View {
         }
     }
 
+    private var copiedLabel: some View {
+        Text("Copied")
+            .font(CalmTypography.copiedStatus)
+            .foregroundStyle(CalmColor.copied)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .transition(.opacity)
+    }
+
     private var codeColumn: some View {
         VStack(alignment: .trailing, spacing: 2) {
             Text(displayCode)
@@ -192,15 +205,11 @@ struct AccountRowView: View {
                 .foregroundStyle(codeColor)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
-                .contentTransition(.numericText())
+                .contentTransition(reduceMotion ? .identity : .numericText())
                 .animation(reduceMotion ? nil : .snappy, value: code.currentCode)
 
-            if let upcomingText {
-                Text(upcomingText)
-                    .font(CalmTypography.upcomingCode)
-                    .foregroundStyle(CalmColor.secondary)
-                    .lineLimit(1)
-                    .accessibilityIdentifier(AccessibilityID.codeNext)
+            if code.type == .TOTP || code.steam {
+                UpcomingCodeLabel(code, hidden: isMasked)
             }
         }
     }
@@ -219,6 +228,7 @@ struct AccountRowView: View {
         }
         .buttonStyle(.plain)
         .padding(.horizontal, -4)
+        .accessibilityIdentifier(AccessibilityID.advanceHOTP)
         .accessibilityLabel(String(localized: "Next code"))
     }
 
@@ -251,7 +261,7 @@ private struct CodeAccessibilityValue: ViewModifier {
 
     func body(content: Content) -> some View {
         if let period {
-            TimelineView(.periodic(from: .now, by: paused ? 60 : 1)) { context in
+            TimelineView(CycleClockState.schedule(paused: paused)) { context in
                 let seconds = CycleClockState.evaluate(at: context.date, period: period).remainingSeconds
                 content.accessibilityValue(value + ", " + String(format: String(localized: "Time left — %d s"), seconds))
             }
@@ -267,7 +277,7 @@ struct CustomPeriodBadge: View {
     let paused: Bool
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: paused ? 60 : 1.0)) { context in
+        TimelineView(CycleClockState.schedule(paused: paused)) { context in
             let state = CycleClockState.evaluate(at: context.date, period: period)
             Text(String(format: String(localized: "%d s"), state.remainingSeconds))
                 .accessibilityIdentifier(AccessibilityID.rowCountdown)

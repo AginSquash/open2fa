@@ -1,7 +1,43 @@
+import SwiftUI
 import XCTest
 @testable import open2fa
 
 final class LiveCycleStateTests: XCTestCase {
+    func testNewClocksAgreeAcrossTheBoundaryRegardlessOfTheirStartTime() throws {
+        let rollover = Date(timeIntervalSince1970: 1_800_000_000)
+        for offset in [-0.95, -0.07, 0.0, 0.02, 0.83] {
+            let time = rollover.addingTimeInterval(offset)
+            for smooth in [false, true] {
+                let timeline = CycleClockState.schedule(smooth: smooth)
+                var ticks = timeline.entries(from: time, mode: .normal).makeIterator()
+                let first = try XCTUnwrap(ticks.next())
+                let second = try XCTUnwrap(ticks.next())
+                XCTAssertEqual(CycleClockState.evaluate(at: first, period: 30).remainingSeconds, offset < 0 ? 1 : 30)
+                XCTAssertEqual(second.timeIntervalSince(first), smooth ? 1.0 / 30 : 1, accuracy: 0.00001)
+                if !smooth {
+                    XCTAssertEqual(first.timeIntervalSince1970, floor(time.timeIntervalSince1970))
+                }
+            }
+        }
+    }
+
+    func testCountdownTicksAtTheDeadlineEvenWhenShownMidSecond() throws {
+        let boundary = Date(timeIntervalSince1970: 1_800_000_000)
+        for offset in [0.0, 0.25, 0.83123, 0.99999] {
+            let expiry = boundary.addingTimeInterval(offset)
+            let timeline = CycleClockState.schedule(endingAt: expiry)
+            let shown = expiry.addingTimeInterval(-29.6)
+            var ticks = timeline.entries(from: shown, mode: .normal).makeIterator()
+            for remaining in (0...30).reversed() {
+                let tick = try XCTUnwrap(ticks.next())
+                XCTAssertEqual(ceil(expiry.timeIntervalSince(tick)), Double(remaining))
+                if offset == 0, remaining > 0 {
+                    XCTAssertEqual(CycleClockState.evaluate(at: tick, period: 30).remainingSeconds, remaining)
+                }
+            }
+        }
+    }
+
     func testThirtySecondStepBoundariesAndExpiringThreshold() {
         let start = CycleClockState.evaluate(at: Date(timeIntervalSince1970: 0.0), period: 30)
         XCTAssertEqual(start.remainingSeconds, 30)

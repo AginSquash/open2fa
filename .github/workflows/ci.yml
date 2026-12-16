@@ -50,7 +50,6 @@ jobs:
           set -euo pipefail
           DEVICE=$(xcrun simctl list -j devices available | jq -r '[.devices | to_entries[] | select(.key | contains(".iOS-")) | .value[] | select(.name | startswith("iPhone"))][0].udid')
           test "$DEVICE" != null
-          echo "SIMULATOR_ID=$DEVICE" >> "$GITHUB_ENV"
           xcodebuild -project open2fa.xcodeproj -scheme open2fa \
             -destination "platform=iOS Simulator,id=$DEVICE" \
             -enableCodeCoverage YES \
@@ -64,21 +63,37 @@ jobs:
           xcodebuild build -project open2fa.xcodeproj -scheme open2fa \
             -destination 'generic/platform=macOS,variant=Mac Catalyst' CODE_SIGNING_ALLOWED=NO
 
-      - name: Smoke test critical screens
-        run: |
-          xcodebuild test -project open2fa.xcodeproj -scheme open2faUITests \
-            -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -parallel-testing-enabled NO \
-            -only-testing:open2faUITests/ScenariosUITests/testU2PasswordLogin \
-            -only-testing:open2faUITests/MoreUITests/testTagOnlyEditSurvivesReopeningEditor \
-            -only-testing:open2faUITests/MoreUITests/testExhaustedHOTPCounterShowsError \
-            -only-testing:open2faUITests/MoreUITests/testU13Export \
-            -resultBundlePath UISmoke.xcresult
-
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: TestResults.xcresult
-          path: |
-            TestResults.xcresult
-            UISmoke.xcresult
+          path: TestResults.xcresult
+
+  ui-tests:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode.app
+
+      - uses: actions/cache@v4
+        with:
+          path: .build/ui-derived-data/SourcePackages
+          key: ui-spm-${{ hashFiles('**/Package.resolved') }}
+
+      - name: Verify UI runner failure handling
+        run: python3 -B scripts/test_ui_runner.py
+
+      - name: Test iPhone, iPhone SE and iPad
+        run: ./scripts/test-ui.py
+
+      - name: Upload simulator reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: UI-results
+          path: .build/ui-results/
+          include-hidden-files: true
+          retention-days: 7

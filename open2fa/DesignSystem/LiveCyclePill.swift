@@ -8,6 +8,16 @@ struct CycleClockState: Equatable, Sendable {
 
     static let expiringThreshold: Double = 5.0
 
+    /// Aligned with OTP boundaries even when the inspector opens midway through
+    /// a second. Independent schedules starting at .now can disagree for up to 1 s.
+    static func schedule(smooth: Bool = false, paused: Bool = false, endingAt expiry: Date? = nil) -> PeriodicTimelineSchedule {
+        if paused { return .periodic(from: .now, by: 60) }
+        // TOTP expires on a whole second. HOTP copies and transfer sessions
+        // expire a fixed duration after the tap, including its fractional part.
+        let phase = expiry?.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1) ?? 0
+        return .periodic(from: Date(timeIntervalSinceReferenceDate: phase), by: smooth ? 1.0 / 30 : 1)
+    }
+
     /// Evaluates the TOTP step state for `period` at `date`.
     /// - At exact step boundary (`t % period == 0`), `remainingSeconds == period` and `progress == 1.0`.
     /// - `isExpiring == true` strictly when `remaining <= 5.0` seconds.
@@ -57,10 +67,10 @@ struct LiveCyclePill: View {
     var size: Size = .header
     var paused: Bool = false
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.calmReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: paused ? 60 : (reduceMotion ? 1.0 : 1.0 / 30.0))) { context in
+        TimelineView(CycleClockState.schedule(smooth: !reduceMotion, paused: paused)) { context in
             let state = CycleClockState.evaluate(at: context.date, period: period)
             pillContent(state: state)
                 .accessibilityElement(children: .ignore)
@@ -88,16 +98,46 @@ struct LiveCyclePill: View {
             }
             .frame(width: size.ringDiameter, height: size.ringDiameter)
 
-            Text(String(format: String(localized: "%d s"), state.remainingSeconds))
-                .font(CalmTypography.cyclePill)
-                .foregroundStyle(textColor)
-                .fixedSize()
+            // Reserve the widest countdown so 10 → 9 and the cycle rollover do not
+            // resize the adjacent title or push the toolbar controls sideways.
+            ZStack(alignment: .trailing) {
+                Text(String(format: String(localized: "%d s"), period)).hidden()
+                Text(String(format: String(localized: "%d s"), state.remainingSeconds))
+            }
+            .font(CalmTypography.cyclePill)
+            .foregroundStyle(textColor)
+            .fixedSize()
         }
         .padding(.leading, 8)
         .padding(.trailing, 12)
         .frame(minHeight: size.height)
         .background(bgColor, in: Capsule())
         .overlay(Capsule().strokeBorder(borderColor, lineWidth: 1))
+    }
+}
+
+/// Keep the same line height while the next OTP is unavailable. A nonbreaking
+/// space measures the current Dynamic Type font without displaying a sample code.
+struct UpcomingCodeLabel: View {
+    private let value: String?
+    private let isSteam: Bool
+
+    init(_ code: AccountCurrentCode, hidden: Bool) {
+        value = hidden ? nil : code.upcomingCode
+        isSteam = code.steam
+    }
+
+    var body: some View {
+        let text = CodeFormatter.upcomingDisplay(value, isSteam: isSteam)
+        return Text(verbatim: text ?? "\u{00a0}")
+            .font(CalmTypography.upcomingCode)
+            .foregroundStyle(CalmColor.secondary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .accessibilityIdentifier(AccessibilityID.codeNext)
+            .accessibilityLabel(String(localized: "Next code"))
+            .accessibilityValue(CodeFormatter.accessibilityValue(value))
+            .accessibilityHidden(text == nil)
     }
 }
 

@@ -1,3 +1,4 @@
+#if !targetEnvironment(macCatalyst)
 import XCTest
 
 @MainActor
@@ -103,9 +104,9 @@ final class ScenariosUITests: XCTestCase {
         broken.terminate()
         let backup = launchApp(seedPassword: "correct horse battery", defaults: ["alreadyInited": true, "cloudSync": false])
         unlock(backup)
-        XCTAssertTrue(backup.staticTexts[A11y.listBackup].waitForExistence(timeout: 15))
+        XCTAssertTrue(backup.buttons[A11y.listBackup].waitForExistence(timeout: 15))
         backup.buttons[A11y.listBackupDismiss].tap()
-        XCTAssertFalse(backup.staticTexts[A11y.listBackup].exists)
+        XCTAssertFalse(backup.buttons[A11y.listBackup].exists)
     }
 
     private func unlocked() -> XCUIApplication {
@@ -126,3 +127,4 @@ final class ScenariosUITests: XCTestCase {
         SeedAccount(name: name, issuer: issuer, secret: "JBSWY3DPEHPK3PXP")
     }
 }
+#endif

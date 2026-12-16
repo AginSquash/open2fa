@@ -34,6 +34,12 @@ This branch targets iOS 17 and Mac Catalyst 17 (macOS Sonoma 14). It includes TO
  2. Go to **open2fa** folder and open the **open2fa.xcodeproj** file.
  3. Wait until xcode downloads all dependencies and then run project.  
 
+## UI tests
+
+Run `./scripts/test-ui.py` from the repository root to test on fresh iPhone, iPhone SE and iPad simulators. For a quick check during development, `./scripts/test-ui.py --only smoke` runs ten scenarios on one iPhone. The full command enforces coverage and also runs in CI.
+
+Use `--include-mac` to also automate the foreground Mac Catalyst app. A separate `--only duo` run checks the compact iPhone Duo display when its simulator runtime is installed. See [UI testing](open2faUITests/README.md) for requirements, coverage and results.
+
 ## Support
 Need help with the app? Feel free to contact me via: <br>
 Email: <vladislav.vrublevsky@gmail.com> <br>

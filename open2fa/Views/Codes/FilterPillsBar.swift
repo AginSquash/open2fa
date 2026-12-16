@@ -49,12 +49,15 @@ struct FilterPillsBar: View {
                 .font(CalmTypography.chip)
                 .foregroundStyle(isSelected ? CalmColor.inkOnPrimary : CalmColor.ink)
                 .padding(.horizontal, 16)
-                .frame(height: CalmLayout.chipHeight)
+                .padding(.vertical, 4)
+                .frame(minHeight: CalmLayout.chipHeight)
                 .background(isSelected ? CalmColor.ink : CalmColor.chipInactive, in: Capsule())
                 .overlay(
                     Capsule()
                         .strokeBorder(isSelected ? Color.clear : CalmColor.surfaceBorder, lineWidth: 1)
                 )
+                .frame(minHeight: CalmLayout.minTapTarget)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)

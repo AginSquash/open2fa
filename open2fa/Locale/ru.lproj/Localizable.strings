@@ -8,6 +8,8 @@
 
 /// PasswordEnteredView
 "Open2FA" = "Open2FA";
+"Opening photo…" = "Открываем фото…";
+"Opening vault…" = "Открываем хранилище…";
 "For start using Open2FA, create a password" = "Для начала использования Open2FA, придумайте пароль";
 "by Vlad Vrublevsky" = "by Vlad Vrublevsky";
 "Create" = "Создать";
@@ -108,6 +110,7 @@
 "Your secret code" = "Ваш секретный код";
 "Code" = "Код";
 "Name cannot be empty" = "Название не может быть пустым";
+"The HOTP counter has reached its limit. There is no next code." = "Счётчик HOTP достиг предела. Создать следующий код невозможно.";
 "Save" = "Сохранить";
 "Adding new Account" = "Добавление нового аккаунта";
 "Error!" = "Ошибка";
@@ -176,6 +179,7 @@
 "Enter your password once to upgrade encryption" = "Введите пароль один раз, чтобы обновить шифрование";
 "iCloud is unreachable. Connect to the internet to continue." = "iCloud недоступен. Подключитесь к интернету, чтобы продолжить.";
 "Another device changed the password first. Try again." = "Пароль уже изменён на другом устройстве. Повторите попытку.";
+"The iCloud vault changed. Choose Restore again to load the latest version." = "Хранилище iCloud изменилось. Нажмите «Восстановить» ещё раз, чтобы загрузить актуальную версию.";
 "Add Account" = "Добавить аккаунт";
 "Find" = "Найти";
 "Lock Open2FA" = "Заблокировать Open2FA";
@@ -191,6 +195,7 @@
 "No QR code found in the image" = "На картинке не найден QR-код";
 "The vault is locked" = "Хранилище заблокировано";
 "Incorrect secret" = "Неверный секрет";
+"Not enough space to save changes. Free up space and try again." = "Не хватает места для сохранения изменений. Освободите место и повторите попытку.";
 "Cannot encrypt" = "Не удалось зашифровать";
 "Account not found" = "Аккаунт не найден";
 "Unable to read file" = "Не удалось прочитать файл";
@@ -308,6 +313,7 @@
 "Use biometrics" = "Использовать биометрию";
 "Transfer" = "Перенос";
 "Transfer · %@" = "Перенос · %@";
+"Account transfer QR code" = "QR-код для переноса аккаунта";
 "Anyone who sees this QR code can generate your codes. Show it only to your own device." = "Кто увидит этот QR-код, сможет получать ваши коды. Показывайте только своему устройству.";
 "Hides in %@" = "Скроется через %@";
 "Manual entry key" = "Ключ для ручного ввода";
@@ -469,6 +475,7 @@
 "iCloud deletion is unfinished." = "Удаление данных из iCloud не завершено.";
 "iCloud replacement is unfinished." = "Замена данных в iCloud не завершена.";
 "Continue pending operation" = "Продолжить незавершённую операцию";
+"Finish the iCloud operation before changing your password." = "Чтобы сменить пароль, сначала завершите операцию в iCloud.";
 "Your vault is saved. Biometric unlock could not be enabled. Use your password and try enabling biometrics in Preferences." = "Хранилище сохранено. Включить биометрию не удалось. Войдите по паролю и попробуйте включить биометрию в настройках.";
 "The vault is locked. Sign in with your password." = "Хранилище заблокировано. Войдите по паролю.";
 "Missing OTP settings" = "Нет параметров OTP";
@@ -481,6 +488,7 @@
 "The QR code would change the name or issuer. Edit the label or use an encrypted backup." = "При переносе через QR-код изменится имя или сервис. Измените подпись или используйте зашифрованную резервную копию.";
 "Reset filters" = "Сбросить фильтры";
 "No matching accounts" = "Нет подходящих аккаунтов";
+"No matches" = "Нет совпадений";
 "Copy secret key" = "Скопировать секретный ключ";
 "Show code" = "Показать код";
 "Time left — %d s" = "Осталось %d с";
@@ -490,3 +498,7 @@
 "Choose a QR image from Photos or enter the key manually." = "Выберите QR-код из «Фото» или введите ключ вручную.";
 "Could not open this photo. Try another image or enter the key manually." = "Не удалось открыть фото. Выберите другое изображение или введите ключ вручную.";
 "Try again" = "Повторить";
+"Enter your password to enable biometric unlock again." = "Введите пароль, чтобы снова включить вход по биометрии.";
+"Open2FA can’t read some accounts. Recover them before creating a backup." = "Open2FA не может прочитать часть аккаунтов. Восстановите их перед созданием резервной копии.";
+"Met" = "Выполнено";
+"Not met" = "Не выполнено";

@@ -86,6 +86,8 @@ struct IconPickerSheet: View {
             )
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier(AccessibilityID.iconAutomatic)
+        .accessibilityAddTraits(isAuto ? .isSelected : [])
     }
 
     private func iconTile(_ entry: ServiceIconRegistry.Entry) -> some View {
@@ -116,5 +118,8 @@ struct IconPickerSheet: View {
             )
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier(AccessibilityID.icon(entry.id))
+        .accessibilityLabel(entry.title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

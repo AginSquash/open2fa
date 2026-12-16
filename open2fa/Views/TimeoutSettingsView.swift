@@ -26,7 +26,7 @@ struct TimeoutSettingsView: View {
                                 lockTimeout = time
                             } label: {
                                 HStack {
-                                    Text(label(for: time))
+                                    Text(Self.label(for: time))
                                         .font(.body)
                                         .foregroundStyle(CalmColor.ink)
                                     Spacer()
@@ -41,6 +41,7 @@ struct TimeoutSettingsView: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .accessibilityAddTraits(time == lockTimeout ? .isSelected : [])
                             .accessibilityIdentifier(AccessibilityID.timeout(Int(time)))
 
                             if index < items.count - 1 {
@@ -59,14 +60,14 @@ struct TimeoutSettingsView: View {
         .tint(CalmColor.ink)
     }
 
-    private func label(for time: Double) -> String {
+    static func label(for time: Double) -> String {
         if time == 0.0 {
             return String(localized: "Immediately")
         }
         if time >= 60 {
-            return "\(Int(time / 60)) min."
+            return String(format: String(localized: "%lld min."), Int64(time / 60))
         }
-        return "\(Int(time)) sec."
+        return String(format: String(localized: "%lld sec."), Int64(time))
     }
 }
 

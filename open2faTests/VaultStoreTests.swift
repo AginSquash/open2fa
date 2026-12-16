@@ -1,9 +1,44 @@
 import XCTest
 import SwiftData
+import CoreData
+import SQLite3
 @testable import open2fa
 
 @MainActor
 final class VaultStoreTests: AppTestCase {
+    func testFullDiskIsRecognizedAcrossErrorDomainsWithoutPublishingAnEdit() throws {
+        let failures = [
+            CocoaError(.fileWriteOutOfSpace) as NSError,
+            NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC)),
+            NSError(domain: NSSQLiteErrorDomain, code: Int(SQLITE_FULL))
+        ]
+        for failure in failures {
+            let store = VaultStore(inMemory: true) { point in
+                guard point == .commitEdit else { return }
+                throw NSError(domain: NSCocoaErrorDomain, code: NSPersistentStoreSaveError,
+                              userInfo: [NSUnderlyingErrorKey: failure])
+            }
+            XCTAssertThrowsError(try store.saveLocalChanges([sample("full")], checking: [:])) { error in
+                guard case AccountEditorError.notEnoughSpace = error else { return XCTFail("Unexpected error: \(error)") }
+            }
+            XCTAssertTrue(try store.accounts().isEmpty)
+            XCTAssertTrue(try store.pendingAccounts().isEmpty)
+        }
+    }
+
+    func testAddingAnAccountDoesNotReportAnUnrelatedWriteFailureAsAnEncryptionError() throws {
+        let store = VaultStore(inMemory: true) { point in
+            if point == .commitEdit { throw CocoaError(.fileWriteNoPermission) }
+        }
+        let repo = AccountRepository(storage: store)
+        repo.resume(try TestVault.fastSession(storage: store))
+        let editor = AccountEditorModel(repository: repo, codes: CodesListModel(clock: SystemClock()))
+        XCTAssertThrowsError(try editor.add(name: "Test", issuer: "", secret: Sample.secretBase32)) { error in
+            XCTAssertEqual((error as? CocoaError)?.code, .fileWriteNoPermission)
+        }
+        XCTAssertTrue(try store.accounts().isEmpty)
+    }
+
     func testUpsertInsertsAndReplaces() throws {
         let store = env.storage
         let record = sample("a")

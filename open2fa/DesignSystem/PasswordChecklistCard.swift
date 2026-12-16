@@ -4,6 +4,8 @@ import SwiftUI
 struct PasswordChecklistCard: View {
     let password: String
     var policyHintAccessibilityID: String? = AccessibilityID.loginPolicy
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.calmReduceMotion) private var reduceMotion
 
     private var evaluation: PasswordEvaluation {
         PasswordPolicy.evaluate(password)
@@ -30,6 +32,9 @@ struct PasswordChecklistCard: View {
     }
 
     var body: some View {
+        let labelLayout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 8))
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
@@ -39,18 +44,19 @@ struct PasswordChecklistCard: View {
                             .frame(height: 5)
                     }
                 }
-                .animation(.easeInOut(duration: 0.2), value: evaluation.strengthLevel)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: evaluation.strengthLevel)
 
-                HStack {
+                labelLayout {
                     Text(strengthLabel)
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(evaluation.strengthLevel == 0 ? CalmColor.secondary : activeBarColor)
-                    Spacer()
+                        .foregroundStyle(evaluation.strengthLevel == 1 ? CalmColor.expiring : CalmColor.ink)
+                        .layoutPriority(1)
+                    if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
                     if !password.isEmpty, !evaluation.isValid, let reason = PasswordPolicy.rejectionReason(password) {
                         Text(LocalizedStringKey(reason))
                             .font(.caption)
                             .foregroundStyle(CalmColor.secondary)
-                            .lineLimit(1)
+                            .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier(policyHintAccessibilityID ?? AccessibilityID.loginPolicy)
                     }
                 }
@@ -71,7 +77,7 @@ struct PasswordChecklistCard: View {
             Image(systemName: satisfied ? "checkmark.circle.fill" : "circle")
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(satisfied ? CalmColor.copied : CalmColor.secondary.opacity(0.5))
-                .animation(.easeInOut(duration: 0.18), value: satisfied)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: satisfied)
 
             Text(text)
                 .font(.footnote.weight(satisfied ? .medium : .regular))
@@ -79,5 +85,9 @@ struct PasswordChecklistCard: View {
 
             Spacer()
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isStaticText)
+        .accessibilityLabel(Text(text))
+        .accessibilityValue(satisfied ? Text("Met") : Text("Not met"))
     }
 }

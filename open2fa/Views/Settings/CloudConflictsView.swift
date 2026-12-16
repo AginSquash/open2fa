@@ -13,6 +13,7 @@ struct CloudConflictLabel: View {
 
 struct CloudConflictsView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(AppModel.self) private var app
     let settings: SettingsModel
     @State private var comparisons: [CloudConflict] = []
@@ -37,13 +38,13 @@ struct CloudConflictsView: View {
                 if comparisons.isEmpty && error == nil { Text("Nothing to review") }
                 ForEach(comparisons.filter { $0.canChoose && !$0.isPostponed }) { item in
                     Section {
-                        LabeledContent("On this device", value: item.localLabel ?? String(localized: "Deleted"))
-                        LabeledContent("iCloud", value: item.remoteLabel ?? String(localized: "Deleted"))
+                        comparison("On this device", item.localLabel ?? String(localized: "Deleted"))
+                        comparison("iCloud", item.remoteLabel ?? String(localized: "Deleted"))
                         if item.involvesDeletion { Text("One copy was deleted.") }
                         else if item.differentSecrets { Text("The secrets differ.") }
                         else { Text("Account details or counters differ.") }
                         Text("Keep sends this version to your other devices. Using iCloud replaces this device’s copy.")
-                            .font(.footnote).foregroundStyle(.secondary)
+                            .font(.footnote).foregroundStyle(CalmColor.secondary)
                         Button("Keep on this device") { choose(item, .local) }
                         Button("Use iCloud copy") { choose(item, .remote) }
                     }
@@ -54,9 +55,10 @@ struct CloudConflictsView: View {
                         Section {
                             ForEach(items) { item in pausedRow(item) }
                         } header: {
-                            Text(issue.title).textCase(nil)
+                            Text(issue.title).textCase(nil).foregroundStyle(CalmColor.secondary)
                         } footer: {
                             Text("Sync is paused. Tap a record to identify it and see recovery options.")
+                                .foregroundStyle(CalmColor.secondary)
                         }
                     }
                 }
@@ -65,13 +67,15 @@ struct CloudConflictsView: View {
                     Section {
                         ForEach(postponed) { item in pausedRow(item) }
                     } header: {
-                        Text("Postponed iCloud conflicts").textCase(nil)
+                        Text("Postponed iCloud conflicts").textCase(nil).foregroundStyle(CalmColor.secondary)
                     } footer: {
                         Text("These records stay in iCloud. Sync is paused until you resolve them. New versions return to review.")
+                            .foregroundStyle(CalmColor.secondary)
                     }
                 }
             }
         }
+        .tint(CalmColor.ink)
         .disabled(busy)
         .navigationTitle("iCloud conflicts")
         .navigationBarTitleDisplayMode(.inline)
@@ -102,27 +106,47 @@ struct CloudConflictsView: View {
         .onDisappear { comparisons = []; decision = nil }
     }
 
+    private func comparison(_ title: LocalizedStringKey, _ value: String) -> some View {
+        LabeledContent(title) { Text(value).foregroundStyle(CalmColor.secondary) }
+    }
+
+    private func recoveryAction(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.body.weight(.medium))
+                .underline()
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(minHeight: CalmLayout.minTapTarget)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+    }
+
     private func pausedRow(_ item: CloudConflict) -> some View {
         let reference = String(format: String(localized: "Record #%lld"), item.reference)
         let label = item.localLabel ?? item.remoteLabel
         let expanded = expandedID == item.id
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 12))
         return VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
+            layout {
                 Button {
                     expandedID = expanded ? nil : item.id
                     copiedID = nil
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: expanded ? "chevron.down" : "chevron.forward")
-                            .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            .font(.caption.weight(.semibold)).foregroundStyle(CalmColor.secondary)
                         VStack(alignment: .leading, spacing: 4) {
                             if let label { Text(label) }
                             Text(reference)
                                 .font(label == nil ? .body : .footnote)
-                                .foregroundStyle(label == nil ? .primary : .secondary)
+                                .foregroundStyle(label == nil ? CalmColor.ink : CalmColor.secondary)
                             if let date = item.remoteDate {
                                 Text(date.formatted(date: .abbreviated, time: .shortened))
-                                    .font(.caption).foregroundStyle(.secondary)
+                                    .font(.caption).foregroundStyle(CalmColor.secondary)
                             }
                         }
                         Spacer(minLength: 0)
@@ -131,19 +155,17 @@ struct CloudConflictsView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityIdentifier("conflict.details.\(item.reference)")
+                .accessibilityIdentifier(AccessibilityID.conflictDetailsPrefix + String(item.reference))
                 if item.isPostponed {
-                    Button("Review now") { postpone(item, false) }
-                        .buttonStyle(.borderless)
+                    recoveryAction("Review now") { postpone(item, false) }
                 } else {
-                    Button("Check again") { choose(item, .retry) }
-                        .buttonStyle(.borderless)
+                    recoveryAction("Check again") { choose(item, .retry) }
                         .accessibilityHint(Text(label ?? reference))
                 }
             }
             if recheckedID == item.id {
                 Text("Checked again. Sync is still paused.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(CalmColor.secondary)
             }
             if expanded {
                 recoveryDetails(item)
@@ -158,14 +180,14 @@ struct CloudConflictsView: View {
         Divider()
         VStack(alignment: .leading, spacing: 8) {
             if let previous = item.previousLabel {
-                LabeledContent("Last verified name", value: previous)
+                comparison("Last verified name", previous)
             }
-            LabeledContent("On this device", value: item.localLabel ?? localStatus(item))
+            comparison("On this device", item.localLabel ?? localStatus(item))
             if let date = item.localDate {
-                LabeledContent("Last change on this device", value: date.formatted(date: .abbreviated, time: .shortened))
+                comparison("Last change on this device", date.formatted(date: .abbreviated, time: .shortened))
             }
-            LabeledContent("iCloud", value: item.remoteLabel ?? (item.remoteDeleted ? String(localized: "Deleted") : String(localized: "Unverified")))
-            LabeledContent("Saved iCloud versions", value: String(item.versionCount))
+            comparison("iCloud", item.remoteLabel ?? (item.remoteDeleted ? String(localized: "Deleted") : String(localized: "Unverified")))
+            comparison("Saved iCloud versions", String(item.versionCount))
             Button {
                 SensitivePasteboard.copy(item.id, lifetime: 60)
                 copiedID = item.id
@@ -177,11 +199,13 @@ struct CloudConflictsView: View {
                     }
                     Text(item.id).font(.caption.monospaced()).foregroundStyle(.primary)
                 }
+                .frame(minHeight: CalmLayout.minTapTarget)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
-            .accessibilityIdentifier("conflict.shortcutsID")
+            .accessibilityIdentifier(AccessibilityID.conflictShortcutsID)
             Text("Compare this ID with Shortcuts ID in account details on a device where the code works.")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CalmColor.secondary)
         }
         .font(.footnote)
         if !item.isPostponed, item.issue != .pending {
@@ -189,15 +213,14 @@ struct CloudConflictsView: View {
                 Button(choice == .repairFromDevice ? String(localized: "Replace iCloud copy") : String(localized: "Restore from iCloud")) {
                     choose(item, choice)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.calmPrimary(height: CalmLayout.minTapTarget))
             } else {
                 Text("If another device can read this account, export an encrypted backup there and import it here. Then check again.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(CalmColor.secondary)
             }
-            Button("Postpone on this device") { postpone(item, true) }
-                .buttonStyle(.borderless)
+            recoveryAction("Postpone on this device") { postpone(item, true) }
             Text("Keeps both copies unchanged. You can reopen this record in Settings.")
-                .font(.footnote).foregroundStyle(.secondary)
+                .font(.footnote).foregroundStyle(CalmColor.secondary)
         }
     }
 

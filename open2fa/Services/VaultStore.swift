@@ -1,5 +1,7 @@
 import Foundation
 import CloudKit
+import CoreData
+import SQLite3
 import SwiftData
 
 extension Notification.Name {
@@ -340,9 +342,30 @@ final class VaultStore {
             }
             try stored.markForUpload()
         }
-        if expectedImportRows != nil { try checkpoint(.commitImport) }
-        if originals != nil { try checkpoint(.commitEdit) }
-        try saveChanges(in: context, pendingIDs: ids, changedIDs: ids, origin: origin)
+        do {
+            if expectedImportRows != nil { try checkpoint(.commitImport) }
+            if originals != nil { try checkpoint(.commitEdit) }
+            try saveChanges(in: context, pendingIDs: ids, changedIDs: ids, origin: origin)
+        } catch where Self.isOutOfSpace(error) {
+            throw AccountEditorError.notEnoughSpace
+        }
+    }
+
+    /// SwiftData can wrap a failed disk write in a Core Data save error.
+    private static func isOutOfSpace(_ error: Error) -> Bool {
+        var cause: NSError? = error as NSError
+        var visited = Set<ObjectIdentifier>()
+        while let current = cause, visited.insert(ObjectIdentifier(current)).inserted {
+            switch (current.domain, current.code) {
+            case (NSCocoaErrorDomain, CocoaError.fileWriteOutOfSpace.rawValue),
+                 (NSPOSIXErrorDomain, Int(ENOSPC)),
+                 (NSSQLiteErrorDomain, Int(SQLITE_FULL)):
+                return true
+            default:
+                cause = current.userInfo[NSUnderlyingErrorKey] as? NSError
+            }
+        }
+        return false
     }
 
     func enqueueAll(clearSystemFields: Bool) throws -> [String] {

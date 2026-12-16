@@ -2,7 +2,6 @@ import SwiftUI
 #if os(iOS) && !targetEnvironment(macCatalyst)
 import AVFoundation
 import CodeScanner
-import PhotosUI
 import UIKit
 
 @MainActor
@@ -13,11 +12,35 @@ final class ScannerAccess {
     private var requesting = false
     private let status: () -> AVAuthorizationStatus
     private let request: () async -> Bool
+    private let torch: ((Bool) throws -> Void)?
+    private(set) var isTorchOn = false
+    var hasTorch: Bool { torch != nil || AVCaptureDevice.default(for: .video)?.hasTorch == true }
 
     init(status: @escaping () -> AVAuthorizationStatus = { AVCaptureDevice.authorizationStatus(for: .video) },
-         request: @escaping () async -> Bool = { await AVCaptureDevice.requestAccess(for: .video) }) {
+         request: @escaping () async -> Bool = { await AVCaptureDevice.requestAccess(for: .video) },
+         torch: ((Bool) throws -> Void)? = nil) {
         self.status = status
         self.request = request
+        self.torch = torch
+    }
+
+    func setTorch(_ enabled: Bool) {
+        guard isTorchOn != enabled, !enabled || state == .ready else { return }
+        do {
+            if let torch {
+                try torch(enabled)
+            } else {
+                let mode: AVCaptureDevice.TorchMode = enabled ? .on : .off
+                guard let device = AVCaptureDevice.default(for: .video), device.hasTorch,
+                      device.isTorchModeSupported(mode) else { return }
+                try device.lockForConfiguration()
+                defer { device.unlockForConfiguration() }
+                device.torchMode = mode
+            }
+            isTorchOn = enabled
+        } catch {
+            _debugPrint("Torch toggle failed: \(error.localizedDescription)")
+        }
     }
 
     func refresh() async {
@@ -39,6 +62,7 @@ final class ScannerAccess {
 
     func failed() {
         guard state == .ready else { return }
+        setTorch(false)
         state = status() == .denied ? .denied : .unavailable
     }
 }
@@ -53,12 +77,39 @@ struct QRScannerView: View {
     @Environment(\.dismiss) private var dismiss
 
     #if os(iOS) && !targetEnvironment(macCatalyst)
-    @State private var isTorchOn = false
-    @State private var showPhotosPicker = false
-    @State private var selectedPhotoItem: PhotosPickerItem?
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var access = ScannerAccess()
-    @State private var photoError = false
+    @State private var photo = QRPhotoPicker.Selection()
+    // This view is hosted by SceneDelegate, so use the state of the owning window.
+    @Environment(AppModel.self) private var app
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.verticalSizeClass) private var verticalSize
+    @State private var access = initialAccess()
+    #if DEBUG && targetEnvironment(simulator)
+    @State private var failNextScan = UITestLaunch.isActive && ProcessInfo.processInfo.environment["UITEST_CAMERA"] == "failOnce"
+    #endif
+
+    private static func initialAccess() -> ScannerAccess {
+        #if DEBUG && targetEnvironment(simulator)
+        if UITestLaunch.isActive, let mode = ProcessInfo.processInfo.environment["UITEST_CAMERA"] {
+            if mode == "readyWithTorch" || mode == "failOnce" || mode == "splitExposure" {
+                return ScannerAccess(status: { .authorized }, torch: { _ in })
+            }
+            if mode == "retry" {
+                var requests = 0
+                return ScannerAccess(status: { requests < 2 ? .notDetermined : .authorized }, request: {
+                    requests += 1
+                    return requests == 2
+                })
+            }
+            let status: AVAuthorizationStatus = switch mode {
+            case "ready": .authorized
+            case "restricted": .restricted
+            default: .denied
+            }
+            return ScannerAccess(status: { status })
+        }
+        #endif
+        return ScannerAccess()
+    }
     #endif
 
     var body: some View {
@@ -70,7 +121,7 @@ struct QRScannerView: View {
             case .requesting:
                 ProgressView().tint(.white)
             case .ready:
-                if scenePhase == .active && !showPhotosPicker && selectedPhotoItem == nil {
+                if app.isSceneActive && !photo.isBusy {
                     scannerLayer
                 }
             case .denied, .restricted, .unavailable:
@@ -81,25 +132,15 @@ struct QRScannerView: View {
             #endif
         }
         #if os(iOS) && !targetEnvironment(macCatalyst)
-        .task(id: scenePhase) {
-            if scenePhase == .active {
+        .task(id: app.isSceneActive) {
+            if app.isSceneActive {
                 await access.refresh()
             } else {
-                setTorch(false)
+                access.setTorch(false)
             }
         }
-        .onDisappear { setTorch(false) }
-        .photosPicker(isPresented: $showPhotosPicker, selection: $selectedPhotoItem, matching: .images)
-        .task(id: selectedPhotoItem) {
-            guard let item = selectedPhotoItem else { return }
-            let data = try? await item.loadTransferable(type: Data.self)
-            guard !Task.isCancelled, selectedPhotoItem == item else { return }
-            selectedPhotoItem = nil
-            if let data { onChoosePhotoData(data) } else { photoError = true }
-        }
-        .alert("Could not open this photo. Try another image or enter the key manually.", isPresented: $photoError) {
-            Button("OK", role: .cancel) {}
-        }
+        .onDisappear { access.setTorch(false) }
+        .modifier(QRPhotoPicker(selection: $photo, onRead: onChoosePhotoData))
         #endif
     }
 
@@ -110,105 +151,161 @@ struct QRScannerView: View {
                 codeTypes: [.qr],
                 simulatedData: "otpauth://totp/GitHub:alice?secret=JBSWY3DPEHPK3PXP&issuer=GitHub"
             ) { result in
-                guard access.state == .ready, scenePhase == .active, !showPhotosPicker,
-                      selectedPhotoItem == nil else { return }
+                guard access.state == .ready, app.isSceneActive, !photo.isBusy else { return }
+                #if DEBUG && targetEnvironment(simulator)
+                // CodeScanner's simulator only sends successes. Replace the first
+                // result at the camera boundary, then let retry use the real callback.
+                var result = result
+                if failNextScan {
+                    failNextScan = false
+                    result = .failure(.badInput)
+                }
+                #endif
                 switch result {
                 case .success(let code):
-                    setTorch(false)
+                    access.setTorch(false)
                     onScannedCode(code)
                 case .failure:
-                    setTorch(false)
                     access.failed()
                 }
             }
             .ignoresSafeArea()
+            #if DEBUG && targetEnvironment(simulator)
+            // Model a camera pointed at a bright display beside a dark surface.
+            // Keep the scanner's input and all controls on their normal paths.
+            if UITestLaunch.isActive && ProcessInfo.processInfo.environment["UITEST_CAMERA"] == "splitExposure" {
+                HStack(spacing: 0) {
+                    Color.white
+                    Color.black
+                }
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+            }
+            #endif
 
-            viewfinderOverlay
-
-            VStack {
+            VStack(spacing: 12) {
                 topBar
-                Spacer()
-                Text("Point the camera at a QR code")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
-                    .background(Color.black.opacity(0.45), in: Capsule())
-                    .padding(.bottom, 24)
+                viewfinder
+                if verticalSize != .compact {
+                    Text("Point the camera at a QR code")
+                        .font(.subheadline.weight(.medium))
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.6)
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(CalmColor.surface, in: RoundedRectangle(cornerRadius: 24))
+                        .padding(.bottom, typeSize.isAccessibilitySize ? 0 : 12)
+                }
                 bottomControls
             }
             .padding(.horizontal, CalmLayout.screenHorizontalPadding)
             .padding(.top, 12)
-            .padding(.bottom, 24)
+            .padding(.bottom, verticalSize == .compact ? 8 : 24)
+            .backgroundPreferenceValue(ViewfinderBounds.self) { anchor in
+                if let anchor {
+                    GeometryReader { geo in
+                        let frame = geo[anchor]
+                        Color.black.opacity(0.46)
+                            .reverseMask {
+                                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                    .frame(width: frame.width, height: frame.height)
+                                    .position(x: frame.midX, y: frame.midY)
+                            }
+                    }
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                }
+            }
+            .environment(\.colorScheme, .dark)
         }
     }
 
     private var topBar: some View {
         HStack {
             Button {
-                setTorch(false)
+                access.setTorch(false)
                 dismiss()
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 17, weight: .semibold))
             }
             .buttonStyle(.calmCircleGlass(size: 44, darkAppearance: true))
+            .accessibilityIdentifier(AccessibilityID.scannerClose)
             .accessibilityLabel(String(localized: "Close"))
 
             Spacer()
 
-            if hasTorch {
+            if access.hasTorch {
                 Button {
-                    setTorch(!isTorchOn)
+                    access.setTorch(!access.isTorchOn)
                 } label: {
-                    Image(systemName: isTorchOn ? "flashlight.on.fill" : "flashlight.off.fill")
+                    Image(systemName: access.isTorchOn ? "flashlight.on.fill" : "flashlight.off.fill")
                         .font(.system(size: 17, weight: .semibold))
                 }
                 .buttonStyle(.calmCircleGlass(size: 44, darkAppearance: true))
                 .accessibilityLabel(String(localized: "Flashlight"))
+                .accessibilityAddTraits(access.isTorchOn ? .isSelected : [])
+                .accessibilityIdentifier(AccessibilityID.scannerTorch)
             }
         }
     }
 
-    private var viewfinderOverlay: some View {
-        GeometryReader { geo in
-            let side = min(geo.size.width * 0.68, 268)
-            ZStack {
-                Color.black.opacity(0.46)
-                    .ignoresSafeArea()
-                    .reverseMask {
-                        RoundedRectangle(cornerRadius: 24, style: .continuous)
-                            .frame(width: side, height: side)
-                    }
+    // Keep the cutout aligned with the space left by the controls after text resizing or rotation.
+    private struct ViewfinderBounds: PreferenceKey {
+        static var defaultValue: Anchor<CGRect>? { nil }
+        static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+            value = nextValue() ?? value
+        }
+    }
 
-                ScannerCornerBrackets()
-                    .stroke(CalmColor.accent, style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
-                    .frame(width: side, height: side)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    private var viewfinder: some View {
+        GeometryReader { geo in
+            let side = min(geo.size.width * 0.75, geo.size.height, 268)
+            // The orange guide alone fades into bright camera previews.
+            let corners = ScannerCornerBrackets()
+            corners
+                .stroke(.black.opacity(0.8), style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round))
+                .overlay {
+                    corners.stroke(CalmColor.accent, style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
+                }
+                .frame(width: side, height: side)
+                .anchorPreference(key: ViewfinderBounds.self, value: .bounds) { $0 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .allowsHitTesting(false)
     }
 
     private var bottomControls: some View {
-        CalmGlassContainer(spacing: 12) {
-            HStack(spacing: 12) {
+        let stack = typeSize > .large && verticalSize != .compact
+        let layout = stack ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
+        return CalmGlassContainer(spacing: 12) {
+            layout {
                 Button {
-                    setTorch(false)
-                    showPhotosPicker = true
+                    access.setTorch(false)
+                    photo.presented = true
                 } label: {
-                    Label("From Photos", systemImage: "photo")
+                    scannerLabel("From Photos", icon: "photo")
                 }
-                .buttonStyle(.calmGlassSecondary(height: 48, darkAppearance: true))
+                .buttonStyle(.calmGlassSecondary(height: 48, darkAppearance: true, horizontalPadding: 12))
 
                 Button {
-                    setTorch(false)
+                    access.setTorch(false)
                     onChooseManual()
                 } label: {
-                    Label("Manual", systemImage: "key")
+                    scannerLabel("Manual", icon: "key")
                 }
-                .buttonStyle(.calmGlassSecondary(height: 48, darkAppearance: true))
+                .buttonStyle(.calmGlassSecondary(height: 48, darkAppearance: true, horizontalPadding: 12))
             }
+        }
+    }
+
+    @ViewBuilder private func scannerLabel(_ title: LocalizedStringKey, icon: String) -> some View {
+        if typeSize.isAccessibilitySize {
+            Text(title).lineLimit(1).minimumScaleFactor(0.7)
+        } else {
+            Label(title, systemImage: icon)
         }
     }
 
@@ -217,6 +314,7 @@ struct QRScannerView: View {
             HStack {
                 Button { dismiss() } label: { Image(systemName: "xmark") }
                     .buttonStyle(.calmCircleGlass(size: 44, darkAppearance: true))
+                    .accessibilityIdentifier(AccessibilityID.scannerClose)
                     .accessibilityLabel(String(localized: "Close"))
                 Spacer()
             }
@@ -233,15 +331,19 @@ struct QRScannerView: View {
                         .font(.subheadline)
                         .foregroundStyle(.white)
                     if access.state == .denied, let url = URL(string: UIApplication.openSettingsURLString) {
-                        Link("Open Settings", destination: url)
-                            .foregroundStyle(.white)
-                            .underline()
+                        Link(destination: url) {
+                            Text("Open Settings")
+                                .foregroundStyle(.white)
+                                .underline()
+                                .frame(minHeight: CalmLayout.minTapTarget)
+                                .contentShape(Rectangle())
+                        }
                     }
                     if access.state == .unavailable {
                         Button("Try again") { Task { await access.refresh() } }
                             .buttonStyle(.calmGlassSecondary(height: 48, darkAppearance: true))
                     }
-                    Button("From Photos") { showPhotosPicker = true }
+                    Button("From Photos") { photo.presented = true }
                         .buttonStyle(.calmGlassSecondary(height: 48, darkAppearance: true))
                     Button("Enter key manually", action: onChooseManual)
                         .buttonStyle(.calmGlassSecondary(height: 48, darkAppearance: true))
@@ -253,21 +355,6 @@ struct QRScannerView: View {
         .padding(CalmLayout.screenHorizontalPadding)
     }
 
-    private var hasTorch: Bool {
-        AVCaptureDevice.default(for: .video)?.hasTorch == true
-    }
-
-    private func setTorch(_ enabled: Bool) {
-        guard let device = AVCaptureDevice.default(for: .video), device.hasTorch else { return }
-        do {
-            try device.lockForConfiguration()
-            device.torchMode = enabled ? .on : .off
-            device.unlockForConfiguration()
-            isTorchOn = enabled
-        } catch {
-            _debugPrint("Torch toggle failed: \(error.localizedDescription)")
-        }
-    }
     #endif
 
     private var macFallbackView: some View {

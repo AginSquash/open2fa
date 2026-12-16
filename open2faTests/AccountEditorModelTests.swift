@@ -178,7 +178,11 @@ final class AccountEditorModelTests: AppTestCase {
         let account = Sample.hotp(counter: .max)
         let app = try await TestVault.unlockedApp(env: env, accounts: [account])
         let editor = try XCTUnwrap(app.editor)
-        XCTAssertThrowsError(try editor.advanceHOTP(id: account.id))
+        XCTAssertThrowsError(try editor.advanceHOTP(id: account.id)) { error in
+            guard case AccountEditorError.counterExhausted = error else {
+                return XCTFail("Unexpected error: \(error)")
+            }
+        }
         XCTAssertEqual(app.codes.accountData(id: account.id)?.counter, .max)
     }
 

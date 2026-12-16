@@ -6,6 +6,7 @@ final class CodesListModel {
     private(set) var codes: [AccountCurrentCode] = []
     private(set) var undecryptableCount = 0
     private(set) var isActive = false
+    private(set) var hasLoadedSnapshot = false
     var query = ""
     var selectedTag: String? = nil
     var showFavoritesOnly: Bool = false
@@ -67,9 +68,11 @@ final class CodesListModel {
         undecryptableCount = failed
         nextUpdate = -.infinity
         rebuild()
+        if accounts.isEmpty && failed == 0 { resetFilters() }
         if let selectedTag {
             self.selectedTag = availableTags.first { Self.matches(selectedTag, $0.tag) }?.tag
         }
+        hasLoadedSnapshot = true
     }
 
     func rebuild() {
@@ -155,6 +158,12 @@ final class CodesListModel {
         tag.trimmingCharacters(in: .whitespacesAndNewlines).folding(options: .caseInsensitive, locale: .current)
     }
 
+    static func uniqueTags(_ tags: [String]) -> [String] {
+        var seen = Set<String>()
+        return tags.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && seen.insert(tagKey($0)).inserted }
+    }
+
     static func matches(_ selection: String?, _ tag: String) -> Bool {
         selection.map { tagKey($0) == tagKey(tag) } ?? false
     }
@@ -211,6 +220,7 @@ final class CodesListModel {
     }
 
     func wipe() {
+        hasLoadedSnapshot = false
         sources.removeAll()
         accounts = []
         indices.removeAll()

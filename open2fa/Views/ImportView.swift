@@ -5,17 +5,25 @@ struct ImportView: View {
     private let app: AppModel
     @Environment(\.dismiss) private var dismiss
     @StateObject private var model: ImportViewModel
-    let importedSuccessfully: (Bool) -> Void
+    private let onImported: (() -> Void)?
     let fileURL: URL?
     @FocusState private var passwordFocused: Bool
 
-    init(app: AppModel, merge: Bool = false, fileURL: URL? = nil, review: ImportViewModel? = nil, importedSuccessfully: @escaping (Bool) -> Void) {
+    init(app: AppModel, merge: Bool = false, fileURL: URL? = nil,
+         review: ImportViewModel? = nil, onImported: (() -> Void)? = nil) {
         self.app = app
         let model = review ?? ImportViewModel(app: app)
         model.mergeIntoOpenVault = merge
         _model = StateObject(wrappedValue: model)
         self.fileURL = fileURL
-        self.importedSuccessfully = importedSuccessfully
+        self.onImported = onImported
+    }
+
+    // Restoring a new vault replaces this screen. RootView presents the
+    // restore notice. A merge or an error stays in the current navigation stack.
+    private var localAlert: Binding<ImportViewModel.AlertObject?> {
+        if !model.mergeIntoOpenVault, model.alertObject?.isSuccessful == true { return .constant(nil) }
+        return $model.alertObject
     }
 
     var body: some View {
@@ -31,7 +39,12 @@ struct ImportView: View {
                             newVaultSection
                         }
                         Button {
-                            Task { await model.confirmImport() }
+                            Task {
+                                await model.confirmImport()
+                                if !model.mergeIntoOpenVault, model.alertObject?.isSuccessful == true {
+                                    onImported?()
+                                }
+                            }
                         } label: {
                             if model.working {
                                 ProgressView()
@@ -63,14 +76,13 @@ struct ImportView: View {
             allowedContentTypes: model.mergeIntoOpenVault ? [.o2fa] + ForeignBackup.fileTypes : [.o2fa],
             onCompletion: model.fileImportHandler
         )
-        .alert(item: $model.alertObject) { result in
+        .alert(item: localAlert) { result in
             Alert(
                 title: Text(result.title),
                 message: Text(result.message),
                 dismissButton: .default(Text("OK")) {
                     if result.isSuccessful {
-                        importedSuccessfully(true)
-                        dismiss()
+                        if let onImported { onImported() } else { dismiss() }
                     }
                 }
             )
@@ -98,6 +110,7 @@ struct ImportView: View {
                 title: "Backup password",
                 text: $model.enteredPassword,
                 isSecure: true,
+                titlePlacement: .above,
                 accessibilityID: AccessibilityID.importPassword
             )
             .focused($passwordFocused)
@@ -188,6 +201,7 @@ struct ImportView: View {
                                 .foregroundStyle(CalmColor.ink)
                             }
                             .tint(CalmColor.ink)
+                            .accessibilityIdentifier(AccessibilityID.importUpdate)
                         }
                     }
                 }
@@ -211,7 +225,8 @@ struct ImportView: View {
             CalmTextField(
                 title: "New password",
                 text: $model.newVaultPassword,
-                isSecure: true
+                isSecure: true,
+                accessibilityID: AccessibilityID.importNewPassword
             )
 
             if model.needsNewPassword || !model.newVaultPassword.isEmpty {
@@ -221,7 +236,8 @@ struct ImportView: View {
             CalmTextField(
                 title: "Confirm new password",
                 text: $model.newVaultConfirmation,
-                isSecure: true
+                isSecure: true,
+                accessibilityID: AccessibilityID.importConfirmPassword
             )
 
             if !model.newVaultConfirmation.isEmpty &&

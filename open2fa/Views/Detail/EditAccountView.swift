@@ -7,7 +7,8 @@ struct EditAccountView: View {
     @Environment(\.dismiss) private var dismiss
 
     let service: AccountCurrentCode
-    var presentedAsSheet: Bool = false
+    let presentedAsSheet: Bool
+    private let onDeleted: (() -> Void)?
 
     @State private var originalRow: AccountRecord?
     @State private var name: String
@@ -28,15 +29,16 @@ struct EditAccountView: View {
     @FocusState private var field: Field?
     private enum Field { case issuer, name, tags }
 
-    init(service: AccountCurrentCode, presentedAsSheet: Bool = false) {
+    init(service: AccountCurrentCode, presentedAsSheet: Bool = false, onDeleted: (() -> Void)? = nil) {
         self.service = service
+        self.onDeleted = onDeleted
         self.presentedAsSheet = presentedAsSheet
         _originalRow = State(wrappedValue: service.source)
         _name = State(wrappedValue: service.name)
         _issuer = State(wrappedValue: service.issuer)
         _icon = State(wrappedValue: service.icon)
         _digits = State(wrappedValue: service.digits)
-        _period = State(wrappedValue: service.period)
+        _period = State(wrappedValue: service.configuredPeriod)
         _algorithm = State(wrappedValue: service.algorithm)
         _tagsText = State(wrappedValue: service.tags.joined(separator: ", "))
         _isFavorite = State(wrappedValue: service.isFavorite)
@@ -44,28 +46,16 @@ struct EditAccountView: View {
     }
 
     private var parsedTags: [String] {
-        tagsText
-            .split(separator: ",")
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
+        CodesListModel.uniqueTags(tagsText.components(separatedBy: ","))
     }
 
     var body: some View {
-        ZStack {
-            CalmColor.canvas.ignoresSafeArea()
-
-            ScrollView {
-                VStack(spacing: CalmLayout.sectionSpacing) {
-                    iconSection
-                    identityCard
-                    organizationCard
-                    otpParametersCard
-                    deleteCard
-                }
-                .padding(.horizontal, CalmLayout.screenHorizontalPadding)
-                .padding(.top, 12)
-                .padding(.bottom, 32)
-            }
+        CalmAccountForm { narrow in
+            iconSection.padding(.vertical, narrow ? 0 : 6)
+            identityCard
+            organizationCard
+            otpParametersCard
+            deleteCard
         }
         .navigationTitle("Edit")
         .navigationBarTitleDisplayMode(.inline)
@@ -104,28 +94,32 @@ struct EditAccountView: View {
         VStack(spacing: 10) {
             ServiceBadgeView(issuer: issuer, name: name, customIcon: icon, style: .hero)
 
-            Button("Choose icon") {
+            Button {
                 showIconPicker = true
+            } label: {
+                Text("Choose icon")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(CalmColor.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .frame(minHeight: 32)
+                    .calmGlassCapsule(interactive: true)
+                    .frame(minHeight: CalmLayout.minTapTarget)
+                    .contentShape(Rectangle())
             }
-            .font(.footnote.weight(.semibold))
-            .foregroundStyle(CalmColor.ink)
-            .padding(.horizontal, 14)
-            .frame(height: 32)
-            .calmGlassCapsule(interactive: true)
             .buttonStyle(.plain)
             .accessibilityIdentifier(AccessibilityID.editPickIcon)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 6)
     }
 
     private var identityCard: some View {
         CalmCard(contentPadding: EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0)) {
-            labeledRow(title: "Service") {
+            CalmFieldRow(title: "Service", focus: $field, value: .issuer) {
                 TextField("Issuer", text: $issuer)
                     .font(.body)
                     .foregroundStyle(CalmColor.ink)
-                    .focused($field, equals: .issuer)
                     .submitLabel(.next)
                     .onSubmit { field = .name }
                     .accessibilityIdentifier(AccessibilityID.editIssuer)
@@ -133,11 +127,10 @@ struct EditAccountView: View {
 
             CalmDivider(leadingInset: 16, trailingInset: 16)
 
-            labeledRow(title: "Account") {
+            CalmFieldRow(title: "Account", focus: $field, value: .name) {
                 TextField("Name", text: $name)
                     .font(.body)
                     .foregroundStyle(CalmColor.ink)
-                    .focused($field, equals: .name)
                     .submitLabel(.done)
                     .onSubmit(save)
                     .accessibilityIdentifier(AccessibilityID.editName)
@@ -157,23 +150,25 @@ struct EditAccountView: View {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 6) {
                                 ForEach(parsedTags, id: \.self) { tag in
-                                    HStack(spacing: 4) {
-                                        Text(tag)
-                                            .font(.caption.weight(.medium))
-                                            .foregroundStyle(CalmColor.ink)
-                                        Button {
-                                            removeTag(tag)
-                                        } label: {
+                                    Button {
+                                        removeTag(tag)
+                                    } label: {
+                                        HStack(spacing: 4) {
+                                            Text(tag)
+                                                .font(.caption.weight(.medium))
+                                                .foregroundStyle(CalmColor.ink)
                                             Image(systemName: "xmark")
                                                 .font(.system(size: 10, weight: .bold))
                                                 .foregroundStyle(CalmColor.secondary)
                                         }
-                                        .buttonStyle(.plain)
-                                        .accessibilityLabel(String(format: String(localized: "Remove %@"), tag))
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .background(CalmColor.surfaceSubtle, in: Capsule())
+                                        .frame(minWidth: CalmLayout.minTapTarget, minHeight: CalmLayout.minTapTarget)
+                                        .contentShape(Rectangle())
                                     }
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 5)
-                                    .background(CalmColor.surfaceSubtle, in: Capsule())
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel(String(format: String(localized: "Remove %@"), tag))
                                 }
                             }
                         }
@@ -208,6 +203,10 @@ struct EditAccountView: View {
                     if service.type == .TOTP {
                         Toggle("Steam Guard", isOn: $steam)
                             .tint(CalmColor.ink)
+                            .accessibilityIdentifier(AccessibilityID.addSteam)
+                            .onChange(of: steam) { _, enabled in
+                                if !enabled && digits == 5 { digits = 6 }
+                            }
                     }
 
                     if !steam {
@@ -229,6 +228,7 @@ struct EditAccountView: View {
                                 Text("Period: \(period) s")
                                     .foregroundStyle(CalmColor.ink)
                             }
+                            .accessibilityIdentifier(AccessibilityID.editPeriod)
                         }
 
                         HStack {
@@ -257,17 +257,6 @@ struct EditAccountView: View {
         }
         .buttonStyle(.calmDestructiveCard)
         .accessibilityIdentifier(AccessibilityID.editDelete)
-    }
-
-    private func labeledRow<Content: View>(title: LocalizedStringKey, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(CalmColor.secondary)
-            content()
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
     }
 
     private func removeTag(_ tag: String) {
@@ -314,6 +303,7 @@ struct EditAccountView: View {
         do {
             guard let editor = app.editor else { throw AccountEditorError.locked }
             try editor.delete(id: service.id, replacing: originalRow)
+            onDeleted?()
             dismiss()
         } catch {
             errorMessage = error.localizedDescription

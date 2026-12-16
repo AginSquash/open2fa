@@ -20,6 +20,7 @@ final class SettingsModel {
     var cloudErrorMessage: String?
     var hideCodesUntilTap = false
     private var backupDue = false
+    private(set) var lastBackupDate: Date?
     private var backupDeadline: Date?
     private(set) var reconnectRequested = false
     var backupReminder: Bool { backupDue && !isConnected }
@@ -337,7 +338,8 @@ final class SettingsModel {
 
     private func updateBackupDeadline(now: Date = Date()) {
         let hidden = vault.preferences.date(.backupReminderDismissedUntil) ?? .distantPast
-        let recent = vault.preferences.date(.lastBackup)?.addingTimeInterval(14 * 24 * 60 * 60) ?? .distantPast
+        lastBackupDate = vault.preferences.date(.lastBackup)
+        let recent = lastBackupDate?.addingTimeInterval(14 * 24 * 60 * 60) ?? .distantPast
         let deadline = max(hidden, recent)
         backupDeadline = deadline > now ? deadline : nil
         backupDue = deadline <= now && (try? vault.storage.vaultHeader()) != nil

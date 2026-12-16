@@ -9,11 +9,11 @@
 import SwiftUI
 
 struct CloudImportView: View {
+    let isWorking: Bool
     let deleteAction: () -> Void
     let restoreAction: () -> Void
     let disableAction: () -> Void
 
-    @Environment(\.dismiss) private var dismiss
     @State private var isShowDeleteAlert = false
 
     var body: some View {
@@ -47,20 +47,23 @@ struct CloudImportView: View {
                     }
 
                     VStack(spacing: 10) {
-                        Button("Restore", action: restoreCloud)
+                        Button("Restore", action: restoreAction)
                             .buttonStyle(.calmPrimary(height: 50))
                             .accessibilityIdentifier(AccessibilityID.cloudRestore)
 
-                        Button("Disable iCloud", action: disableCloud)
+                        Button("Disable iCloud", action: disableAction)
                             .buttonStyle(.calmGlassSecondary(height: 48))
                             .accessibilityIdentifier(AccessibilityID.cloudDisable)
 
-                        Button("Delete") {
+                        Button {
                             isShowDeleteAlert = true
+                        } label: {
+                            if isWorking { ProgressView() } else { Text("Delete") }
                         }
                         .buttonStyle(.calmDestructiveCard)
                         .accessibilityIdentifier(AccessibilityID.cloudDelete)
                     }
+                    .disabled(isWorking)
                 }
                 .padding(.horizontal, CalmLayout.screenHorizontalPadding)
                 .padding(.bottom, 24)
@@ -69,26 +72,11 @@ struct CloudImportView: View {
         .interactiveDismissDisabled()
         .alert("Are you sure?\nThis action is irreversible", isPresented: $isShowDeleteAlert) {
             Button("Cancel", role: .cancel) {}
-            Button("Delete", role: .destructive, action: deleteCloud)
+            Button("Delete", role: .destructive, action: deleteAction)
         }
-    }
-
-    private func deleteCloud() {
-        deleteAction()
-        dismiss()
-    }
-
-    private func restoreCloud() {
-        restoreAction()
-        dismiss()
-    }
-
-    private func disableCloud() {
-        disableAction()
-        dismiss()
     }
 }
 
 #Preview {
-    CloudImportView(deleteAction: {}, restoreAction: {}, disableAction: {})
+    CloudImportView(isWorking: false, deleteAction: {}, restoreAction: {}, disableAction: {})
 }

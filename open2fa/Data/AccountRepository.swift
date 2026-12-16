@@ -15,7 +15,7 @@ final class AccountRepository {
     /// Ciphertexts that produced the corresponding entry in lastAccounts. Compare with the
     /// current store row before reusing plaintext, including writes from another store instance.
     private(set) var cachedRows: [String: AccountRecord] = [:]
-    private var hasFullSnapshot = false
+    private(set) var hasFullSnapshot = false
     private var failedIDs = Set<String>()
     private var changedIDs = Set<String>()
     private var notificationTask: Task<Void, Never>?

@@ -2,12 +2,15 @@ import SwiftUI
 
 /// Confirmation screen shown after scanning a QR code or pasting an `otpauth://` link (`Col 7 · Confirm Account`).
 struct ConfirmAccountView: View {
+    @Environment(\.calmReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(AppModel.self) private var app
-    @Environment(\.dismiss) private var dismiss
 
     let parsed: OTPAuthURL
     let onSaved: () -> Void
 
+    @FocusState private var field: Field?
+    private enum Field { case issuer, name, tags }
     @State private var issuer: String
     @State private var name: String
     @State private var tagsText: String = ""
@@ -22,10 +25,7 @@ struct ConfirmAccountView: View {
     }
 
     private var parsedTags: [String] {
-        tagsText
-            .split(separator: ",")
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
+        CodesListModel.uniqueTags(tagsText.components(separatedBy: ","))
     }
 
     private var previewAccount: AccountData? {
@@ -59,19 +59,10 @@ struct ConfirmAccountView: View {
     }
 
     var body: some View {
-        ZStack {
-            CalmColor.canvas.ignoresSafeArea()
-
-            ScrollView {
-                VStack(spacing: CalmLayout.sectionSpacing) {
-                    livePreviewCard
-                    detailsCard
-                    saveButton
-                }
-                .padding(.horizontal, CalmLayout.screenHorizontalPadding)
-                .padding(.top, 12)
-                .padding(.bottom, 32)
-            }
+        CalmAccountForm { narrow in
+            livePreviewCard(narrow: narrow)
+            detailsCard
+            saveButton
         }
         .navigationTitle("Confirm Account")
         .navigationBarTitleDisplayMode(.inline)
@@ -83,12 +74,12 @@ struct ConfirmAccountView: View {
         }
     }
 
-    private var livePreviewCard: some View {
+    private func livePreviewCard(narrow: Bool) -> some View {
         CalmCard(
             cornerRadius: CalmLayout.heroCardCornerRadius,
-            contentPadding: EdgeInsets(top: 18, leading: 20, bottom: 20, trailing: 20)
+            contentPadding: EdgeInsets(top: narrow ? 12 : 18, leading: 20, bottom: narrow ? 12 : 20, trailing: 20)
         ) {
-            VStack(spacing: 12) {
+            VStack(spacing: narrow ? 8 : 12) {
                 HStack {
                     if parsed.type == .TOTP || parsed.steam {
                         LiveCyclePill(period: effectivePeriod, size: .detail)
@@ -97,7 +88,7 @@ struct ConfirmAccountView: View {
                             .font(CalmTypography.cyclePill)
                             .foregroundStyle(CalmColor.secondary)
                             .padding(.horizontal, 12)
-                            .frame(height: 32)
+                            .frame(minHeight: 32)
                             .background(CalmColor.surfaceSubtle, in: Capsule())
                     }
 
@@ -124,26 +115,25 @@ struct ConfirmAccountView: View {
                     Text(issuer.isEmpty ? (name.isEmpty ? String(localized: "New account") : name) : issuer)
                         .font(.title3.weight(.semibold))
                         .foregroundStyle(CalmColor.ink)
-                        .lineLimit(1)
 
                     if !issuer.isEmpty && !name.isEmpty {
                         Text(name)
                             .font(.subheadline)
                             .foregroundStyle(CalmColor.secondary)
-                            .lineLimit(1)
                     }
                 }
+                .multilineTextAlignment(.center)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                .fixedSize(horizontal: false, vertical: true)
 
-                TimelineView(.periodic(from: .now, by: 1.0)) { context in
+                TimelineView(CycleClockState.schedule()) { context in
                     let raw = previewAccount?.code(at: context.date)
                     let state = CycleClockState.evaluate(at: context.date, period: effectivePeriod)
                     let expiring = (parsed.type == .TOTP || parsed.steam) && state.isExpiring
                     Text(CodeFormatter.display(raw, isSteam: parsed.steam))
-                        .font(CalmTypography.heroCode)
+                        .calmHeroCode()
                         .foregroundStyle(expiring ? CalmColor.expiring : CalmColor.ink)
-                        .minimumScaleFactor(0.7)
-                        .lineLimit(1)
-                        .contentTransition(.numericText())
+                        .contentTransition(reduceMotion ? .identity : .numericText())
                 }
                 .padding(.top, 4)
             }
@@ -153,7 +143,7 @@ struct ConfirmAccountView: View {
 
     private var detailsCard: some View {
         CalmCard(contentPadding: EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0)) {
-            fieldRow(label: "Service") {
+            CalmFieldRow(title: "Service", focus: $field, value: .issuer) {
                 TextField("Issuer", text: $issuer)
                     .font(.body)
                     .foregroundStyle(CalmColor.ink)
@@ -162,7 +152,7 @@ struct ConfirmAccountView: View {
 
             CalmDivider(leadingInset: 16, trailingInset: 16)
 
-            fieldRow(label: "Account") {
+            CalmFieldRow(title: "Account", focus: $field, value: .name) {
                 TextField("Name", text: $name)
                     .font(.body)
                     .foregroundStyle(CalmColor.ink)
@@ -171,7 +161,7 @@ struct ConfirmAccountView: View {
 
             CalmDivider(leadingInset: 16, trailingInset: 16)
 
-            fieldRow(label: "Tags") {
+            CalmFieldRow(title: "Tags", focus: $field, value: .tags) {
                 TextField("Work, Personal", text: $tagsText)
                     .font(.body)
                     .foregroundStyle(CalmColor.ink)
@@ -181,15 +171,20 @@ struct ConfirmAccountView: View {
 
             CalmDivider(leadingInset: 16, trailingInset: 16)
 
-            HStack {
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                : AnyLayout(HStackLayout())
+            layout {
                 Text("Parameters")
                     .font(.subheadline)
                     .foregroundStyle(CalmColor.secondary)
-                Spacer()
+                if !typeSize.isAccessibilitySize { Spacer() }
                 Text(parametersSummary)
                     .font(.subheadline)
                     .foregroundStyle(CalmColor.ink)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
         }
@@ -201,17 +196,6 @@ struct ConfirmAccountView: View {
             .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .accessibilityIdentifier(AccessibilityID.addSave)
             .keyboardShortcut(.defaultAction)
-    }
-
-    private func fieldRow<Content: View>(label: LocalizedStringKey, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(CalmColor.secondary)
-            content()
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
     }
 
     private func save() {
@@ -235,7 +219,6 @@ struct ConfirmAccountView: View {
                 isFavorite: isFavorite
             )
             onSaved()
-            dismiss()
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }

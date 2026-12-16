@@ -1,4 +1,7 @@
 import SwiftUI
+#if DEBUG && targetEnvironment(simulator)
+import OSLog
+#endif
 
 /// Calm Vault account detail screen (`Col 4 · Account Detail`).
 /// Also reusable inside the on-demand `.inspector` on iPadOS and Mac Catalyst.
@@ -6,7 +9,7 @@ struct AccountDetailView: View {
     @Environment(AppModel.self) private var app
     @AppStorage(AppSettings.SettingsKeys.hideCodesUntilTap.rawValue) private var hideCodes = false
     let accountID: String
-    var embeddedInInspector: Bool = false
+    var editFromInspector: ((AccountCurrentCode) -> Void)?
 
     private struct Identity: Hashable {
         let session: UUID
@@ -15,7 +18,7 @@ struct AccountDetailView: View {
     }
 
     var body: some View {
-        AccountDetailContent(accountID: accountID, embeddedInInspector: embeddedInInspector, hideCodes: hideCodes)
+        AccountDetailContent(accountID: accountID, editFromInspector: editFromInspector, hideCodes: hideCodes)
             .id(Identity(session: app.presentationGeneration, account: accountID, maskedByDefault: hideCodes))
     }
 }
@@ -24,9 +27,11 @@ struct AccountDetailView: View {
 private struct AccountDetailContent: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.calmReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     let accountID: String
-    let embeddedInInspector: Bool
+    let editFromInspector: ((AccountCurrentCode) -> Void)?
+    private var embeddedInInspector: Bool { editFromInspector != nil }
     let hideCodes: Bool
 
     private struct TransferRequest: Identifiable {
@@ -36,11 +41,14 @@ private struct AccountDetailContent: View {
 
     @State private var revealed = false
     @State private var copied = false
-    @State private var copiedShortcutsID = false
+    @State private var shortcutsCopiedAt: Date?
     @State private var copyTick = 0
     @State private var showEditSheet = false
     @State private var showReauthSheet = false
     @State private var transferRequest: TransferRequest?
+    // The live row disappears before its presentation finishes sliding away.
+    // This last frame belongs to the current account and unlocked session only.
+    @State private var outgoingCode: AccountCurrentCode?
     @State private var deletionRow: AccountRecord?
     @State private var confirmDelete = false
     @State private var actionError: String?
@@ -55,10 +63,16 @@ private struct AccountDetailContent: View {
     }
 
     var body: some View {
+        // The root can still be removing this stack when a background lock
+        // clears the decrypted snapshot. Neither a stale code nor a missing
+        // account message belongs behind the privacy cover.
+        let ready = app.isVaultReady
+        let live = ready ? code : nil
+        let displayed = ready ? (live ?? outgoingCode) : nil
         ZStack {
             CalmColor.canvas.ignoresSafeArea()
 
-            if let code {
+            if let code = displayed {
                 ScrollView {
                     VStack(spacing: CalmLayout.sectionSpacing) {
                         heroCodeCard(code)
@@ -70,20 +84,41 @@ private struct AccountDetailContent: View {
                     .padding(.top, 12)
                     .padding(.bottom, 32)
                 }
-            } else {
+            } else if ready {
                 ContentUnavailableView(
                     "Account not found",
                     systemImage: "key.slash"
                 )
+                #if DEBUG && targetEnvironment(simulator)
+                // A failed navigation can flash for a single frame during dismissal,
+                // before XCTest gets control back. Never log the account or its code.
+                .onAppear {
+                    if UITestLaunch.isActive {
+                        Logger(subsystem: "open2fa.ui-tests", category: "MissingAccount")
+                            .notice("Account unavailable screen appeared")
+                    }
+                }
+                #endif
             }
+        }
+        .allowsHitTesting(live != nil)
+        .accessibilityHidden(live == nil && outgoingCode != nil)
+        .onChange(of: embeddedInInspector ? live : nil, initial: true) { _, latest in
+            // The workspace can also delete from its own editor or card menu.
+            if let latest { outgoingCode = latest }
         }
         .navigationTitle(embeddedInInspector ? String(localized: "Details") : "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if code != nil {
+            if let code = displayed {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Edit") {
-                        showEditSheet = true
+                        guard self.code != nil else { return }
+                        if let editFromInspector {
+                            editFromInspector(code)
+                        } else {
+                            showEditSheet = true
+                        }
                     }
                     .font(.subheadline.weight(.semibold))
                     .accessibilityIdentifier(AccessibilityID.detailEdit)
@@ -91,12 +126,31 @@ private struct AccountDetailContent: View {
             }
         }
         .tint(CalmColor.ink)
-        .onDisappear { revealed = false }
+        .onDisappear {
+            revealed = false
+            copied = false
+            shortcutsCopiedAt = nil
+        }
         .sensoryFeedback(.success, trigger: copyTick)
-        .sheet(isPresented: $showEditSheet) {
-            if let code {
+        .task(id: copyTick) {
+            guard copied else { return }
+            try? await Task.sleep(for: .milliseconds(1200))
+            if !Task.isCancelled { copied = false }
+        }
+        .task(id: shortcutsCopiedAt) {
+            guard shortcutsCopiedAt != nil else { return }
+            try? await Task.sleep(for: .milliseconds(1200))
+            if !Task.isCancelled { shortcutsCopiedAt = nil }
+        }
+        .sheet(isPresented: $showEditSheet, onDismiss: finishEditing) {
+            if let code = displayed {
                 NavigationStack {
-                    EditAccountView(service: code, presentedAsSheet: true)
+                    EditAccountView(service: code, presentedAsSheet: true) {
+                        // This screen is still behind the sheet. Reveal the list
+                        // directly when the editor slides away.
+                        outgoingCode = code
+                        dismiss()
+                    }
                 }
             }
         }
@@ -113,7 +167,7 @@ private struct AccountDetailContent: View {
         } message: {
             Text(actionError ?? "")
         }
-        .alert("Are you sure want to delete \(code?.name ?? "")?", isPresented: $confirmDelete) {
+        .alert("Are you sure want to delete \(displayed?.name ?? "")?", isPresented: $confirmDelete) {
             Button("Cancel", role: .cancel) {}
             Button("Delete", role: .destructive, action: deleteAccount)
         } message: {
@@ -124,7 +178,6 @@ private struct AccountDetailContent: View {
     private func heroCodeCard(_ code: AccountCurrentCode) -> some View {
         let isExpiring = code.type == .TOTP && code.upcomingCode != nil
         let displayCode = CodeFormatter.display(code.currentCode, isSteam: code.steam, hidden: isMasked)
-        let upcoming = CodeFormatter.upcomingDisplay(code.upcomingCode, isSteam: code.steam, hidden: isMasked)
 
         return CalmCard(
             cornerRadius: CalmLayout.heroCardCornerRadius,
@@ -139,7 +192,7 @@ private struct AccountDetailContent: View {
                             .font(CalmTypography.cyclePill)
                             .foregroundStyle(CalmColor.secondary)
                             .padding(.horizontal, 12)
-                            .frame(height: 32)
+                            .frame(minHeight: 32)
                             .background(CalmColor.surfaceSubtle, in: Capsule())
                     }
 
@@ -184,11 +237,9 @@ private struct AccountDetailContent: View {
 
                 VStack(spacing: 4) {
                     Text(displayCode)
-                        .font(code.currentCode != nil ? CalmTypography.heroCode : .title3)
+                        .calmHeroCode(available: code.currentCode != nil)
                         .foregroundStyle(code.currentCode == nil ? CalmColor.secondary : (isExpiring ? CalmColor.expiring : CalmColor.ink))
-                        .minimumScaleFactor(0.65)
-                        .lineLimit(1)
-                        .contentTransition(.numericText())
+                        .contentTransition(reduceMotion ? .identity : .numericText())
                         .animation(reduceMotion ? nil : .snappy, value: code.currentCode)
                         .onTapGesture { copyCode(code) }
                         .accessibilityIdentifier(AccessibilityID.detailCode)
@@ -196,10 +247,8 @@ private struct AccountDetailContent: View {
                         .accessibilityValue(CodeFormatter.accessibilityValue(code.currentCode, hidden: isMasked))
                         .accessibilityAddTraits(.isButton)
 
-                    if let upcoming {
-                        Text(upcoming)
-                            .font(CalmTypography.upcomingCode)
-                            .foregroundStyle(CalmColor.secondary)
+                    if code.type == .TOTP || code.steam {
+                        UpcomingCodeLabel(code, hidden: isMasked)
                     }
                 }
                 .padding(.vertical, 4)
@@ -217,6 +266,7 @@ private struct AccountDetailContent: View {
                 .disabled(code.currentCode == nil)
                 .accessibilityIdentifier(AccessibilityID.detailCopy)
                 .accessibilityLabel(isMasked ? String(localized: "Show code") : String(localized: "Copy code"))
+                .accessibilityValue(copied ? String(localized: "Copied") : "")
 
                 if code.type == .HOTP {
                     Button {
@@ -240,16 +290,19 @@ private struct AccountDetailContent: View {
                         .font(.subheadline)
                         .foregroundStyle(CalmColor.secondary)
                 } else {
-                    HStack(spacing: 6) {
-                        ForEach(code.tags, id: \.self) { tag in
-                            Text(tag)
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(CalmColor.ink)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 4)
-                                .background(CalmColor.surfaceSubtle, in: Capsule())
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(CodesListModel.uniqueTags(code.tags), id: \.self) { tag in
+                                Text(tag)
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(CalmColor.ink)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 4)
+                                    .background(CalmColor.surfaceSubtle, in: Capsule())
+                            }
                         }
                     }
+                    .defaultScrollAnchor(.trailing)
                 }
             }
 
@@ -273,13 +326,10 @@ private struct AccountDetailContent: View {
             CalmDivider(leadingInset: 16, trailingInset: 16)
 
             metadataRow(label: "Shortcuts ID") {
+                let copiedShortcutsID = shortcutsCopiedAt != nil
                 Button {
                     SensitivePasteboard.copy(code.id, lifetime: 60)
-                    copiedShortcutsID = true
-                    Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(1200))
-                        copiedShortcutsID = false
-                    }
+                    shortcutsCopiedAt = Date()
                 } label: {
                     HStack(spacing: 6) {
                         Text(copiedShortcutsID ? String(localized: "Copied") : code.id)
@@ -293,6 +343,8 @@ private struct AccountDetailContent: View {
                             .font(.caption)
                             .foregroundStyle(copiedShortcutsID ? CalmColor.copied : CalmColor.secondary)
                     }
+                    .frame(minHeight: CalmLayout.minTapTarget)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier(AccessibilityID.detailShortcutsID)
@@ -307,7 +359,10 @@ private struct AccountDetailContent: View {
             : "lock"
 
         return CalmCard(contentPadding: EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16)) {
-            HStack(spacing: 12) {
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                : AnyLayout(HStackLayout(spacing: 12))
+            layout {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Secret key")
                         .font(.subheadline.weight(.semibold))
@@ -316,9 +371,11 @@ private struct AccountDetailContent: View {
                     Text("•••• •••• •••• ••••")
                         .font(CalmTypography.monospaceSecret)
                         .foregroundStyle(CalmColor.secondary)
+                        .lineLimit(1)
+                        .accessibilityHidden(true)
                 }
 
-                Spacer()
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
 
                 Button {
                     requestSecretReveal()
@@ -333,11 +390,14 @@ private struct AccountDetailContent: View {
                         }
                         Text("Reveal")
                             .font(.subheadline.weight(.semibold))
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     .foregroundStyle(CalmColor.ink)
                     .padding(.horizontal, 14)
-                    .frame(height: 36)
+                    .padding(.vertical, 8)
+                    .frame(minHeight: CalmLayout.minTapTarget)
                     .background(CalmColor.surfaceSubtle, in: Capsule())
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(isAuthorizingBiometrics)
@@ -356,13 +416,17 @@ private struct AccountDetailContent: View {
     }
 
     private func metadataRow<Value: View>(label: LocalizedStringKey, @ViewBuilder value: () -> Value) -> some View {
-        HStack(alignment: .center, spacing: 12) {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
             Text(label)
                 .font(.subheadline)
                 .foregroundStyle(CalmColor.secondary)
-            Spacer(minLength: 8)
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
             value()
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
     }
@@ -386,10 +450,6 @@ private struct AccountDetailContent: View {
         guard SensitivePasteboard.copy(code, at: Date()) else { return }
         copyTick += 1
         copied = true
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(1200))
-            copied = false
-        }
     }
 
     private func toggleFavorite(_ code: AccountCurrentCode) {
@@ -429,12 +489,25 @@ private struct AccountDetailContent: View {
         }
     }
 
+    private func finishEditing() {
+        if code == nil && outgoingCode == nil && !embeddedInInspector { dismiss() }
+    }
+
     private func deleteAccount() {
         do {
             guard let editor = app.editor else { throw AccountEditorError.locked }
+            guard let original = code else { throw AccountEditorError.notFound }
             try editor.delete(id: accountID, replacing: deletionRow)
             if !embeddedInInspector {
-                dismiss()
+                outgoingCode = original
+                // Pop on a separate turn from the alert's dismissal and the
+                // list update. Never pop a replacement session after a lock.
+                let generation = app.presentationGeneration
+                Task { @MainActor in
+                    await Task.yield()
+                    guard generation == app.presentationGeneration, app.isVaultReady else { return }
+                    dismiss()
+                }
             }
         } catch {
             actionError = error.localizedDescription

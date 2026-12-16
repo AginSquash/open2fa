@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import GAuthDecrypt
 
@@ -24,7 +25,13 @@ final class AccountEditorModel {
                                   digits: digits, period: period, algorithm: algorithm,
                                   sortOrder: order, isFavorite: isFavorite, tags: tags, steam: steam, icon: icon)
         try account.validateOTP()
-        do { try repository.add(account) } catch { throw AccountEditorError.cannotEncrypt }
+        do {
+            try repository.add(account)
+        } catch VaultUnlockError.cryptoFailure {
+            throw AccountEditorError.cannotEncrypt
+        } catch is CryptoKitError {
+            throw AccountEditorError.cannotEncrypt
+        }
         publish()
     }
 
@@ -46,7 +53,7 @@ final class AccountEditorModel {
         guard let shown = codes.accountData(id: id), shown.type == .HOTP else { return }
         try repository.modify(id: id) { account in
             guard account.type == .HOTP, account.secret == shown.secret else { throw AccountEditorError.changed }
-            guard account.counter < UInt.max else { throw OTPAuthURL.ParseError.invalidParameter("counter") }
+            guard account.counter < UInt.max else { throw AccountEditorError.counterExhausted }
             account.counter += 1
         }
         publish()

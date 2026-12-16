@@ -9,13 +9,21 @@ struct OnboardingFlowView: View {
         case setup
     }
 
+    @Environment(\.dynamicTypeSize) private var typeSize
     @ObservedObject var vm: LoginViewModel
     let app: AppModel
 
     @State private var step: Step = .welcome
+    private enum RestoreMethod { case file, cloud }
+    @State private var restoreMethod: RestoreMethod?
     @State private var showRestoreSheet = false
     @State private var showFileImport = false
-    @State private var cloudRestoreMessage: String?
+    private struct RestoreFailure: Identifiable {
+        let id = UUID()
+        let message: String
+    }
+    @State private var checkingCloud = false
+    @State private var cloudFailure: RestoreFailure?
 
     var body: some View {
         Group {
@@ -38,29 +46,49 @@ struct OnboardingFlowView: View {
                 )
             }
         }
-        .sheet(isPresented: $showRestoreSheet) {
+        .sheet(isPresented: $showRestoreSheet, onDismiss: startRestore) {
             RestoreOptionsSheet(
-                onRestoreFromCloud: handleManualCloudRestore,
-                onImportFromFile: { showFileImport = true }
+                onRestoreFromCloud: { restoreMethod = .cloud },
+                onImportFromFile: { restoreMethod = .file }
             )
-            .presentationDetents([.medium])
+            .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
             .presentationDragIndicator(.visible)
         }
         .navigationDestination(isPresented: $showFileImport) {
-            ImportView(app: app, merge: false, importedSuccessfully: vm.importHandler)
+            ImportView(app: app) { vm.importHandler(true) }
         }
-        .alert("iCloud", isPresented: Binding(get: { cloudRestoreMessage != nil }, set: { if !$0 { cloudRestoreMessage = nil } })) {
-            Button("Retry") { handleManualCloudRestore() }
-            Button("Cancel", role: .cancel) { cloudRestoreMessage = nil }
-        } message: {
-            Text(cloudRestoreMessage ?? "")
+        .disabled(checkingCloud)
+        .overlay {
+            if checkingCloud {
+                ProgressView("Checking iCloud connection…")
+                    .padding()
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+            }
+        }
+        // A fast retry can return the very same error before the original
+        // alert has closed. Start after the state update and give each failure
+        // its own identity so the presentation cannot be lost.
+        .task(id: checkingCloud) {
+            guard checkingCloud else { return }
+            let result = await vm.checkCloudForManualRestore()
+            guard !Task.isCancelled else { return }
+            checkingCloud = false
+            if let message = result.message { cloudFailure = RestoreFailure(message: message) }
+        }
+        .alert(item: $cloudFailure) { failure in
+            Alert(title: Text("iCloud"), message: Text(failure.message),
+                  primaryButton: .default(Text("Retry")) { checkingCloud = true },
+                  secondaryButton: .cancel(Text("Cancel")))
         }
     }
 
-    private func handleManualCloudRestore() {
-        Task { @MainActor in
-            let result = await vm.checkCloudForManualRestore()
-            cloudRestoreMessage = result.message
+    // Present the next destination only after the options sheet has finished closing.
+    private func startRestore() {
+        defer { restoreMethod = nil }
+        switch restoreMethod {
+        case .cloud: checkingCloud = true
+        case .file: showFileImport = true
+        case nil: break
         }
     }
 }

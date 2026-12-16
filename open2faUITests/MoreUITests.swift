@@ -1,20 +1,16 @@
+#if !targetEnvironment(macCatalyst)
 import XCTest
 
 @MainActor
 final class MoreUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
-    private func capture(_ name: String) {
-        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        shot.name = name
-        shot.lifetime = .keepAlways
-        add(shot)
-    }
-
     func testMigrationPasswordFollowsKeyboard() throws {
         guard UIDevice.current.userInterfaceIdiom == .phone else { throw XCTSkip("Requires iPhone keyboard") }
         let password = "correct horse battery"
-        let app = launchApp(seedPassword: password, legacyVault: true)
+        let account = SeedAccount(name: "alice", issuer: "Old vault", secret: "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+                                  type: "hotp", counter: 1)
+        let app = launchApp(seedPassword: password, accounts: [account], legacyVault: true)
         let hint = app.staticTexts["Enter your password once to upgrade encryption"]
         XCTAssertTrue(hint.waitForExistence(timeout: 10))
         let center = hint.frame.midY
@@ -35,6 +31,9 @@ final class MoreUITests: XCTestCase {
         XCTAssertEqual(hint.frame.midY, center, accuracy: 3)
         submit.tap()
         XCTAssertTrue(app.buttons[A11y.listAdd].firstMatch.waitForExistence(timeout: 15))
+        let code = app.buttons[A11y.code("Old vault", "alice")]
+        XCTAssertTrue(code.waitForExistence(timeout: 5))
+        XCTAssertEqual(code.value as? String, "2 8 7 0 8 2")
     }
 
     func testReconnectBannerLeavesSettingsAndDockAccessible() throws {
@@ -131,10 +130,9 @@ final class MoreUITests: XCTestCase {
         let app = launchApp(seedPassword: "correct horse battery", accounts: [
             SeedAccount(name: "alice", issuer: "Alpha", secret: "JBSWY3DPEHPK3PXP")
         ], biometrics: .success)
-        defer { XCUIDevice.shared.orientation = .portrait }
-        XCUIDevice.shared.orientation = .landscapeLeft
+        rotateForTest(.landscapeLeft)
         let pinned = app.buttons[A11y.sidebarPinned]
-        guard pinned.waitForExistence(timeout: 10) else { throw XCTSkip("No regular size class in landscape") }
+        XCTAssertTrue(pinned.waitForExistence(timeout: 10), "Run on a Pro Max iPhone supporting regular width in landscape")
         pinned.tap()
         let reset = app.buttons[A11y.resetFilters]
         XCTAssertTrue(reset.waitForExistence(timeout: 4))
@@ -143,72 +141,6 @@ final class MoreUITests: XCTestCase {
         XCTAssertTrue(reset.waitForExistence(timeout: 4))
         reset.tap()
         XCTAssertTrue(app.otherElements[A11y.row("Alpha", "alice")].waitForExistence(timeout: 4))
-    }
-
-    func testMixedPeriodsShowPerCardTimersAndFilterByType() throws {
-        guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("Requires iPad sidebar") }
-        let app = launchApp(seedPassword: "correct horse battery", accounts: [
-            SeedAccount(name: "short", issuer: "Alpha", secret: "JBSWY3DPEHPK3PXP"),
-            SeedAccount(name: "long", issuer: "Beta", secret: "JBSWY3DPEHPK3PXP", tags: ["Slow"], period: 60),
-            SeedAccount(name: "counter", issuer: "Gamma", secret: "JBSWY3DPEHPK3PXP", type: "hotp", tags: ["Counter"])
-        ], biometrics: .success)
-        let timers = app.descendants(matching: .any).matching(identifier: A11y.rowCountdown)
-        XCTAssertTrue(timers.firstMatch.waitForExistence(timeout: 12))
-        XCTAssertEqual(timers.count, 2)
-        XCTAssertFalse(id(A11y.liveCyclePill, in: app).exists)
-        capture("Mixed")
-        app.buttons[A11y.sidebarTag("Slow")].tap()
-        XCTAssertTrue(id(A11y.liveCyclePill, in: app).waitForExistence(timeout: 4))
-        XCTAssertEqual(timers.count, 0)
-        app.buttons[A11y.sidebarTag("Counter")].tap()
-        XCTAssertFalse(id(A11y.liveCyclePill, in: app).exists)
-        XCTAssertEqual(timers.count, 0)
-    }
-
-    func testInspectorMasksReplacementAccount() throws {
-        guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("Requires iPad inspector") }
-        XCUIDevice.shared.orientation = .landscapeLeft
-        defer { XCUIDevice.shared.orientation = .portrait }
-        let app = launchApp(seedPassword: "correct horse battery", accounts: [
-            SeedAccount(name: "alice", issuer: "Alpha", secret: "JBSWY3DPEHPK3PXP"),
-            SeedAccount(name: "bob", issuer: "Beta", secret: "JBSWY3DPEHPK3PXP")
-        ], biometrics: .success, defaults: ["hideCodesUntilTap": true])
-        let first = app.otherElements[A11y.row("Alpha", "alice")]
-        let second = app.otherElements[A11y.row("Beta", "bob")]
-        XCTAssertTrue(first.waitForExistence(timeout: 12))
-        first.buttons["Details"].tap()
-        let copy = app.buttons[A11y.detailCopy]
-        XCTAssertTrue(copy.waitForExistence(timeout: 5))
-        let detail = id(A11y.detailCode, in: app)
-        XCTAssertEqual(detail.value as? String, "Hidden")
-        copy.tap()
-        XCTAssertEqual((detail.value as? String)?.filter(\.isNumber).count, 6)
-        second.buttons["Details"].tap()
-        XCTAssertTrue(app.staticTexts.matching(identifier: "Beta").count >= 2)
-        XCTAssertEqual(detail.value as? String, "Hidden")
-        XCTAssertEqual(copy.label, "Show code")
-    }
-
-    func testLargeTypeEnglish() throws { try checkLargeType("en") }
-    func testLargeTypeRussian() throws { try checkLargeType("ru") }
-
-    private func checkLargeType(_ language: String) throws {
-        guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("Requires iPad grid") }
-        let issuer = language == "ru" ? "Рабочая почта" : "Work mail"
-        let prefix = "engineering.team.account."
-        let names = [prefix + "alice", prefix + "bob"]
-        let app = launchApp(seedPassword: "correct horse battery", accounts: names.map {
-            SeedAccount(name: $0, issuer: issuer, secret: "JBSWY3DPEHPK3PXP", tags: ["Work"])
-        }, biometrics: .success, language: language, accessibilitySize: true)
-        let first = app.otherElements[A11y.row(issuer, names[0])]
-        let second = app.otherElements[A11y.row(issuer, names[1])]
-        XCTAssertTrue(first.waitForExistence(timeout: 12))
-        XCTAssertTrue(second.waitForExistence(timeout: 4))
-        capture("LargeType-" + language)
-        XCTAssertLessThanOrEqual(first.frame.maxY, second.frame.minY)
-        XCTAssertGreaterThan(app.buttons[A11y.sidebarAll].frame.height, 38)
-        XCTAssertTrue(app.staticTexts[names[0]].exists)
-        XCTAssertTrue(app.staticTexts[names[1]].exists)
     }
 
     func testSingleAccountBackupDescription() {
@@ -234,7 +166,6 @@ final class MoreUITests: XCTestCase {
         code.tap()
         app.buttons[A11y.listPreferences].firstMatch.tap()
         XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 4))
-        Thread.sleep(forTimeInterval: 3)
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(code.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Next code"].waitForExistence(timeout: 3))
@@ -274,7 +205,7 @@ final class MoreUITests: XCTestCase {
     }
 
     func testU5HOTP() {
-        let app = unlocked()
+        let app = unlockedWithContextMenu()
         id(A11y.listAdd, in: app).tap()
         let manual = id(A11y.addSheetManual, in: app)
         XCTAssertTrue(manual.waitForExistence(timeout: 5))
@@ -290,8 +221,12 @@ final class MoreUITests: XCTestCase {
         save.tap()
         let row = id(A11y.row("", "hot"), in: app)
         XCTAssertTrue(row.waitForExistence(timeout: 5))
+        let code = app.buttons[A11y.code("", "hot")]
+        let previous = code.value as? String
+        XCTAssertNotNil(previous)
         row.press(forDuration: 1)
         id(A11y.menuNext, in: app).tap()
+        XCTAssertNotEqual(code.value as? String, previous)
     }
 
     func testU6Search() {
@@ -314,11 +249,10 @@ final class MoreUITests: XCTestCase {
         XCTAssertFalse(app.otherElements[A11y.row("Bank", "cara")].exists)
     }
 
-    func testSwipeFavoriteKeepsRowsAndLastAccountClearsSearch() throws {
+    func testSwipeFavoriteAndCopyAtEndOfListKeepRowsStable() throws {
         guard UIDevice.current.userInterfaceIdiom == .phone else { throw XCTSkip("Requires compact list") }
         let accounts = (1...18).map { SeedAccount(name: "Sample \($0)", issuer: "Mail", secret: "JBSWY3DPEHPK3PXP") }
-        let app = launchApp(seedPassword: "correct horse battery", accounts: accounts, biometrics: .success,
-                            simulateInteractions: true)
+        let app = launchApp(seedPassword: "correct horse battery", accounts: accounts, biometrics: .success)
         func row(_ n: Int) -> XCUIElement { app.otherElements[A11y.row("Mail", "Sample \(n)")] }
         XCTAssertTrue(row(4).waitForExistence(timeout: 10))
         capture("FloatingSearch")
@@ -350,15 +284,31 @@ final class MoreUITests: XCTestCase {
         XCTAssertTrue(last.waitForExistence(timeout: 5))
         XCTAssertTrue(last.isHittable)
         XCTAssertLessThanOrEqual(last.frame.maxY, app.buttons[A11y.listAdd].firstMatch.frame.minY)
+        // Keep the tap and geometry checks away from the OTP rollover. A
+        // separate clipboard test verifies what happens at the deadline.
+        let timer = id(A11y.liveCyclePill, in: app)
+        let phase = NSPredicate(format: "value MATCHES %@", "^([5-9]|[12][0-9]|30) s$")
+        let ready = XCTNSPredicateExpectation(predicate: phase, object: timer)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 7), .completed)
         capture("LastRow")
+        let lastPosition = last.frame.minY
+        let toast = app.descendants(matching: .any)[A11y.copiedToast].firstMatch
+        app.buttons[A11y.code("Mail", "Sample 18")].tap()
+        XCTAssertTrue(toast.exists || toast.waitForExistence(timeout: 3))
+        capture("LastRow-Copied")
+        XCTAssertLessThanOrEqual(last.frame.maxY, toast.frame.minY)
+        XCTAssertEqual(last.frame.minY, lastPosition, accuracy: 2)
+        XCTAssertTrue(toast.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(last.frame.minY, lastPosition, accuracy: 2)
     }
 
     func testU7FavoriteAndDelete() {
-        let app = unlocked(accounts: [SeedAccount(name: "alice", issuer: "GitHub", secret: "JBSWY3DPEHPK3PXP")])
+        let app = unlockedWithContextMenu(accounts: [SeedAccount(name: "alice", issuer: "GitHub", secret: "JBSWY3DPEHPK3PXP")])
         let row = id(A11y.row("GitHub", "alice"), in: app)
         row.press(forDuration: 1)
         app.buttons[A11y.menuFavorite].tap()
         row.press(forDuration: 1)
+        XCTAssertEqual(app.buttons[A11y.menuFavorite].label, "Unfavorite")
         app.buttons[A11y.menuDelete].tap()
         app.alerts.buttons["Cancel"].tap()
         XCTAssertTrue(row.exists)
@@ -369,7 +319,7 @@ final class MoreUITests: XCTestCase {
     }
 
     func testU8Edit() {
-        let app = unlocked(accounts: [SeedAccount(name: "alice", issuer: "GitHub", secret: "JBSWY3DPEHPK3PXP")])
+        let app = unlockedWithContextMenu(accounts: [SeedAccount(name: "alice", issuer: "GitHub", secret: "JBSWY3DPEHPK3PXP")])
         id(A11y.row("GitHub", "alice"), in: app).press(forDuration: 1)
         app.buttons[A11y.menuEdit].tap()
         let name = app.textFields[A11y.editName]
@@ -387,7 +337,7 @@ final class MoreUITests: XCTestCase {
     }
 
     func testTagOnlyEditSurvivesReopeningEditor() {
-        let app = unlocked(accounts: [SeedAccount(name: "alice", issuer: "GitHub", secret: "JBSWY3DPEHPK3PXP")])
+        let app = unlockedWithContextMenu(accounts: [SeedAccount(name: "alice", issuer: "GitHub", secret: "JBSWY3DPEHPK3PXP")])
         let row = id(A11y.row("GitHub", "alice"), in: app)
         row.press(forDuration: 1)
         id(A11y.menuEdit, in: app).tap()
@@ -405,18 +355,20 @@ final class MoreUITests: XCTestCase {
     }
 
     func testExhaustedHOTPCounterShowsError() {
-        let app = unlocked(accounts: [SeedAccount(name: "counter", issuer: "Test", secret: "JBSWY3DPEHPK3PXP",
+        let app = unlockedWithContextMenu(accounts: [SeedAccount(name: "counter", issuer: "Test", secret: "JBSWY3DPEHPK3PXP",
                                                   type: "hotp", counter: .max)])
         let row = id(A11y.row("Test", "counter"), in: app)
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         row.press(forDuration: 1)
         id(A11y.menuNext, in: app).tap()
         XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.alerts["Error"].staticTexts["The HOTP counter has reached its limit. There is no next code."].exists)
+        dismissAlert(button: "OK", in: app)
         XCTAssertTrue(row.exists)
     }
 
     func testU9CopyAndU10Hide() {
-        let app = unlocked(accounts: [SeedAccount(name: "alice", issuer: "GitHub", secret: "JBSWY3DPEHPK3PXP",
+        let app = unlockedWithContextMenu(accounts: [SeedAccount(name: "alice", issuer: "GitHub", secret: "JBSWY3DPEHPK3PXP",
                                                   type: "hotp", counter: 1)])
         let code = app.buttons.matching(NSPredicate(format: "identifier IN %@",
                                                      [A11y.code("GitHub", "alice"), A11y.row("GitHub", "alice")])).firstMatch
@@ -433,7 +385,7 @@ final class MoreUITests: XCTestCase {
         let search = app.searchFields.firstMatch
         search.tap()
         search.press(forDuration: 1)
-        let paste = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Paste'")).firstMatch
+        let paste = pasteItem(in: app)
         XCTAssertTrue(paste.waitForExistence(timeout: 5))
         paste.tap()
         let pasted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", digits ?? ""), object: search)
@@ -467,8 +419,11 @@ final class MoreUITests: XCTestCase {
         app.alerts.buttons["OK"].tap()
     }
 
-    func testU13Export() {
-        let app = unlocked(accounts: [SeedAccount(name: "alice", issuer: "GitHub", secret: "JBSWY3DPEHPK3PXP")])
+    func testU13ExportAndRestoreFromFiles() {
+        // RFC 4226 counter 1 gives 287082. Verify the restored value as well as the filename.
+        let account = SeedAccount(name: "alice", issuer: "GitHub", secret: "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+                                  type: "hotp", counter: 1, favorite: true, tags: ["Work"])
+        let app = unlocked(accounts: [account])
         id(A11y.listPreferences, in: app).tap()
         id(A11y.prefsExport, in: app).tap()
         typeSecure("wrong password!!", into: app.secureTextFields[A11y.exportPassword])
@@ -479,37 +434,72 @@ final class MoreUITests: XCTestCase {
         deleteText(in: field, count: "wrong password!!".count)
         typeSecure("correct horse battery", into: field)
         app.buttons[A11y.exportSubmit].tap()
-        saveToLocalFiles(in: app, name: "Open2FA-Export-" + UUID().uuidString)
+        let name = "Open2FA-Export-" + UUID().uuidString
+        saveToLocalFiles(in: app, name: name)
         XCTAssertTrue(app.alerts["Exported!"].waitForExistence(timeout: 10))
+        dismissAlert(button: "OK", in: app)
+        let saved = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Last backup:'")).firstMatch
+        XCTAssertTrue(saved.waitForExistence(timeout: 6))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons[A11y.listAdd].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons[A11y.listBackup].exists)
+        app.terminate()
+
+        // Each launch starts with a new in-memory vault. Only the exported file survives.
+        let restored = launchApp()
+        let restore = restored.buttons[A11y.onboardingRestore]
+        XCTAssertTrue(restore.waitForExistence(timeout: 10))
+        restore.tap()
+        let file = restored.buttons[A11y.onboardingRestoreFile]
+        XCTAssertTrue(file.waitForExistence(timeout: 6))
+        if !file.isHittable { restored.buttons[A11y.onboardingRestoreCloud].swipeUp() }
+        file.tap()
+        typeSecure("correct horse battery", into: restored.secureTextFields[A11y.importPassword])
+        let read = restored.buttons[A11y.importSubmit]
+        scrollTo(read, in: restored)
+        read.tap()
+        chooseLocalFile(name: name, in: restored)
+        let confirm = restored.buttons[A11y.importConfirm]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+        XCTAssertTrue(restored.staticTexts["GitHub (alice)"].exists)
+        XCTAssertTrue(confirm.isEnabled)
+        confirm.tap()
+        XCTAssertTrue(restored.alerts["Open2FA"].waitForExistence(timeout: 10))
+        dismissAlert(button: "OK", in: restored)
+        XCTAssertTrue(restored.alerts.firstMatch.waitForNonExistence(timeout: 3))
+        let code = restored.buttons[A11y.code("GitHub", "alice")]
+        XCTAssertTrue(code.waitForExistence(timeout: 10))
+        XCTAssertEqual(code.value as? String, "2 8 7 0 8 2")
+        XCTAssertTrue(restored.buttons[A11y.filterPill("Work")].exists)
     }
 
     func testSelectTwoFASBackupInFiles() {
-        let fixture = UUID()
-        let app = launchApp(seedPassword: "correct horse battery", twoFASFixture: fixture)
+        let fixture = PickerFixture("""
+        {"services":[
+            {"secret":"MY======","name":"Picker account","otp":{"issuer":"UI fixture","tokenType":"TOTP"}},
+            {"name":"Missing secret","otp":{"issuer":"UI fixture","tokenType":"TOTP"}}
+        ]}
+        """, format: .twoFAS)
+        let app = launchApp(seedPassword: "correct horse battery", document: fixture)
         saveToLocalFiles(in: app)
-        let local = app.descendants(matching: .any)["On My iPhone"].firstMatch
-
         unlock(app)
         id(A11y.listPreferences, in: app).tap()
         id(A11y.prefsImport, in: app).tap()
         id(A11y.importSubmit, in: app).tap()
 
-        let name = "Open2FATest-" + fixture.uuidString
-        let file = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
-        if !file.waitForExistence(timeout: 3) {
-            let browse = app.buttons["Browse"].firstMatch
-            if browse.exists { browse.tap() }
-            if local.waitForExistence(timeout: 3) { local.tap() }
-        }
-        XCTAssertTrue(file.waitForExistence(timeout: 10))
-        file.tap()
+        chooseLocalFile(name: fixture.name, in: app)
         let confirm = app.buttons[A11y.importConfirm]
         XCTAssertTrue(confirm.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["UI fixture (Picker account)"].exists)
+        XCTAssertTrue(app.staticTexts["Row 2 — Missing or invalid secret"].exists)
+        XCTAssertTrue(app.staticTexts["Unreadable accounts — 1"].exists)
+        XCTAssertTrue(app.staticTexts["Skipped accounts — 1"].exists)
+        scrollTo(confirm, in: app)
         confirm.tap()
         dismissAlert(button: "OK", in: app)
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(id(A11y.row("UI fixture", "Picker account"), in: app).waitForExistence(timeout: 10))
+        XCTAssertFalse(id(A11y.row("UI fixture", "Missing secret"), in: app).exists)
     }
 
     func testU14CloudOnboarding() {
@@ -531,7 +521,7 @@ final class MoreUITests: XCTestCase {
         let retry = app.buttons.matching(NSPredicate(format: "label == %@", "Check again"))
         XCTAssertTrue(retry.firstMatch.waitForExistence(timeout: 5))
         XCTAssertEqual(retry.count, 3)
-        let references = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "conflict.details."))
+        let references = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", A11y.conflictDetailsPrefix))
         XCTAssertEqual(Set(references.allElementsBoundByIndex.map(\.label)).count, 3)
         XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "Couldn’t verify the iCloud copy")).count, 1)
         XCTAssertFalse(app.buttons["Use iCloud copy"].exists)
@@ -540,7 +530,11 @@ final class MoreUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Checked again. Sync is still paused."].waitForExistence(timeout: 5))
         XCTAssertEqual(retry.count, 3)
         capture("Unverified")
-        XCTAssertTrue(app.buttons["conflict.shortcutsID"].exists)
+        let shortcut = app.buttons[A11y.conflictShortcutsID]
+        XCTAssertTrue(shortcut.exists)
+        scrollTo(shortcut, in: app)
+        shortcut.tap()
+        XCTAssertTrue(shortcut.label.contains("Copied"))
         app.buttons["Postpone on this device"].tap()
         XCTAssertTrue(app.buttons["Review now"].waitForExistence(timeout: 4))
         XCTAssertEqual(retry.count, 2)
@@ -555,7 +549,7 @@ final class MoreUITests: XCTestCase {
         let banner = app.buttons[A11y.cloudReview]
         XCTAssertTrue(banner.waitForExistence(timeout: 10))
         banner.tap()
-        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'conflict.details.'"))
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", A11y.conflictDetailsPrefix))
         let named = rows.matching(NSPredicate(format: "label CONTAINS 'GitHub'")).firstMatch
         XCTAssertTrue(named.waitForExistence(timeout: 5))
         named.tap()
@@ -619,6 +613,12 @@ final class MoreUITests: XCTestCase {
         XCTAssertTrue(app.otherElements[A11y.row("GitHub", "alice")].waitForExistence(timeout: 3))
         XCTAssertTrue(app.otherElements[A11y.row("Mail", "bob")].exists)
         XCTAssertFalse(app.otherElements[A11y.row("Bank", "cara")].exists)
+        XCTAssertTrue(workPill.isSelected)
+        workPill.tap()
+        XCTAssertTrue(app.otherElements[A11y.row("Bank", "cara")].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons[A11y.filterAll].isSelected)
+        workPill.tap()
+        XCTAssertTrue(app.otherElements[A11y.row("Bank", "cara")].waitForNonExistence(timeout: 3))
 
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 5))
@@ -628,7 +628,10 @@ final class MoreUITests: XCTestCase {
         XCTAssertFalse(app.otherElements[A11y.row("GitHub", "alice")].exists)
 
         let clear = app.buttons["Clear search"]
-        if clear.exists { clear.tap() }
+        XCTAssertTrue(clear.waitForExistence(timeout: 3))
+        clear.tap()
+        XCTAssertTrue(app.otherElements[A11y.row("GitHub", "alice")].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.otherElements[A11y.row("Bank", "cara")].exists)
         app.buttons[A11y.filterAll].tap()
         XCTAssertTrue(app.otherElements[A11y.row("Bank", "cara")].waitForExistence(timeout: 3))
     }
@@ -644,7 +647,7 @@ final class MoreUITests: XCTestCase {
     }
 
     func testAccountDetailMetadataPinAndDelete() {
-        let app = unlocked(accounts: [
+        let app = unlockedWithContextMenu(accounts: [
             SeedAccount(name: "alice", issuer: "GitHub", secret: "JBSWY3DPEHPK3PXP", tags: ["Work"])
         ])
         let row = id(A11y.row("GitHub", "alice"), in: app)
@@ -684,7 +687,7 @@ final class MoreUITests: XCTestCase {
     }
 
     func testTransferQRAfterReauth() {
-        let app = unlocked(accounts: [
+        let app = unlockedWithContextMenu(accounts: [
             SeedAccount(name: "alice", issuer: "GitHub", secret: "JBSWY3DPEHPK3PXP")
         ])
         let row = id(A11y.row("GitHub", "alice"), in: app)
@@ -726,32 +729,18 @@ final class MoreUITests: XCTestCase {
         steam.tap()
         scrollTo(preview, in: app)
         XCTAssertTrue(preview.waitForExistence(timeout: 5))
+        app.buttons[A11y.addSubmit].tap()
+        let code = app.buttons[A11y.code("", "gamer")]
+        XCTAssertTrue(code.waitForExistence(timeout: 5))
+        XCTAssertEqual((code.value as? String)?.filter { !$0.isWhitespace }.count, 5)
     }
 
-    func testIPadSplitViewSidebarNavigation() throws {
-        guard UIDevice.current.userInterfaceIdiom == .pad else {
-            throw XCTSkip("Split workspace sidebar test runs on iPad")
-        }
-        let app = unlocked(accounts: [
-            SeedAccount(name: "alice", issuer: "GitHub", secret: "JBSWY3DPEHPK3PXP", favorite: true, tags: ["Work"]),
-            SeedAccount(name: "bob", issuer: "Mail", secret: "JBSWY3DPEHPK3PXP", tags: ["Personal"])
-        ])
-        XCTAssertTrue(app.buttons[A11y.sidebarAll].waitForExistence(timeout: 5))
-        app.buttons[A11y.sidebarPinned].tap()
-        XCTAssertTrue(app.otherElements[A11y.row("GitHub", "alice")].waitForExistence(timeout: 3))
-        XCTAssertFalse(app.otherElements[A11y.row("Mail", "bob")].exists)
-
-        app.buttons[A11y.sidebarTag("Personal")].tap()
-        XCTAssertTrue(app.otherElements[A11y.row("Mail", "bob")].waitForExistence(timeout: 3))
-        XCTAssertFalse(app.otherElements[A11y.row("GitHub", "alice")].exists)
-
-        app.buttons[A11y.sidebarAll].tap()
-        app.buttons[A11y.toggleInspector].tap()
-        XCTAssertTrue(app.buttons[A11y.detailCopy].waitForExistence(timeout: 5))
+    private func unlockedWithContextMenu(accounts: [SeedAccount] = []) -> XCUIApplication {
+        unlocked(accounts: accounts, staticMenus: true)
     }
 
-    private func unlocked(accounts: [SeedAccount] = [], cloud: CloudMode = .off) -> XCUIApplication {
-        let app = launchApp(seedPassword: "correct horse battery", accounts: accounts, cloud: cloud)
+    private func unlocked(accounts: [SeedAccount] = [], cloud: CloudMode = .off, staticMenus: Bool = false) -> XCUIApplication {
+        let app = launchApp(seedPassword: "correct horse battery", accounts: accounts, cloud: cloud, staticMenus: staticMenus)
         unlock(app)
         return app
     }
@@ -764,37 +753,5 @@ final class MoreUITests: XCTestCase {
         app.buttons[A11y.loginSubmit].tap()
         XCTAssertTrue(app.buttons[A11y.listAdd].firstMatch.waitForExistence(timeout: 20))
     }
-
-    private func saveToLocalFiles(in app: XCUIApplication, name: String? = nil) {
-        let save = app.buttons["Save"]
-        XCTAssertTrue(save.waitForExistence(timeout: 20))
-        if !app.navigationBars["On My iPhone"].exists {
-            let local = app.descendants(matching: .any)["On My iPhone"].firstMatch
-            if !local.exists { app.navigationBars.buttons.element(boundBy: 0).tap() }
-            XCTAssertTrue(local.waitForExistence(timeout: 5))
-            local.tap()
-        }
-        let filename = app.textFields.firstMatch
-        if let name, filename.exists, filename.isHittable {
-            filename.tap()
-            filename.typeKey("a", modifierFlags: .command)
-            filename.typeText(name)
-        }
-        XCTAssertTrue(save.waitForExistence(timeout: 10))
-        save.tap()
-        if name != nil {
-            let keepBoth = app.buttons["Keep Both"]
-            if keepBoth.waitForExistence(timeout: 5) { keepBoth.tap() }
-        }
-    }
-
-    private func leaveAndReturn(_ app: XCUIApplication) {
-        XCUIDevice.shared.press(.home)
-        let background = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            app.state == .runningBackground || app.state == .runningBackgroundSuspended
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [background], timeout: 10), .completed)
-        app.activate()
-        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
-    }
 }
+#endif

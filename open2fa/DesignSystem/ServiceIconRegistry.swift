@@ -1,4 +1,4 @@
-import Foundation
+import UIKit
 
 /// Offline icon and monogram registry for service badges.
 /// Never performs network requests.
@@ -46,7 +46,11 @@ enum ServiceIconRegistry: Sendable {
             if let entry = entry(forID: custom) {
                 return .symbol(entry.symbolName)
             }
-            return .symbol(custom)
+            // A backup may refer to a symbol added in a newer OS. Keep the
+            // stored value, but use the automatic badge until it can render.
+            if UIImage(systemName: custom) != nil {
+                return .symbol(custom)
+            }
         }
 
         let normalizedIssuer = issuer.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()

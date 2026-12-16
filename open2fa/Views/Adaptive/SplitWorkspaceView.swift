@@ -25,10 +25,12 @@ struct SplitWorkspaceView: View {
     }
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.verticalSizeClass) private var verticalSize
     @Environment(AppModel.self) private var app
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let layout: Layout
+    @FocusState.Binding var isSearchFocused: Bool
+    let sheetPresented: Bool
     let banners: VaultBannersView?
     let onAdd: () -> Void
     let onOpenSettings: () -> Void
@@ -39,12 +41,19 @@ struct SplitWorkspaceView: View {
     let onRequestDelete: (AccountCurrentCode) -> Void
 
     @State private var selectedID: String?
+    @State private var closingInspectorID: String?
     @State private var showInspector = false
     @State private var copiedID: String?
     @State private var toastExpiry: Date?
     @State private var copiedClearTask: Task<Void, Never>?
     @State private var toastClearTask: Task<Void, Never>?
-    @FocusState private var isSearchFocused: Bool
+
+    private var inspectorPresentation: Binding<Bool> {
+        // On a landscape phone UIKit tries to turn the inspector into a sheet
+        // on rotation. Hide the column under a full-screen presentation, keeping
+        // the selection and visibility for dismissal in the same orientation.
+        verticalSize == .compact && sheetPresented ? .constant(false) : $showInspector
+    }
 
     private var visibleCodes: [AccountCurrentCode] {
         app.codes.visible()
@@ -84,29 +93,39 @@ struct SplitWorkspaceView: View {
             }
         }
         .background(CalmColor.canvas.ignoresSafeArea())
-        .inspector(isPresented: $showInspector) {
+        .inspector(isPresented: inspectorPresentation) {
             inspectorContent
                 .inspectorColumnWidth(min: 300, ideal: 340, max: 400)
+                .onDisappear { closingInspectorID = nil }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .focusSearchRequested)) { _ in
-            isSearchFocused = true
+        .onChange(of: visibleCodes.map(\.id)) { _, visibleIDs in
+            guard let selectedID, !visibleIDs.contains(selectedID) else { return }
+            // Clear the selection for shortcuts now, but don't replace a sliding
+            // column with the empty inspector while it is still on screen.
+            if showInspector { closingInspectorID = selectedID }
+            self.selectedID = nil
+            showInspector = false
         }
         .onReceive(NotificationCenter.default.publisher(for: .toggleInspectorRequested)) { _ in
+            guard !sheetPresented else { return }
             toggleInspector()
         }
         .onReceive(NotificationCenter.default.publisher(for: .selectAllAccountsRequested)) { _ in
+            guard !sheetPresented else { return }
             app.codes.showFavoritesOnly = false
             app.codes.selectedTag = nil
         }
         .onReceive(NotificationCenter.default.publisher(for: .selectPinnedAccountsRequested)) { _ in
+            guard !sheetPresented else { return }
             app.codes.showFavoritesOnly = true
             app.codes.selectedTag = nil
         }
         .onKeyPress(.return) {
-            guard copySelectedOrSingle() else { return .ignored }
+            guard !sheetPresented, copySelectedOrSingle() else { return .ignored }
             return .handled
         }
         .onKeyPress(.escape) {
+            guard !sheetPresented else { return .ignored }
             if !app.codes.query.isEmpty {
                 app.codes.query = ""
                 return .handled
@@ -118,10 +137,13 @@ struct SplitWorkspaceView: View {
             return .ignored
         }
         .background {
-            Button("Copy code") { _ = copySelectedOrSingle() }
-                .keyboardShortcut("c", modifiers: .command)
-                .disabled(isSearchFocused || (selectedID == nil && visibleCodes.count != 1))
-                .hidden()
+            // While editing, leave ⌘C to the text field. Even a disabled
+            // shortcut can compete with the responder chain on iPad.
+            if !isSearchFocused, !sheetPresented, selectedID != nil || visibleCodes.count == 1 {
+                Button("Copy code") { _ = copySelectedOrSingle() }
+                    .keyboardShortcut("c", modifiers: .command)
+                    .hidden()
+            }
         }
         .onDisappear {
             copiedClearTask?.cancel()
@@ -133,27 +155,29 @@ struct SplitWorkspaceView: View {
         }
     }
 
+    // On a landscape phone a floating strip can cover the next account.
+    // Keep the commands in the toolbar without occupying a row in the grid.
+    private var shortcutsInToolbar: Bool {
+        layout == .ipad && (verticalSize == .compact || typeSize.isAccessibilitySize)
+    }
+
     private func workspaceMain(showCompactSettingsButton: Bool, width: CGFloat) -> some View {
         let list = app.codes.presentation
         return VStack(spacing: 0) {
             workspaceToolbar(showCompactSettingsButton: showCompactSettingsButton, countdown: list.countdown,
                              stacked: typeSize.isAccessibilitySize || width < 510)
 
-            ZStack(alignment: .bottom) {
-                gridScrollView(list, sidebarHidden: showCompactSettingsButton)
-
-                VStack(spacing: 10) {
-                    if let toastExpiry {
-                        CalmToastView(expiresAt: toastExpiry)
-                            .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-                    }
-
-                    if layout == .ipad && !typeSize.isAccessibilitySize {
-                        shortcutHints(.ipadCapsule)
+            gridScrollView(list, sidebarHidden: showCompactSettingsButton)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    VStack(spacing: 10) {
+                        if list.state == .populated || toastExpiry != nil {
+                            CalmToastView(expiresAt: toastExpiry)
+                        }
+                        if layout == .ipad && !shortcutsInToolbar {
+                            shortcutHints(.ipadCapsule)
+                        }
                     }
                 }
-                .animation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.3, dampingFraction: 0.82), value: toastExpiry != nil)
-            }
 
             if layout == .mac {
                 shortcutHints(.macFooter)
@@ -174,6 +198,7 @@ struct SplitWorkspaceView: View {
     }
 
     private func workspaceToolbar(showCompactSettingsButton: Bool, countdown: CodesListModel.Countdown, stacked: Bool) -> some View {
+        let size: CGFloat = layout == .ipad ? CalmLayout.minTapTarget : 38
         let bar = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
         return bar {
             Text(workspaceTitle)
@@ -197,7 +222,7 @@ struct SplitWorkspaceView: View {
                         Image(systemName: "plus")
                             .font(.system(size: 17, weight: .semibold))
                     }
-                    .buttonStyle(.calmCircleGlass(size: 38))
+                    .buttonStyle(.calmCircleGlass(size: size))
                     .accessibilityIdentifier(AccessibilityID.listAdd)
                     .accessibilityLabel(String(localized: "Add Account"))
 
@@ -205,12 +230,13 @@ struct SplitWorkspaceView: View {
                         Image(systemName: "sidebar.right")
                             .font(.system(size: 16, weight: .medium))
                     }
-                    .buttonStyle(.calmCircleGlass(size: 38))
+                    .buttonStyle(.calmCircleGlass(size: size))
                     .accessibilityIdentifier(AccessibilityID.toggleInspector)
                     .accessibilityLabel(String(localized: "Inspector"))
 
-                    if typeSize.isAccessibilitySize && layout == .ipad {
+                    if shortcutsInToolbar {
                         shortcutHints(.ipadCapsule)
+                            .frame(width: 48)
                     }
 
                     if showCompactSettingsButton {
@@ -218,7 +244,7 @@ struct SplitWorkspaceView: View {
                             Image(systemName: "gearshape")
                                 .font(.system(size: 16, weight: .medium))
                         }
-                        .buttonStyle(.calmCircleGlass(size: 38))
+                        .buttonStyle(.calmCircleGlass(size: size))
                         .accessibilityIdentifier(AccessibilityID.listPreferences)
                         .accessibilityLabel(String(localized: "Settings"))
                     }
@@ -233,7 +259,8 @@ struct SplitWorkspaceView: View {
     }
 
     private var toolbarSearchField: some View {
-        HStack(spacing: 8) {
+        let touchSize: CGFloat? = layout == .ipad ? CalmLayout.minTapTarget : nil
+        return HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(CalmColor.secondary)
@@ -241,6 +268,10 @@ struct SplitWorkspaceView: View {
 
             TextField(String(localized: "Search"), text: queryBinding)
                 .font(.subheadline)
+                .frame(minHeight: touchSize)
+                .fixedSize(horizontal: false, vertical: true)
+                .contentShape(Rectangle())
+                .simultaneousGesture(TapGesture().onEnded { isSearchFocused = true })
                 .foregroundStyle(CalmColor.ink)
                 .focused($isSearchFocused)
                 .textInputAutocapitalization(.never)
@@ -255,6 +286,8 @@ struct SplitWorkspaceView: View {
                     Image(systemName: "xmark.circle.fill")
                         .font(.caption)
                         .foregroundStyle(CalmColor.secondary)
+                        .frame(width: touchSize, height: touchSize)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(String(localized: "Clear search"))
@@ -266,7 +299,7 @@ struct SplitWorkspaceView: View {
         }
         .padding(.horizontal, 12)
         .frame(minWidth: 130, idealWidth: layout == .ipad ? 220 : 200, maxWidth: typeSize.isAccessibilitySize ? .infinity : (layout == .ipad ? 220 : 200))
-        .padding(.vertical, 4)
+        .padding(.vertical, layout == .ipad ? 0 : 4)
         .frame(minHeight: 38)
         .calmGlassCapsule(interactive: true)
     }
@@ -290,7 +323,7 @@ struct SplitWorkspaceView: View {
                         }
                     }
                     .padding(.horizontal, 20)
-                    .padding(.bottom, layout == .ipad ? 72 : 24)
+                    .padding(.bottom, 24)
                 }
             }
             .padding(.top, 4)
@@ -383,10 +416,14 @@ struct SplitWorkspaceView: View {
 
     @ViewBuilder
     private var inspectorContent: some View {
-        if let id = selectedID, app.codes.codes.contains(where: { $0.id == id }) {
+        if let id = selectedID ?? (showInspector ? nil : closingInspectorID) {
             NavigationStack {
-                AccountDetailView(accountID: id, embeddedInInspector: true)
+                // The inspector disappears in compact width. The same parent
+                // that presents the card editor must own this draft as well.
+                AccountDetailView(accountID: id, editFromInspector: onEdit)
             }
+            .allowsHitTesting(selectedID != nil)
+            .accessibilityHidden(selectedID == nil)
         } else {
             ContentUnavailableView(
                 "Select an account",

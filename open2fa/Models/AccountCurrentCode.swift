@@ -17,6 +17,8 @@ struct AccountCurrentCode: Identifiable, Hashable, Sendable {
     /// Empty when the OTP parameters or time do not yield a code.
     let currentCode: String?
     let creation_date: Date
+    /// Keep the user's TOTP setting even while Steam uses its fixed 30-second clock.
+    let configuredPeriod: Int
     var period: Int = 30
     var digits: Int = 6
     var algorithm: OTPHashAlgorithm = .sha1
@@ -52,6 +54,7 @@ extension AccountCurrentCode {
         self.issuer = accountData.issuer
         self.creation_date = accountData.creation_date
         self.currentCode = currentCode
+        self.configuredPeriod = accountData.period
         self.period = accountData.effectivePeriod
         self.digits = accountData.digits
         self.algorithm = accountData.algorithm

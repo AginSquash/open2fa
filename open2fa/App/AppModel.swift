@@ -27,8 +27,12 @@ final class AppModel {
         pendingImportURL = url
     }
 
+    var isVaultReady: Bool {
+        phase == .unlocked && codes.isActive && codes.hasLoadedSnapshot
+    }
+
     var canPresentBackup: Bool {
-        pendingImportURL != nil && (phase == .onboarding || (phase == .unlocked && codes.isActive))
+        pendingImportURL != nil && (phase == .onboarding || isVaultReady)
     }
     var cloudConnectionMessage: String?
     var vaultNotice: String?
@@ -302,7 +306,10 @@ final class AppModel {
     private func open(_ session: VaultSession) -> AccountRepository {
         presentationGeneration = UUID()
         repository?.close()
-        let repository = AccountRepository(storage: dependencies.storage, onReadFailure: { [weak self] in
+        codes.wipe()
+        let repository = AccountRepository(storage: dependencies.storage,
+                                           afterDecryption: dependencies.afterAccountDecryption,
+                                           onReadFailure: { [weak self] in
             self?.recoverFromReadFailure()
         })
         self.repository = repository
@@ -334,7 +341,10 @@ final class AppModel {
         } catch {
             throw VaultUnlockError.needsRecovery
         }
-        guard self.repository === repository, repository.generation == operation, codes.isActive else { return nil }
+        // A refresh already in flight will publish its own snapshot. An empty
+        // cache before that point says nothing about the contents of the vault.
+        guard self.repository === repository, repository.generation == operation, codes.isActive,
+              repository.hasFullSnapshot else { return nil }
         codes.apply(repository)
         return rows
     }
@@ -373,19 +383,28 @@ final class AppModel {
         guard let owner = repository else { lock(); return }
         let epoch = owner.generation
         Task {
-            if dependencies.preferences.get(key: .cloudSync) {
-                await dependencies.sync.startVerified(pull: true)
-            }
+            // Use the same order as a fresh unlock. Offline or slow iCloud
+            // verification must not hide an already accessible local vault.
             guard self.repository === owner, owner.generation == epoch, owner.activeSession != nil, codes.isActive else { return }
             do { try await reload() }
-            catch { if self.repository === owner, owner.generation == epoch { recoverFromReadFailure() } }
+            catch {
+                if self.repository === owner, owner.generation == epoch { recoverFromReadFailure() }
+                return
+            }
+            guard self.repository === owner, owner.generation == epoch, owner.activeSession != nil,
+                  codes.isActive, dependencies.preferences.get(key: .cloudSync) else { return }
+            await dependencies.sync.startVerified(pull: true)
         }
         startTimer()
     }
 
     private func startTimer() {
         guard timer?.isValid != true else { return }
-        let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+        // Keep the existing four checks per second, including one at the instant
+        // the countdown rolls over, regardless of when the user unlocked.
+        let interval: TimeInterval = 0.25
+        let first = Date(timeIntervalSince1970: ceil(Date.now.timeIntervalSince1970 / interval) * interval)
+        let timer = Timer(fire: first, interval: interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.settings?.refreshBackupDeadline()
                 self?.codes.rebuild()

@@ -131,7 +131,7 @@ final class StartupTests: AppTestCase {
                             clock: env.dependencies.clock, cloud: env.cloud, biometrics: env.biometrics, extensionFolder: env.folder)
     }
 
-    func testDiskFailureDoesNotResetKeychainAndStartupCanRetryOnSameGraph() throws {
+    func testDiskFailureDoesNotResetKeychainAndStartupCanRetryOnSameGraph() async throws {
         let parent = env.folder.appendingPathComponent("temporarily-unavailable")
         try Data().write(to: parent)
         let url = parent.appendingPathComponent("vault.store")
@@ -158,11 +158,17 @@ final class StartupTests: AppTestCase {
         let app = AppModel(dependencies: graph)
         let login = LoginViewModel(app: app)
         XCTAssertTrue(login.needsRecovery)
+        login.cloudSyncAvailable = false
         login.retryStartup()
         XCTAssertEqual(app.phase, .onboarding)
         XCTAssertTrue(login.isFirstRun)
         XCTAssertFalse(login.needsRecovery)
         XCTAssertNil(try env.keychain.getSalt())
+
+        // Retrying starts the initial cloud lookup. It checks the local vault
+        // again on completion. Keep the disk store alive until then.
+        await waitUntil { login.cloudSyncAvailable }
+        XCTAssertFalse(login.showCloudLoadedAlert)
 
         try env.keychain.setSalt(salt: "after-start")
         graph.bootstrap()

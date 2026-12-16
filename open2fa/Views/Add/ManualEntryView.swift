@@ -11,10 +11,12 @@ struct ManualEntryView: View {
         var id: String { rawValue }
     }
 
+    @Environment(\.calmReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
 
-    var onSaved: () -> Void = {}
+    var onSaved: (() -> Void)?
 
     @State private var entryKind: EntryKind = .totp
     @State private var issuer = ""
@@ -40,10 +42,12 @@ struct ManualEntryView: View {
     }
 
     private var parsedTags: [String] {
-        tagsText
-            .split(separator: ",")
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
+        CodesListModel.uniqueTags(tagsText.components(separatedBy: ","))
+    }
+
+    private var counterValue: UInt? {
+        let trimmed = counterText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return entryKind != .hotp || trimmed.isEmpty ? 0 : UInt(trimmed)
     }
 
     private var previewAccount: AccountData? {
@@ -51,7 +55,7 @@ struct ManualEntryView: View {
         guard !cleanedSecret.isEmpty, let decoded = cleanedSecret.base32DecodedData, !decoded.isEmpty else {
             return nil
         }
-        let counter = entryKind == .hotp ? (UInt(counterText) ?? 0) : 0
+        guard let counter = counterValue else { return nil }
         let account = AccountData(
             type: otpType,
             name: name.isEmpty ? "Preview" : name,
@@ -72,26 +76,17 @@ struct ManualEntryView: View {
     }
 
     var body: some View {
-        ZStack {
-            CalmColor.canvas.ignoresSafeArea()
-
-            ScrollView {
-                VStack(spacing: CalmLayout.sectionSpacing) {
-                    typeSelector
-                    fieldsCard
-                    if entryKind == .hotp {
-                        hotpCounterCard
-                    }
-                    optionsCard
-                    if let previewAccount {
-                        livePreviewBar(for: previewAccount)
-                    }
-                    saveButton
-                }
-                .padding(.horizontal, CalmLayout.screenHorizontalPadding)
-                .padding(.top, 12)
-                .padding(.bottom, 32)
+        CalmAccountForm { narrow in
+            typeSelector
+            fieldsCard(narrow: narrow)
+            if entryKind == .hotp {
+                hotpCounterCard
             }
+            optionsCard
+            if let previewAccount {
+                livePreviewBar(for: previewAccount, narrow: narrow)
+            }
+            saveButton
         }
         .navigationTitle("Manual entry")
         .navigationBarTitleDisplayMode(.inline)
@@ -100,6 +95,7 @@ struct ManualEntryView: View {
                 Button("Add", action: save)
                     .font(.body.weight(.semibold))
                     .disabled(!canSave)
+                    .accessibilityIdentifier(AccessibilityID.addSubmit)
             }
         }
         .tint(CalmColor.ink)
@@ -112,7 +108,11 @@ struct ManualEntryView: View {
     }
 
     private var typeSelector: some View {
-        HStack(spacing: 4) {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 4))
+        let container = RoundedRectangle(cornerRadius: typeSize.isAccessibilitySize ? 22 : 26, style: .continuous)
+        return layout {
             ForEach(EntryKind.allCases) { kind in
                 let isSelected = entryKind == kind
                 Button {
@@ -121,27 +121,31 @@ struct ManualEntryView: View {
                     Text(kind.rawValue)
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(isSelected ? CalmColor.inkOnPrimary : CalmColor.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 36)
+                        .padding(.vertical, 4)
+                        .frame(minHeight: CalmLayout.minTapTarget)
                         .background(isSelected ? CalmColor.ink : Color.clear, in: Capsule())
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
         .padding(4)
-        .background(CalmColor.surface, in: Capsule())
-        .overlay(Capsule().strokeBorder(CalmColor.surfaceBorder, lineWidth: 1))
+        .background(CalmColor.surface, in: container)
+        .overlay(container.strokeBorder(CalmColor.surfaceBorder, lineWidth: 1))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AccessibilityID.addType)
     }
 
-    private var fieldsCard: some View {
-        CalmCard(contentPadding: EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0)) {
-            fieldRow(label: "Service") {
+    private func fieldsCard(narrow: Bool) -> some View {
+        let inset: CGFloat = narrow ? 4 : 6
+        return CalmCard(contentPadding: EdgeInsets(top: inset, leading: 0, bottom: inset, trailing: 0)) {
+            CalmFieldRow(title: "Service", focus: $field, value: .issuer) {
                 TextField("Issuer", text: $issuer)
                     .font(.body)
                     .foregroundStyle(CalmColor.ink)
-                    .focused($field, equals: .issuer)
                     .submitLabel(.next)
                     .onSubmit { field = .name }
                     .accessibilityIdentifier(AccessibilityID.addIssuer)
@@ -149,11 +153,10 @@ struct ManualEntryView: View {
 
             CalmDivider(leadingInset: 16, trailingInset: 16)
 
-            fieldRow(label: "Account") {
+            CalmFieldRow(title: "Account", focus: $field, value: .name) {
                 TextField("Name", text: $name)
                     .font(.body)
                     .foregroundStyle(CalmColor.ink)
-                    .focused($field, equals: .name)
                     .submitLabel(.next)
                     .onSubmit { field = .secret }
                     .accessibilityIdentifier(AccessibilityID.addName)
@@ -162,46 +165,55 @@ struct ManualEntryView: View {
             CalmDivider(leadingInset: 16, trailingInset: 16)
 
             VStack(alignment: .leading, spacing: 6) {
-                HStack {
+                let layout = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                    : AnyLayout(HStackLayout())
+                layout {
                     Text("Secret key (Base32)")
                         .font(.caption.weight(.medium))
                         .foregroundStyle(CalmColor.secondary)
-                    Spacer()
-                    Button("Paste") {
-                        pasteSecret()
+                    if !typeSize.isAccessibilitySize { Spacer() }
+                    Button(action: pasteSecret) {
+                        Text("Paste")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(CalmColor.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .frame(minHeight: 26)
+                            .background(CalmColor.surfaceSubtle, in: Capsule())
+                            .frame(minHeight: CalmLayout.minTapTarget)
+                            .contentShape(Rectangle())
                     }
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(CalmColor.ink)
-                    .padding(.horizontal, 10)
-                    .frame(height: 26)
-                    .background(CalmColor.surfaceSubtle, in: Capsule())
                     .buttonStyle(.plain)
                     .accessibilityIdentifier(AccessibilityID.addPaste)
                 }
 
                 TextField("JBSW Y3DP EHPK 3PXP", text: $secret)
                     .font(CalmTypography.monospaceSecret)
+                    .accessibilityLabel("Secret key (Base32)")
                     .foregroundStyle(CalmColor.ink)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.characters)
                     .focused($field, equals: .secret)
+                    .frame(minHeight: CalmLayout.minTapTarget)
+                    .contentShape(Rectangle())
                     .submitLabel(.done)
                     .onSubmit(save)
                     .accessibilityIdentifier(AccessibilityID.addSecret)
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+            .padding(.vertical, narrow ? 6 : 10)
         }
     }
 
     private var hotpCounterCard: some View {
         CalmCard(contentPadding: EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0)) {
-            fieldRow(label: "Counter") {
+            CalmFieldRow(title: "Counter", focus: $field, value: .counter) {
                 TextField("0", text: $counterText)
                     .font(.body.monospacedDigit())
                     .foregroundStyle(CalmColor.ink)
                     .keyboardType(.numberPad)
-                    .focused($field, equals: .counter)
                     .accessibilityIdentifier(AccessibilityID.addCounter)
             }
         }
@@ -272,9 +284,13 @@ struct ManualEntryView: View {
         }
     }
 
-    private func livePreviewBar(for account: AccountData) -> some View {
-        CalmCard(contentPadding: EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16)) {
-            HStack(spacing: 12) {
+    private func livePreviewBar(for account: AccountData, narrow: Bool) -> some View {
+        let inset: CGFloat = narrow ? 8 : 12
+        return CalmCard(contentPadding: EdgeInsets(top: inset, leading: 16, bottom: inset, trailing: 16)) {
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                : AnyLayout(HStackLayout(spacing: 12))
+            layout {
                 if account.type == .TOTP || account.steam {
                     LiveCyclePill(period: account.effectivePeriod, size: .detail)
                 } else {
@@ -282,7 +298,7 @@ struct ManualEntryView: View {
                         .font(CalmTypography.cyclePill)
                         .foregroundStyle(CalmColor.secondary)
                         .padding(.horizontal, 10)
-                        .frame(height: 28)
+                        .frame(minHeight: 28)
                         .background(CalmColor.surfaceSubtle, in: Capsule())
                 }
 
@@ -290,17 +306,20 @@ struct ManualEntryView: View {
                     Text("Live preview")
                         .font(.caption.weight(.medium))
                         .foregroundStyle(CalmColor.secondary)
-                    TimelineView(.periodic(from: .now, by: 1.0)) { context in
+                    TimelineView(CycleClockState.schedule()) { context in
                         let raw = account.code(at: context.date)
                         Text(CodeFormatter.display(raw, isSteam: account.steam))
                             .font(CalmTypography.rowCode)
                             .foregroundStyle(CalmColor.ink)
-                            .contentTransition(.numericText())
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            .contentTransition(reduceMotion ? .identity : .numericText())
                     }
                 }
 
-                Spacer()
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(AccessibilityID.addLivePreview)
@@ -309,23 +328,13 @@ struct ManualEntryView: View {
     private var saveButton: some View {
         Button("Save", action: save)
             .buttonStyle(.calmPrimary)
+            .disabled(!canSave)
             .accessibilityIdentifier(AccessibilityID.addSave)
             .keyboardShortcut(.defaultAction)
     }
 
-    private func fieldRow<Content: View>(label: LocalizedStringKey, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(CalmColor.secondary)
-            content()
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-    }
-
     private func pasteSecret() {
-        guard let raw = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines),
+        guard let raw = UIPasteboard.accountImport.string?.trimmingCharacters(in: .whitespacesAndNewlines),
               !raw.isEmpty else {
             errorMessage = String(localized: "Nothing to paste")
             return
@@ -334,7 +343,9 @@ struct ManualEntryView: View {
             issuer = parsed.issuer
             name = parsed.name
             secret = parsed.secret
-            digits = parsed.digits
+            // Steam always previews five characters. The numeric picker that
+            // reappears when the user selects TOTP or HOTP starts at six.
+            digits = parsed.steam && parsed.digits == 5 ? 6 : parsed.digits
             period = parsed.period
             algorithm = parsed.algorithm
             if parsed.steam {
@@ -357,19 +368,7 @@ struct ManualEntryView: View {
         }
         do {
             guard let editor = app.editor else { throw AccountEditorError.locked }
-            let counterValue: UInt
-            if entryKind == .hotp {
-                let rawCounter = counterText.trimmingCharacters(in: .whitespacesAndNewlines)
-                if rawCounter.isEmpty {
-                    counterValue = 0
-                } else if let parsedCounter = UInt(rawCounter) {
-                    counterValue = parsedCounter
-                } else {
-                    throw OTPAuthURL.ParseError.invalidParameter("counter")
-                }
-            } else {
-                counterValue = 0
-            }
+            guard let counterValue else { throw OTPAuthURL.ParseError.invalidParameter("counter") }
 
             try editor.add(
                 name: name,
@@ -383,8 +382,7 @@ struct ManualEntryView: View {
                 steam: isSteam,
                 tags: parsedTags
             )
-            onSaved()
-            dismiss()
+            if let onSaved { onSaved() } else { dismiss() }
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }

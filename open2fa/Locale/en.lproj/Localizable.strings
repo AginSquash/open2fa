@@ -8,6 +8,8 @@
 
 /// PasswordEnteredView
 "Open2FA" = "Open2FA";
+"Opening photo…" = "Opening photo…";
+"Opening vault…" = "Opening vault…";
 "For start using Open2FA, create a password" = "For start using Open2FA, create a password";
 "by Vlad Vrublevsky" = "by Vlad Vrublevsky";
 "Create" = "Create";
@@ -105,6 +107,7 @@
 "Your secret code" = "Your secret code";
 "Code" = "Code";
 "Name cannot be empty" = "Name cannot be empty";
+"The HOTP counter has reached its limit. There is no next code." = "The HOTP counter has reached its limit. There is no next code.";
 "Save" = "Save";
 "Adding new Account" = "Adding new Account";
 "Error!" = "Error!";
@@ -175,6 +178,7 @@
 "Enter your password once to upgrade encryption" = "Enter your password once to upgrade encryption";
 "iCloud is unreachable. Connect to the internet to continue." = "iCloud is unreachable. Connect to the internet to continue.";
 "Another device changed the password first. Try again." = "Another device changed the password first. Try again.";
+"The iCloud vault changed. Choose Restore again to load the latest version." = "The iCloud vault changed. Choose Restore again to load the latest version.";
 "Add Account" = "Add Account";
 "Find" = "Find";
 "Lock Open2FA" = "Lock Open2FA";
@@ -190,6 +194,7 @@
 "No QR code found in the image" = "No QR code found in the image";
 "The vault is locked" = "The vault is locked";
 "Incorrect secret" = "Incorrect secret";
+"Not enough space to save changes. Free up space and try again." = "Not enough space to save changes. Free up space and try again.";
 "Cannot encrypt" = "Cannot encrypt";
 "Account not found" = "Account not found";
 "Unable to read file" = "Unable to read file";
@@ -307,6 +312,7 @@
 "Use biometrics" = "Use biometrics";
 "Transfer" = "Transfer";
 "Transfer · %@" = "Transfer · %@";
+"Account transfer QR code" = "Account transfer QR code";
 "Anyone who sees this QR code can generate your codes. Show it only to your own device." = "Anyone who sees this QR code can generate your codes. Show it only to your own device.";
 "Hides in %@" = "Hides in %@";
 "Manual entry key" = "Manual entry key";
@@ -468,6 +474,7 @@
 "iCloud deletion is unfinished." = "iCloud deletion is unfinished.";
 "iCloud replacement is unfinished." = "iCloud replacement is unfinished.";
 "Continue pending operation" = "Continue pending operation";
+"Finish the iCloud operation before changing your password." = "Finish the iCloud operation before changing your password.";
 "Your vault is saved. Biometric unlock could not be enabled. Use your password and try enabling biometrics in Preferences." = "Your vault is saved. Biometric unlock could not be enabled. Use your password and try enabling biometrics in Preferences.";
 "The vault is locked. Sign in with your password." = "The vault is locked. Sign in with your password.";
 "Missing OTP settings" = "Missing OTP settings";
@@ -480,6 +487,7 @@
 "The QR code would change the name or issuer. Edit the label or use an encrypted backup." = "The QR code would change the name or issuer. Edit the label or use an encrypted backup.";
 "Reset filters" = "Reset filters";
 "No matching accounts" = "No matching accounts";
+"No matches" = "No matches";
 "Copy secret key" = "Copy secret key";
 "Show code" = "Show code";
 "Time left — %d s" = "Time left — %d s";
@@ -490,3 +498,7 @@
 "Choose a QR image from Photos or enter the key manually." = "Choose a QR image from Photos or enter the key manually.";
 "Could not open this photo. Try another image or enter the key manually." = "Could not open this photo. Try another image or enter the key manually.";
 "Try again" = "Try again";
+"Enter your password to enable biometric unlock again." = "Enter your password to enable biometric unlock again.";
+"Open2FA can’t read some accounts. Recover them before creating a backup." = "Open2FA can’t read some accounts. Recover them before creating a backup.";
+"Met" = "Met";
+"Not met" = "Not met";

@@ -1,5 +1,14 @@
 import SwiftUI
 
+extension EnvironmentValues {
+    var calmReduceTransparency: Bool {
+        #if DEBUG
+        if UITestLaunch.isActive, ProcessInfo.processInfo.arguments.contains("-uiReduceTransparency") { return true }
+        #endif
+        return accessibilityReduceTransparency
+    }
+}
+
 /// Adaptive Liquid Glass surface:
 /// - iOS 26+: native `.glassEffect(...)`
 /// - iOS 17–18 / Mac Catalyst 17–18: `.ultraThinMaterial` + adaptive tint + hairline border + soft shadow
@@ -8,7 +17,7 @@ struct CalmGlassModifier<S: InsettableShape>: ViewModifier {
     let shape: S
     let interactive: Bool
     let darkAppearance: Bool
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.calmReduceTransparency) private var reduceTransparency
 
     func body(content: Content) -> some View {
         if reduceTransparency {
@@ -16,10 +25,10 @@ struct CalmGlassModifier<S: InsettableShape>: ViewModifier {
                 .background(darkAppearance ? Color(red: 0.14, green: 0.14, blue: 0.17) : CalmColor.surface, in: shape)
                 .overlay(shape.strokeBorder(darkAppearance ? Color.white.opacity(0.18) : CalmColor.surfaceBorder, lineWidth: 1))
         } else if #available(iOS 26, *) {
-            content.glassEffect(
-                interactive ? .regular.interactive() : .regular,
-                in: shape
-            )
+            // The scanner always uses white controls, even in light mode.
+            // Untinted glass can resolve to mid-grey over the black fallback.
+            let glass = darkAppearance ? Glass.regular.tint(.black.opacity(0.42)) : .regular
+            content.glassEffect(interactive ? glass.interactive() : glass, in: shape)
         } else {
             content
                 .background(.ultraThinMaterial, in: shape)

@@ -35,6 +35,7 @@ struct ChangePasswordView: View {
                             title: "Current password",
                             text: $current,
                             isSecure: true,
+                            titlePlacement: .external,
                             accessibilityID: AccessibilityID.changeCurrent,
                             submitLabel: .next,
                             onSubmit: { field = .new }
@@ -48,6 +49,7 @@ struct ChangePasswordView: View {
                             title: "New password",
                             text: $newPassword,
                             isSecure: true,
+                            titlePlacement: .external,
                             accessibilityID: AccessibilityID.changeNew,
                             submitLabel: .next,
                             onSubmit: { field = .confirm }

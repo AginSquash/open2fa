@@ -61,34 +61,53 @@ struct VaultBannersView: View {
     }
 
     private var backupBanner: some View {
-        let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-            : AnyLayout(HStackLayout(spacing: 12))
-        return layout {
-            Image(systemName: "externaldrive.badge.icloud")
-                .font(.system(size: 18, weight: .medium))
-                .foregroundStyle(CalmColor.accent)
-                .frame(width: 34, height: 34)
-                .background(CalmColor.accentTrack, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .accessibilityHidden(true)
+        // A stacked reminder can fill a small phone down to the dock and
+        // hide the first code. Keep the text at the user's chosen size.
+        let compact = typeSize.isAccessibilitySize
+        return HStack(spacing: 12) {
+            if !compact {
+                Image(systemName: "externaldrive.badge.icloud")
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(CalmColor.accent)
+                    .frame(width: 34, height: 34)
+                    .background(CalmColor.accentTrack, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .accessibilityHidden(true)
+            }
 
-            Text("Export a backup. iCloud sync is off.")
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(CalmColor.ink)
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-                .onTapGesture(perform: onOpenBackup)
-                .accessibilityIdentifier(AccessibilityID.listBackup)
+            Button(action: onOpenBackup) {
+                Text(compact ? "Backup" : "Export a backup. iCloud sync is off.")
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(CalmColor.ink)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, minHeight: CalmLayout.minTapTarget, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Export a backup. iCloud sync is off.")
+            .accessibilityIdentifier(AccessibilityID.listBackup)
 
-            Button("Dismiss", action: onDismissBackup)
-                .font(.footnote.weight(.semibold))
+            Button(action: onDismissBackup) {
+                Group {
+                    if compact {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 17, weight: .semibold))
+                            .frame(width: 36, height: 36)
+                    } else {
+                        Text("Dismiss")
+                            .font(.footnote.weight(.semibold))
+                            .padding(.horizontal, 10)
+                            .frame(minHeight: 32)
+                    }
+                }
                 .foregroundStyle(CalmColor.secondary)
-                .padding(.horizontal, 10)
-                .frame(minHeight: 32)
                 .background(CalmColor.surfaceSubtle, in: Capsule())
-                .buttonStyle(.plain)
-                .accessibilityIdentifier(AccessibilityID.listBackupDismiss)
+                .frame(minWidth: CalmLayout.minTapTarget, minHeight: CalmLayout.minTapTarget)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Dismiss")
+            .accessibilityIdentifier(AccessibilityID.listBackupDismiss)
         }
         .padding(12)
         .background(CalmColor.surface, in: RoundedRectangle(cornerRadius: CalmLayout.bannerCornerRadius, style: .continuous))
@@ -129,17 +148,36 @@ struct VaultBannersView: View {
 struct VaultFilterReset: View {
     @Environment(AppModel.self) private var app
     let noMatches: Bool
+    var compactSearch = false
 
     var body: some View {
         VStack(spacing: 8) {
             if noMatches {
-                Label("No matching accounts", systemImage: "magnifyingglass")
-                    .font(.headline)
-                    .foregroundStyle(CalmColor.ink)
+                Group {
+                    if compactSearch {
+                        Text("No matches")
+                    } else {
+                        Label("No matching accounts", systemImage: "magnifyingglass")
+                    }
+                }
+                .font(compactSearch ? .subheadline.weight(.semibold) : .headline)
+                .foregroundStyle(CalmColor.ink)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
             }
-            Button("Reset filters") { app.codes.resetFilters() }
-                .frame(minHeight: 44)
+            // When the query is the only filter, the focused field already
+            // has a clear button directly above the keyboard.
+            if !compactSearch || app.codes.selectedTag != nil || app.codes.showFavoritesOnly {
+                Button {
+                    app.codes.resetFilters()
+                } label: {
+                    Text("Reset filters")
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(minHeight: CalmLayout.minTapTarget)
+                        .contentShape(Rectangle())
+                }
                 .accessibilityIdentifier(AccessibilityID.resetFilters)
+            }
         }
         .frame(maxWidth: .infinity)
     }

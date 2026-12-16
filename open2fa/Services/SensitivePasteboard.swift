@@ -29,7 +29,7 @@ enum SensitivePasteboard {
 
     static func copy(_ value: String, expires: Date) {
         guard expires > Date() else { return }
-        UIPasteboard.general.setItems(
+        UIPasteboard.codeDestination.setItems(
             [[UIPasteboard.typeAutomatic: value]],
             options: [
                 .expirationDate: expires,
@@ -37,4 +37,35 @@ enum SensitivePasteboard {
             ]
         )
     }
+}
+
+extension UIPasteboard {
+    fileprivate static var codeDestination: UIPasteboard {
+        #if DEBUG && targetEnvironment(macCatalyst)
+        // Native tests share a desktop with the developer.
+        if UITestLaunch.isActive { return testImport }
+        #endif
+        return .general
+    }
+
+    /// Never inspect the host clipboard when opening an add sheet in a UI test.
+    static var accountImport: UIPasteboard {
+        #if DEBUG
+        if UITestLaunch.isActive { return testImport }
+        #endif
+        return .general
+    }
+
+    #if DEBUG
+    private static let testImport: UIPasteboard = {
+        let pasteboard = UIPasteboard.withUniqueName()
+        let environment = ProcessInfo.processInfo.environment
+        if let payload = environment["UITEST_CLIPBOARD_QR"] {
+            pasteboard.image = QRImageEncoder.image(for: payload)
+        } else {
+            pasteboard.string = environment["UITEST_CLIPBOARD"]
+        }
+        return pasteboard
+    }()
+    #endif
 }

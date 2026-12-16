@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 @testable import open2fa
 
@@ -34,6 +35,21 @@ final class ServiceIconRegistryTests: XCTestCase {
             ServiceIconRegistry.resolve(customIcon: "   ", issuer: "GitHub"),
             .symbol("chevron.left.forwardslash.chevron.right")
         )
+    }
+
+    func testUnavailableSymbolFallsBackToTheAutomaticBadge() {
+        let icon = "unavailable.symbol.open2fa"
+        XCTAssertEqual(ServiceIconRegistry.resolve(customIcon: icon, issuer: "Orbit"), .monogram("OR"))
+        XCTAssertEqual(ServiceIconRegistry.resolve(customIcon: icon, issuer: "GitHub"),
+                       ServiceIconRegistry.resolve(issuer: "GitHub"))
+        XCTAssertEqual(ServiceIconRegistry.resolve(customIcon: icon, issuer: "", name: "anna"), .monogram("AN"))
+        XCTAssertEqual(ServiceIconRegistry.resolve(customIcon: icon, issuer: ""), .symbol("lock.shield"))
+    }
+
+    func testEveryCatalogIconIsAvailableOnThisSystem() {
+        for entry in ServiceIconRegistry.catalog {
+            XCTAssertNotNil(UIImage(systemName: entry.symbolName), entry.id)
+        }
     }
 
     func testMonogramFallbackForUnknownServicesAndNonASCII() {

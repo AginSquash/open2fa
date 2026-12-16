@@ -1,7 +1,20 @@
 import CoreGraphics
+import Foundation
 
 /// Shared geometry, spacing, and corner radii for Calm Vault.
 enum CalmLayout {
+    /// Simulator tests exercise desktop SwiftUI and input paths on wide and
+    /// narrow screens without controlling the user's Mac.
+    static var usesDesktopLayout: Bool {
+        #if targetEnvironment(macCatalyst)
+        true
+        #elseif DEBUG && targetEnvironment(simulator)
+        UITestLaunch.isActive && ProcessInfo.processInfo.arguments.contains("-uiDesktopLayout")
+        #else
+        false
+        #endif
+    }
+
     static let screenHorizontalPadding: CGFloat = 16
     static let sectionSpacing: CGFloat = 16
 

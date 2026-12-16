@@ -20,29 +20,37 @@ struct AddMethodSheet: View {
         case google
     }
 
+    private enum ScannerResult {
+        case text(String)
+        case manual
+        case photo(Data)
+    }
+
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
-    @Binding var selectedDetent: PresentationDetent
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.verticalSizeClass) private var verticalSize
+    @Environment(\.calmReduceMotion) private var reduceMotion
+    let inWorkspace: Bool
 
     @State private var path: [Step] = []
+    @State private var methodDetent: PresentationDetent = .medium
+    @State private var pendingForm: Step?
+    @State private var sheetHeight: CGFloat = 0
     @State private var showScanner = false
+    @State private var scannerResult: ScannerResult?
     @State private var showFileImporter = false
-    @State private var showPhotosPicker = false
-    @State private var selectedPhotoItem: PhotosPickerItem?
+    @State private var photo = QRPhotoPicker.Selection()
     @State private var hasClipboardContent = false
     @State private var alertTitle = ""
     @State private var alertMessage: String?
     @State private var googleReview: ImportViewModel?
 
-    private var supportsCameraScanner: Bool {
-        #if os(iOS) && !targetEnvironment(macCatalyst)
-        true
-        #else
-        false
-        #endif
-    }
-
     var body: some View {
+        // Only the list of methods can be half-height. Changing selection
+        // alone can be lost when the camera or Photos picker dismisses.
+        // A medium detent also conflicts with the iPad keyboard on ⌘N.
+        let fullHeight = inWorkspace || typeSize.isAccessibilitySize || !path.isEmpty
         NavigationStack(path: $path) {
             ZStack {
                 CalmColor.canvas.ignoresSafeArea()
@@ -57,6 +65,7 @@ struct AddMethodSheet: View {
                     .padding(.horizontal, CalmLayout.screenHorizontalPadding)
                     .padding(.top, 12)
                     .padding(.bottom, 24)
+                    .disabled(pendingForm != nil)
                 }
             }
             .navigationTitle("Add Account")
@@ -74,38 +83,47 @@ struct AddMethodSheet: View {
                     ConfirmAccountView(parsed: payload.url, onSaved: { dismiss() })
                 case .google:
                     if let googleReview {
-                        ImportView(app: app, merge: true, review: googleReview) { _ in dismiss() }
+                        ImportView(app: app, merge: true, review: googleReview) { dismiss() }
                     }
                 case .importBackup:
-                    ImportView(app: app, merge: true) { succeeded in
-                        if succeeded { dismiss() }
-                    }
+                    ImportView(app: app, merge: true) { dismiss() }
                 }
             }
         }
         .tint(CalmColor.ink)
+        .presentationDetents(
+            fullHeight ? [.large] : [.medium, .large],
+            selection: fullHeight ? .constant(.large) : $methodDetent
+        )
+        .presentationDragIndicator(.visible)
         .onAppear {
             // Privacy-safe check on iOS 16+: does NOT read pasteboard contents or show the paste banner.
-            hasClipboardContent = UIPasteboard.general.hasStrings || UIPasteboard.general.hasImages
+            hasClipboardContent = UIPasteboard.accountImport.hasStrings || UIPasteboard.accountImport.hasImages
         }
         .onChange(of: path.isEmpty) { _, isEmpty in
-            if isEmpty { googleReview = nil }
-            selectedDetent = isEmpty ? .medium : .large
+            if isEmpty {
+                googleReview = nil
+                methodDetent = .medium
+            }
         }
-        .fullScreenCover(isPresented: $showScanner) {
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+            // Pushing into the old half-height navigation stack leaves a
+            // blank lower half during the slide. Let the stack resize first.
+            if height > sheetHeight { presentPendingForm() }
+            sheetHeight = height
+        }
+        .task(id: pendingForm) {
+            // A system presentation that already fills the available space
+            // may not resize at all. Never leave the selected method stuck.
+            guard pendingForm != nil else { return }
+            try? await Task.sleep(for: .milliseconds(600))
+            if !Task.isCancelled { presentPendingForm() }
+        }
+        .fullScreenCover(isPresented: $showScanner, onDismiss: handleScannerResult) {
             QRScannerView(
-                onScannedCode: { raw in
-                    showScanner = false
-                    handleScannedOrPastedText(raw)
-                },
-                onChooseManual: {
-                    showScanner = false
-                    path.append(.manual)
-                },
-                onChoosePhotoData: { data in
-                    showScanner = false
-                    decodeQRData(data)
-                }
+                onScannedCode: { finishScanning(.text($0)) },
+                onChooseManual: { finishScanning(.manual) },
+                onChoosePhotoData: { finishScanning(.photo($0)) }
             )
         }
         .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.image]) { result in
@@ -115,21 +133,11 @@ struct AddMethodSheet: View {
             if let data = try? Data(contentsOf: url) {
                 decodeQRData(data)
             } else {
-                showAlert(title: String(localized: "Error"), message: String(localized: "No QR code found in the image"))
+                showAlert(title: String(localized: "Error"),
+                          message: String(localized: "Could not open this photo. Try another image or enter the key manually."))
             }
         }
-        .photosPicker(isPresented: $showPhotosPicker, selection: $selectedPhotoItem, matching: .images)
-        .onChange(of: selectedPhotoItem) { _, item in
-            guard let item else { return }
-            Task { @MainActor in
-                selectedPhotoItem = nil
-                if let data = try? await item.loadTransferable(type: Data.self) {
-                    decodeQRData(data)
-                } else {
-                    showAlert(title: String(localized: "Error"), message: String(localized: "No QR code found in the image"))
-                }
-            }
-        }
+        .modifier(QRPhotoPicker(selection: $photo, onRead: decodeQRData))
         .alert(alertTitle, isPresented: Binding(get: { alertMessage != nil }, set: { if !$0 { alertMessage = nil } })) {
             Button("OK", role: .cancel) {
                 alertMessage = nil
@@ -141,39 +149,55 @@ struct AddMethodSheet: View {
 
     private var clipboardCard: some View {
         CalmCard(contentPadding: EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16)) {
-            HStack(spacing: 12) {
-                Image(systemName: "doc.on.clipboard")
-                    .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(CalmColor.ink)
-                    .frame(width: CalmLayout.badgeSizeSheet, height: CalmLayout.badgeSizeSheet)
-                    .background(CalmColor.surfaceSubtle, in: RoundedRectangle(cornerRadius: CalmLayout.badgeRadiusSheet, style: .continuous))
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                : AnyLayout(HStackLayout(spacing: 12))
+            layout {
+                if !typeSize.isAccessibilitySize {
+                    Image(systemName: "doc.on.clipboard")
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(CalmColor.ink)
+                        .frame(width: CalmLayout.badgeSizeSheet, height: CalmLayout.badgeSizeSheet)
+                        .background(CalmColor.surfaceSubtle, in: RoundedRectangle(cornerRadius: CalmLayout.badgeRadiusSheet, style: .continuous))
+                        .accessibilityHidden(true)
+                }
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Paste from clipboard")
                         .font(CalmTypography.issuer)
                         .foregroundStyle(CalmColor.ink)
+                        .fixedSize(horizontal: false, vertical: true)
                     Text("otpauth:// link or QR image")
                         .font(CalmTypography.account)
                         .foregroundStyle(CalmColor.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
-                Spacer(minLength: 8)
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
 
-                Button("Paste", action: pasteFromClipboard)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(CalmColor.inkOnPrimary)
-                    .padding(.horizontal, 14)
-                    .frame(height: 34)
-                    .background(CalmColor.ink, in: Capsule())
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier(AccessibilityID.addSheetClipboard)
+                Button(action: pasteFromClipboard) {
+                    Text("Paste")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(CalmColor.inkOnPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 7)
+                        .frame(minHeight: 34)
+                        .background(CalmColor.ink, in: Capsule())
+                        // Compact iPhone sheets scale their content down slightly.
+                        .frame(minHeight: 48)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier(AccessibilityID.addSheetClipboard)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
     private var methodsCard: some View {
         CalmCard(contentPadding: EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0)) {
-            if supportsCameraScanner {
+            if !CalmLayout.usesDesktopLayout {
                 methodRow(
                     icon: "qrcode.viewfinder",
                     title: "Scan QR code",
@@ -183,30 +207,34 @@ struct AddMethodSheet: View {
                     showScanner = true
                 }
 
-                CalmDivider(leadingInset: 66, trailingInset: 16)
+                CalmDivider(leadingInset: typeSize.isAccessibilitySize ? 16 : 66, trailingInset: 16)
+
+                methodRow(
+                    icon: "photo",
+                    title: "QR image",
+                    subtitle: "Choose from Photos",
+                    identifier: AccessibilityID.addSheetImageQR
+                ) {
+                    #if DEBUG
+                    if UITestLaunch.isActive, let text = ProcessInfo.processInfo.environment["UITEST_PHOTO"] {
+                        decodeQRData(QRImageEncoder.image(for: text)?.pngData() ?? Data())
+                        return
+                    }
+                    #endif
+                    photo.presented = true
+                }
+            } else {
+                methodRow(
+                    icon: "photo",
+                    title: "QR image",
+                    subtitle: "Choose an image file",
+                    identifier: AccessibilityID.addSheetImageQR
+                ) {
+                    showFileImporter = true
+                }
             }
 
-            #if os(iOS) && !targetEnvironment(macCatalyst)
-            methodRow(
-                icon: "photo",
-                title: "QR image",
-                subtitle: "Choose from Photos",
-                identifier: AccessibilityID.addSheetImageQR
-            ) {
-                showPhotosPicker = true
-            }
-            #else
-            methodRow(
-                icon: "photo",
-                title: "QR image",
-                subtitle: "Choose an image file",
-                identifier: AccessibilityID.addSheetImageQR
-            ) {
-                showFileImporter = true
-            }
-            #endif
-
-            CalmDivider(leadingInset: 66, trailingInset: 16)
+            CalmDivider(leadingInset: typeSize.isAccessibilitySize ? 16 : 66, trailingInset: 16)
 
             methodRow(
                 icon: "key",
@@ -214,10 +242,10 @@ struct AddMethodSheet: View {
                 subtitle: "TOTP, HOTP, or Steam Guard",
                 identifier: AccessibilityID.addSheetManual
             ) {
-                path.append(.manual)
+                openForm(.manual)
             }
 
-            CalmDivider(leadingInset: 66, trailingInset: 16)
+            CalmDivider(leadingInset: typeSize.isAccessibilitySize ? 16 : 66, trailingInset: 16)
 
             methodRow(
                 icon: "square.and.arrow.down",
@@ -225,7 +253,7 @@ struct AddMethodSheet: View {
                 subtitle: ".o2fa, Aegis, 2FAS, Raivo, Bitwarden",
                 identifier: AccessibilityID.addSheetImport
             ) {
-                path.append(.importBackup)
+                openForm(.importBackup)
             }
         }
     }
@@ -250,23 +278,27 @@ struct AddMethodSheet: View {
         subtitle: LocalizedStringKey
     ) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(CalmColor.ink)
-                .frame(width: CalmLayout.badgeSizeSheet, height: CalmLayout.badgeSizeSheet)
-                .background(CalmColor.surfaceSubtle, in: RoundedRectangle(cornerRadius: CalmLayout.badgeRadiusSheet, style: .continuous))
-                .accessibilityHidden(true)
+            if !typeSize.isAccessibilitySize {
+                Image(systemName: icon)
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(CalmColor.ink)
+                    .frame(width: CalmLayout.badgeSizeSheet, height: CalmLayout.badgeSizeSheet)
+                    .background(CalmColor.surfaceSubtle, in: RoundedRectangle(cornerRadius: CalmLayout.badgeRadiusSheet, style: .continuous))
+                    .accessibilityHidden(true)
+            }
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(CalmTypography.issuer)
                     .foregroundStyle(CalmColor.ink)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(subtitle)
                     .font(CalmTypography.account)
                     .foregroundStyle(CalmColor.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
-            Spacer()
+            Spacer(minLength: 0)
 
             Image(systemName: "chevron.right")
                 .font(.caption.weight(.semibold))
@@ -278,9 +310,43 @@ struct AddMethodSheet: View {
         .contentShape(Rectangle())
     }
 
+    private func openForm(_ step: Step) {
+        guard path.isEmpty, pendingForm == nil else { return }
+        if inWorkspace || typeSize.isAccessibilitySize || verticalSize == .compact || methodDetent == .large {
+            path.append(step)
+        } else {
+            pendingForm = step
+            withAnimation(reduceMotion ? nil : .default) { methodDetent = .large }
+        }
+    }
+
+    private func presentPendingForm() {
+        guard let step = pendingForm else { return }
+        pendingForm = nil
+        path.append(step)
+    }
+
+    private func finishScanning(_ result: ScannerResult) {
+        guard showScanner else { return }
+        scannerResult = result
+        showScanner = false
+    }
+
+    // Pushing a destination while the scanner and its Photos picker are
+    // closing can leave the confirmation form stuck at the medium detent.
+    private func handleScannerResult() {
+        defer { scannerResult = nil }
+        switch scannerResult {
+        case .text(let raw): handleScannedOrPastedText(raw)
+        case .manual: openForm(.manual)
+        case .photo(let data): decodeQRData(data)
+        case nil: break
+        }
+    }
+
     private func pasteFromClipboard() {
-        let pasteboard = UIPasteboard.general
-        if let text = pasteboard.string, text.contains("otpauth") {
+        let pasteboard = UIPasteboard.accountImport
+        if let text = pasteboard.string, text.lowercased().contains("otpauth") {
             handleScannedOrPastedText(text)
         } else if let image = pasteboard.image, let text = QRImageDecoder.decode(image).first {
             handleScannedOrPastedText(text)
@@ -304,7 +370,7 @@ struct AddMethodSheet: View {
                 let review = ImportViewModel(app: app)
                 try review.reviewGoogle(trimmed)
                 googleReview = review
-                path.append(.google)
+                openForm(.google)
             } catch {
                 showAlert(title: String(localized: "Error"), message: String(localized: "Could not import the Google Authenticator QR code."))
             }
@@ -312,7 +378,7 @@ struct AddMethodSheet: View {
         }
         do {
             let parsed = try OTPAuthURL(string: trimmed)
-            path.append(.confirm(ConfirmPayload(url: parsed)))
+            openForm(.confirm(ConfirmPayload(url: parsed)))
         } catch {
             showAlert(
                 title: String(localized: "Error"),
@@ -324,5 +390,70 @@ struct AddMethodSheet: View {
     private func showAlert(title: String, message: String) {
         alertTitle = title
         alertMessage = message
+    }
+}
+
+/// Both ways of choosing a photo can require a download from iCloud.
+struct QRPhotoPicker: ViewModifier {
+    struct Selection {
+        var presented = false
+        var item: PhotosPickerItem?
+        var readFailed = false
+
+        var isBusy: Bool { presented || item != nil || readFailed }
+    }
+
+    @Binding var selection: Selection
+    let onRead: (Data) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .disabled(selection.item != nil)
+            .accessibilityHidden(selection.item != nil)
+            .overlay {
+                if selection.item != nil {
+                    VStack(spacing: 16) {
+                        ProgressView().accessibilityHidden(true)
+                        Text("Opening photo…")
+                        Button("Cancel", role: .cancel) { selection.item = nil }
+                            .accessibilityIdentifier(AccessibilityID.photoReadCancel)
+                            .buttonStyle(.bordered)
+                            .controlSize(.large)
+                    }
+                    .tint(CalmColor.ink)
+                    .multilineTextAlignment(.center)
+                    .padding()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(CalmColor.canvas.ignoresSafeArea())
+                }
+            }
+            .photosPicker(isPresented: $selection.presented, selection: $selection.item, matching: .images)
+            .task(id: selection.item) {
+                guard let item = selection.item else { return }
+                let data = await item.loadQRImage()
+                guard !Task.isCancelled, selection.item == item else { return }
+                selection.item = nil
+                if let data { onRead(data) } else { selection.readFailed = true }
+            }
+            .alert("Error", isPresented: $selection.readFailed) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("Could not open this photo. Try another image or enter the key manually.")
+            }
+    }
+}
+
+private extension PhotosPickerItem {
+    @MainActor
+    func loadQRImage() async -> Data? {
+        #if DEBUG && targetEnvironment(simulator)
+        // Keep the system picker and an actual selection. Only the transfer
+        // from the photo library can be delayed or fail.
+        if UITestLaunch.isActive, let mode = ProcessInfo.processInfo.environment["UITEST_PHOTO_READ"] {
+            if mode == "delayed" { try? await Task.sleep(for: .seconds(7)) }
+            guard mode != "unavailable", !Task.isCancelled else { return nil }
+        }
+        #endif
+        return try? await loadTransferable(type: Data.self)
     }
 }

@@ -17,6 +17,9 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     private var privacyShield: UIView?
     private var shieldBiometry: LAContext.BiometricType?
     private var phase = ScenePhaseShim.background
+    #if DEBUG && targetEnvironment(simulator)
+    private var simulateCapture = false
+    #endif
 
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
@@ -45,9 +48,14 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 #if DEBUG
                 if UITestLaunch.isActive {
                     let launch = UITestLaunch.current()
-                    launch.applyStandardDefaults()
                     let simulateInteractions = ProcessInfo.processInfo.arguments.contains("-uiSimulateInteractions")
-                    UIView.setAnimationsEnabled(simulateInteractions)
+                    // On iOS 26 XCTest waits indefinitely for the system context-menu animation.
+                    if ProcessInfo.processInfo.arguments.contains("-uiStaticMenus") {
+                        UIView.setAnimationsEnabled(false)
+                    }
+                    if ProcessInfo.processInfo.arguments.contains("-uiDark") {
+                        window.overrideUserInterfaceStyle = .dark
+                    }
                     window.rootViewController = UIViewController()
                     install(window, in: windowScene)
                     let (dependencies, cloud, biometrics) = UITestLaunch.dependencies(for: launch)
@@ -64,10 +72,19 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                     Task { @MainActor in
                         await UITestLaunch.seed(dependencies, cloud: cloud, launch: launch)
                         guard self.window === window else { return }
-                        self.showApp(AppModel(dependencies: dependencies), in: window)
+                        let model = AppModel(dependencies: dependencies)
+                        if let fixture = launch.incomingBackup {
+                            do {
+                                let file = try await UITestLaunch.backupFixture(fixture, in: dependencies.extensionFolder)
+                                model.receiveBackup(file)
+                            } catch {
+                                assertionFailure("Could not prepare encrypted test backup")
+                            }
+                        }
+                        self.showApp(model, in: window)
                         self.open(connectionOptions.urlContexts)
                         self.updatePrivacyShield()
-                        if let fixture = launch.twoFASFixture { self.presentFixture(fixture, in: window) }
+                        if let fixture = launch.pickerFixture { self.presentFixture(fixture, in: window) }
                     }
                     return
                 }
@@ -83,15 +100,21 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
 #if DEBUG
     private func presentFixture(_ id: UUID, in window: UIWindow) {
-        let documents = URL.documentsDirectory
-        let fixture = documents.appending(path: "Open2FATest-\(id.uuidString).2fas")
-        let json = #"{"services":[{"secret":"MY======","name":"Picker account","otp":{"issuer":"UI fixture","tokenType":"TOTP"}}]}"#
+        let environment = ProcessInfo.processInfo.environment
+        guard let ext = environment["UITEST_DOCUMENT_TYPE"], ["2fas", "json", "txt", "png"].contains(ext),
+              let contents = environment["UITEST_DOCUMENT"] else {
+            assertionFailure("A synthetic picker fixture requires a supported extension and file contents")
+            return
+        }
+        let fixture = URL.temporaryDirectory.appending(path: "Open2FATest-\(id.uuidString).\(ext)")
         do {
-            try Data(json.utf8).write(to: fixture)
+            let bytes = ext == "png" ? QRImageEncoder.image(for: contents)?.pngData() : Data(contents.utf8)
+            guard let bytes else { return assertionFailure("Could not encode the fixture image") }
+            try bytes.write(to: fixture)
             let picker = UIDocumentPickerViewController(forExporting: [fixture], asCopy: true)
             window.rootViewController?.present(picker, animated: false)
         } catch {
-            assertionFailure("Could not prepare the 2FAS picker test fixture")
+            assertionFailure("Could not prepare the document picker test fixture")
         }
     }
 #endif
@@ -155,7 +178,12 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func sceneWillResignActive(_ scene: UIScene) { apply(.inactive) }
 
-    func sceneDidEnterBackground(_ scene: UIScene) { apply(.background) }
+    func sceneDidEnterBackground(_ scene: UIScene) {
+        #if DEBUG && targetEnvironment(simulator)
+        simulateCapture = UITestLaunch.isActive && ProcessInfo.processInfo.arguments.contains("-uiCaptureOnReturn")
+        #endif
+        apply(.background)
+    }
 
     private func apply(_ phase: ScenePhaseShim) {
         self.phase = phase
@@ -175,10 +203,14 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     @objc private func updatePrivacyShield() {
         guard let window, let screen = window.windowScene?.screen else { return }
-        let hidden = Self.needsPrivacyShield(phase: phase, captured: screen.isCaptured, platform: .current)
+        var captured = screen.isCaptured
+        #if DEBUG && targetEnvironment(simulator)
+        captured = captured || simulateCapture
+        #endif
+        let hidden = Self.needsPrivacyShield(phase: phase, captured: captured, platform: .current)
         window.rootViewController?.viewIfLoaded?.accessibilityElementsHidden = hidden
         if hidden {
-            let prompt = phase == .inactive && !screen.isCaptured ? appModel?.biometricPrompt : nil
+            let prompt = phase == .inactive && !captured ? appModel?.biometricPrompt : nil
             showPrivacyShield(prompt: prompt == LAContext.BiometricType.none ? nil : prompt)
         } else {
             hidePrivacyShield()
@@ -207,7 +239,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         }
         .margins(.all, 0)
         .makeContentView()
-        cover.accessibilityIdentifier = prompt == nil ? "privacy.appSwitcher" : "privacy.unlock"
+        cover.accessibilityIdentifier = prompt == nil ? AccessibilityID.privacyCover : "privacy.unlock"
         cover.frame = shield.bounds
         cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         cover.isUserInteractionEnabled = false

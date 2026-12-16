@@ -2,8 +2,9 @@ import SwiftUI
 
 /// Floating search field and add button at the bottom of the list.
 struct BottomGlassDock: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.calmReduceTransparency) private var reduceTransparency
     @Binding var query: String
     var isSearchFocused: FocusState<Bool>.Binding
     let onAdd: () -> Void
@@ -24,8 +25,14 @@ struct BottomGlassDock: View {
                 .foregroundStyle(CalmColor.secondary)
                 .accessibilityHidden(true)
 
-            TextField(String(localized: "Search accounts"), text: $query)
+            TextField(typeSize.isAccessibilitySize ? String(localized: "Search") : String(localized: "Search accounts"), text: $query)
                 .font(CalmTypography.searchField)
+                .frame(minHeight: CalmLayout.minTapTarget)
+                .fixedSize(horizontal: false, vertical: true)
+                .contentShape(Rectangle())
+                // Include the padding around the text without replacing
+                // the system selection and edit menu gestures.
+                .simultaneousGesture(TapGesture().onEnded { isSearchFocused.wrappedValue = true })
                 .foregroundStyle(CalmColor.ink)
                 .focused(isSearchFocused)
                 .textInputAutocapitalization(.never)
@@ -41,7 +48,7 @@ struct BottomGlassDock: View {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 16))
                         .foregroundStyle(CalmColor.secondary)
-                        .frame(width: 28, height: 28)
+                        .frame(width: CalmLayout.minTapTarget, height: CalmLayout.minTapTarget)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -49,7 +56,8 @@ struct BottomGlassDock: View {
             }
         }
         .padding(.horizontal, 16)
-        .frame(height: CalmLayout.dockHeight)
+        .padding(.vertical, 4)
+        .frame(minHeight: CalmLayout.dockHeight)
         .background { dockSurface }
     }
 

@@ -11,6 +11,7 @@ struct IPadCodeCardView: View {
     let onInspect: () -> Void
     let onAdvanceHOTP: () -> Void
 
+    @Environment(\.calmReduceMotion) private var reduceMotion
     @AppStorage(AppSettings.SettingsKeys.hideCodesUntilTap.rawValue) private var hideCodes = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var revealed = false
@@ -19,7 +20,6 @@ struct IPadCodeCardView: View {
     private var isExpiring: Bool { code.type == .TOTP && code.upcomingCode != nil }
     private var primaryTitle: String { code.issuer.isEmpty ? code.name : code.issuer }
     private var displayCode: String { CodeFormatter.display(code.currentCode, isSteam: code.steam, hidden: isMasked) }
-    private var upcomingText: String? { CodeFormatter.upcomingDisplay(code.upcomingCode, isSteam: code.steam, hidden: isMasked) }
 
     private func activateCode() {
         guard code.currentCode != nil else { return }
@@ -79,6 +79,8 @@ struct IPadCodeCardView: View {
                         .foregroundStyle(CalmColor.secondary)
                         .frame(width: 28, height: 28)
                         .background(CalmColor.surfaceSubtle, in: Circle())
+                        .frame(width: CalmLayout.minTapTarget, height: CalmLayout.minTapTarget)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(String(localized: "Details"))
@@ -88,42 +90,52 @@ struct IPadCodeCardView: View {
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
                 : AnyLayout(HStackLayout(alignment: .lastTextBaseline, spacing: 8))
             codeLayout {
-                if isCopied {
-                    Text("Copied")
-                        .font(CalmTypography.copiedStatus)
-                        .foregroundStyle(CalmColor.copied)
-                } else {
-                    Text(displayCode)
-                        .font(typeSize.isAccessibilitySize ? CalmTypography.rowCode : CalmTypography.gridCode)
-                        .foregroundStyle(code.currentCode == nil ? CalmColor.secondary : (isExpiring ? CalmColor.expiring : CalmColor.ink))
-                        .minimumScaleFactor(0.75)
-                        .lineLimit(1)
-                        .contentTransition(.numericText())
-                        .accessibilityLabel(isMasked ? String(localized: "Show code") : String(localized: "Copy code"))
-                        .accessibilityValue(CodeFormatter.accessibilityValue(code.currentCode, hidden: isMasked))
-                        .accessibilityAddTraits(.isButton)
-                        .accessibilityAction { activateCode() }
+                Text(displayCode)
+                    .font(typeSize.isAccessibilitySize ? CalmTypography.rowCode : CalmTypography.gridCode)
+                    .foregroundStyle(code.currentCode == nil ? CalmColor.secondary : (isExpiring ? CalmColor.expiring : CalmColor.ink))
+                    .minimumScaleFactor(0.75)
+                    .lineLimit(1)
+                    .contentTransition(reduceMotion ? .identity : .numericText())
+                    .accessibilityIdentifier(AccessibilityID.code(code.issuer, code.name))
+                    .accessibilityLabel(isMasked ? String(localized: "Show code") : String(localized: "Copy code"))
+                    .accessibilityValue(CodeFormatter.accessibilityValue(code.currentCode, hidden: isMasked))
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { activateCode() }
 
-                    if let upcomingText {
-                        Text(upcomingText)
-                            .font(CalmTypography.upcomingCode)
-                            .foregroundStyle(CalmColor.secondary)
-                            .lineLimit(1)
-                    }
+                if (code.type == .TOTP || code.steam) && (typeSize.isAccessibilitySize || (!isMasked && code.upcomingCode != nil)) {
+                    UpcomingCodeLabel(code, hidden: isMasked)
                 }
 
                 if !typeSize.isAccessibilitySize { Spacer(minLength: 4) }
 
-                if code.type == .HOTP && !isCopied {
+                if code.type == .HOTP {
                     Button(action: onAdvanceHOTP) {
                         Image(systemName: "arrow.clockwise")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(CalmColor.ink)
                             .frame(width: CalmLayout.hotpButtonVisualSize, height: CalmLayout.hotpButtonVisualSize)
                             .background(CalmColor.surfaceSubtle, in: Circle())
+                            .frame(width: CalmLayout.minTapTarget, height: CalmLayout.minTapTarget)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier(AccessibilityID.advanceHOTP)
                     .accessibilityLabel(String(localized: "Next code"))
+                }
+            }
+            // In the stacked layout the digits are narrower than the Russian
+            // confirmation. Give the overlay the card width without moving the code.
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .opacity(isCopied ? 0 : 1)
+            .accessibilityHidden(isCopied)
+            .allowsHitTesting(!isCopied)
+            .overlay(alignment: .leading) {
+                if isCopied {
+                    Text("Copied")
+                        .font(CalmTypography.copiedStatus)
+                        .foregroundStyle(CalmColor.copied)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 }
             }
         }

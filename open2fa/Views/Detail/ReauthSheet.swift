@@ -26,59 +26,62 @@ struct ReauthSheet: View {
             ZStack {
                 CalmColor.canvas.ignoresSafeArea()
 
-                VStack(spacing: 20) {
-                    VaultMarkView(size: 56)
-                        .padding(.top, 12)
+                ScrollView {
+                    VStack(spacing: 20) {
+                        VaultMarkView(size: 56)
+                            .padding(.top, 12)
 
-                    VStack(spacing: 6) {
-                        Text("Verify your identity")
-                            .font(CalmTypography.cardTitle)
-                            .foregroundStyle(CalmColor.ink)
+                        VStack(spacing: 6) {
+                            Text("Verify your identity")
+                                .font(CalmTypography.cardTitle)
+                                .foregroundStyle(CalmColor.ink)
 
-                        Text("Enter your master password to view the secret key.")
-                            .font(.subheadline)
-                            .foregroundStyle(CalmColor.secondary)
-                            .multilineTextAlignment(.center)
-                    }
+                            Text("Enter your master password to view the secret key.")
+                                .font(.subheadline)
+                                .foregroundStyle(CalmColor.secondary)
+                                .multilineTextAlignment(.center)
+                        }
 
-                    CalmTextField(
-                        title: "Password",
-                        text: $enteredPassword,
-                        isSecure: true,
-                        errorMessage: inlineError,
-                        accessibilityID: AccessibilityID.authPassword,
-                        submitLabel: .go,
-                        onSubmit: verifyPassword
-                    )
-                    .focused($passwordFocused)
-                    .onChange(of: enteredPassword) { _, newValue in
-                        if !newValue.isEmpty { inlineError = nil }
-                    }
+                        CalmTextField(
+                            title: "Password",
+                            text: $enteredPassword,
+                            isSecure: true,
+                            errorMessage: inlineError,
+                            accessibilityID: AccessibilityID.authPassword,
+                            submitLabel: .go,
+                            onSubmit: verifyPassword
+                        )
+                        .focused($passwordFocused)
+                        .onChange(of: enteredPassword) { _, newValue in
+                            if !newValue.isEmpty { inlineError = nil }
+                        }
 
-                    Button(action: verifyPassword) {
-                        if isChecking {
-                            ProgressView()
-                                .tint(CalmColor.inkOnPrimary)
-                        } else {
-                            Text("Unlock")
+                        Button(action: verifyPassword) {
+                            if isChecking {
+                                ProgressView()
+                                    .tint(CalmColor.inkOnPrimary)
+                            } else {
+                                Text("Unlock")
+                            }
+                        }
+                        .buttonStyle(.calmPrimary)
+                        .disabled(isChecking || enteredPassword.isEmpty)
+                        .accessibilityIdentifier(AccessibilityID.authUnlock)
+                        .keyboardShortcut(.defaultAction)
+
+                        if biometricsEnabled {
+                            Button(action: verifyBiometrics) {
+                                Label("Use biometrics", systemImage: biometricSymbol)
+                            }
+                            .buttonStyle(.calmGlassSecondary)
+                            .disabled(isChecking)
+                            .accessibilityIdentifier(AccessibilityID.authBiometric)
                         }
                     }
-                    .buttonStyle(.calmPrimary)
-                    .disabled(isChecking || enteredPassword.isEmpty)
-                    .accessibilityIdentifier(AccessibilityID.authUnlock)
-                    .keyboardShortcut(.defaultAction)
-
-                    if biometricsEnabled {
-                        Button(action: verifyBiometrics) {
-                            Label("Use biometrics", systemImage: biometricSymbol)
-                        }
-                        .buttonStyle(.calmGlassSecondary)
-                        .disabled(isChecking)
-                    }
-
-                    Spacer()
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 24)
                 }
-                .padding(.horizontal, 20)
+                .scrollDismissesKeyboard(.interactively)
             }
             .navigationTitle("Authentication")
             .navigationBarTitleDisplayMode(.inline)

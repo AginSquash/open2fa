@@ -3,6 +3,73 @@ import XCTest
 
 @MainActor
 final class AppModelTests: XCTestCase {
+    func testOpeningAFileWaitsForTheFirstAccountSnapshot() async throws {
+        let env = makeTestDependencies()
+        defer { env.tearDown() }
+        _ = try await TestVault.realSession(vault: env.vault)
+        let gate = TestGate()
+        env.dependencies.afterAccountDecryption = { await gate.pause() }
+        let app = AppModel(dependencies: env.dependencies)
+        let file = env.folder.appendingPathComponent("restore.o2fa")
+        app.receiveBackup(file)
+        let opening = Task { try await app.unlock(password: TestVault.password, saveKey: false, enforcePolicy: false) }
+        await gate.waitForArrival()
+        XCTAssertFalse(app.isVaultReady)
+        XCTAssertFalse(app.canPresentBackup)
+        XCTAssertEqual(app.pendingImportURL, file)
+        gate.release()
+        try await opening.value
+        XCTAssertTrue(app.isVaultReady)
+        XCTAssertTrue(app.codes.codes.isEmpty)
+        XCTAssertTrue(app.canPresentBackup)
+        app.lock()
+        XCTAssertFalse(app.isVaultReady)
+    }
+
+    func testLockDuringDecryptionCannotPublishAnOutdatedSnapshot() async throws {
+        let env = makeTestDependencies()
+        defer { env.tearDown() }
+        let app = AppModel(dependencies: env.dependencies)
+        try await app.unlock(password: TestVault.password, saveKey: false, enforcePolicy: true)
+        try app.importAccounts([Sample.totp()])
+        app.lock()
+        let gate = TestGate()
+        env.dependencies.afterAccountDecryption = { await gate.pause() }
+        let opening = Task { try await app.unlock(password: TestVault.password, saveKey: false, enforcePolicy: false) }
+        await gate.waitForArrival()
+        app.lock()
+        gate.release()
+        do {
+            try await opening.value
+            XCTFail("Opening should have been invalidated by the lock")
+        } catch AccountEditorError.locked {}
+        XCTAssertEqual(app.phase, .locked)
+        XCTAssertFalse(app.isVaultReady)
+        XCTAssertFalse(app.codes.hasLoadedSnapshot)
+        XCTAssertTrue(app.codes.codes.isEmpty)
+    }
+
+    func testReturnWithinGraceShowsLocalAccountsBeforeCloudVerificationCompletes() async throws {
+        let env = makeTestDependencies()
+        defer { env.tearDown() }
+        env.preferences.set(60, for: .lockTimeout)
+        let app = AppModel(dependencies: env.dependencies)
+        try await app.unlock(password: TestVault.password, saveKey: false, enforcePolicy: true)
+        let account = Sample.totp()
+        try app.importAccounts([account])
+        try await app.connectCloud(password: TestVault.password)
+        app.noteScenePhase(.background)
+        XCTAssertFalse(app.isVaultReady)
+        let gate = TestGate()
+        env.cloud.beforeHeaderRead = { await gate.pause() }
+        app.noteScenePhase(.active)
+        await gate.waitForArrival()
+        XCTAssertTrue(app.isVaultReady)
+        XCTAssertEqual(app.codes.codes.map(\.id), [account.id])
+        gate.release()
+        app.lock()
+    }
+
     func testRevealWaitsForForegroundAndBackgroundInvalidatesPrompt() async throws {
         let env = makeTestDependencies()
         defer { env.tearDown() }

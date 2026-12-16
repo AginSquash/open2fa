@@ -10,9 +10,12 @@ private extension AccountCurrentCode {
 /// Main iPhone Calm Vault codes list (`Col 1 · Codes Light` and `Col 2 · Codes Dark`).
 struct CodesListView: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.calmReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     @Binding var path: [ContentView.Route]
+    @FocusState.Binding var isSearchFocused: Bool
+    let sheetPresented: Bool
     let banners: VaultBannersView?
     let onAdd: () -> Void
     let onCopy: (AccountCurrentCode) -> Date?
@@ -21,7 +24,6 @@ struct CodesListView: View {
     let onRequestDelete: (AccountCurrentCode) -> Void
     let onMove: (IndexSet, Int) -> Void
 
-    @FocusState private var isSearchFocused: Bool
     @State private var copiedID: String?
     @State private var toastExpiry: Date?
     @State private var copiedClearTask: Task<Void, Never>?
@@ -47,17 +49,46 @@ struct CodesListView: View {
             // without one, and a smaller gap above the software keyboard.
             let bottom = geometry.safeAreaInsets.bottom
             let gap = max(isSearchFocused ? 8 : 0, CalmLayout.screenHorizontalPadding - bottom)
-            content
+            let list = app.codes.presentation
+            content(list)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    bottomOverlay.padding(.bottom, gap)
+                    bottomOverlay(list).padding(.bottom, gap)
                 }
         }
         .toolbar(.hidden, for: .navigationBar)
+        .background {
+            // Leave Command-C to the text input while searching. Use the same
+            // confirmation and expiry as a tap on the single visible account.
+            if !isSearchFocused, path.isEmpty, !sheetPresented {
+                let matches = app.codes.visible()
+                if matches.count == 1, let code = matches.first {
+                    Button("Copy code") { handleCopy(code) }
+                        .keyboardShortcut("c", modifiers: .command)
+                        .hidden()
+                }
+            }
+        }
+        .onChange(of: path) { _, routes in
+            // Otherwise a pop can restore keyboard focus before the safe-area
+            // inset has moved the dock, leaving the search field under the keys.
+            if !routes.isEmpty { isSearchFocused = false }
+        }
+        .onKeyPress(.escape) {
+            guard path.isEmpty, !sheetPresented else { return .ignored }
+            if !app.codes.query.isEmpty {
+                app.codes.query = ""
+                return .handled
+            }
+            if isSearchFocused {
+                isSearchFocused = false
+                return .handled
+            }
+            return .ignored
+        }
     }
 
-    private var content: some View {
-        let list = app.codes.presentation
-        return ZStack {
+    private func content(_ list: CodesListModel.Presentation) -> some View {
+        ZStack {
             CalmColor.canvas
                 .ignoresSafeArea()
 
@@ -74,21 +105,8 @@ struct CodesListView: View {
                 }
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .focusSearchRequested)) { _ in
-            isSearchFocused = true
-        }
-        .onKeyPress(.escape) {
-            if !app.codes.query.isEmpty {
-                app.codes.query = ""
-                return .handled
-            }
-            if isSearchFocused {
-                isSearchFocused = false
-                return .handled
-            }
-            return .ignored
-        }
         .onDisappear {
+            isSearchFocused = false
             copiedClearTask?.cancel()
             toastClearTask?.cancel()
             copiedClearTask = nil
@@ -99,35 +117,39 @@ struct CodesListView: View {
     }
 
     private func headerBar(_ countdown: CodesListModel.Countdown) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 0) {
             Text("Open2FA")
                 .font(CalmTypography.screenTitle)
+                .lineLimit(1)
+                .minimumScaleFactor(0.45)
                 .foregroundStyle(CalmColor.ink)
 
-            Spacer()
+            // Count the gap just once. A three-digit timer still leaves
+            // room for the full title on SE at the largest text size.
+            Spacer(minLength: 8)
 
-            CalmGlassContainer(spacing: 8) {
-                HStack(spacing: 8) {
-                    if case .shared(let period) = countdown {
-                        LiveCyclePill(period: period, size: .header, paused: !app.codes.isActive)
-                    }
-
-                    Button {
-                        path.append(.preferences)
-                    } label: {
-                        Image(systemName: "gearshape")
-                            .font(.system(size: 18, weight: .medium))
-                    }
-                    .buttonStyle(.calmCircleGlass(size: CalmLayout.headerButtonSize))
-                    .accessibilityIdentifier(AccessibilityID.listPreferences)
-                    .accessibilityLabel(String(localized: "Settings"))
-                }
+            // Only the gear uses glass. Grouping it with a conditional timer
+            // can leave its accessibility frame at the group's old origin.
+            if case .shared(let period) = countdown {
+                LiveCyclePill(period: period, size: .header, paused: !app.codes.isActive)
+                    .padding(.trailing, 8)
             }
+
+            Button {
+                path.append(.preferences)
+            } label: {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 18, weight: .medium))
+            }
+            .buttonStyle(.calmCircleGlass(size: CalmLayout.headerButtonSize))
+            .accessibilityIdentifier(AccessibilityID.listPreferences)
+            .accessibilityLabel(String(localized: "Settings"))
         }
     }
 
     private func mainList(_ list: CodesListModel.Presentation) -> some View {
         let codes = list.rows
+        let compactSearch = typeSize.isAccessibilitySize && isSearchFocused && !app.codes.query.isEmpty
         return List {
             if !app.codes.availableTags.isEmpty {
                 FilterPillsBar(tags: app.codes.availableTags, selectedTag: selectedTagBinding)
@@ -144,8 +166,11 @@ struct CodesListView: View {
             }
 
             if list.state == .filtered || app.codes.showFavoritesOnly {
-                VaultFilterReset(noMatches: list.state == .filtered)
-                    .listRowInsets(EdgeInsets(top: 24, leading: 16, bottom: 24, trailing: 16))
+                // SwiftUI includes the bottom inset in the empty message's
+                // accessibility frame. Nothing follows it in a filtered list.
+                let bottom: CGFloat = compactSearch && list.state == .filtered ? 0 : 24
+                VaultFilterReset(noMatches: list.state == .filtered, compactSearch: compactSearch)
+                    .listRowInsets(EdgeInsets(top: compactSearch ? 0 : 24, leading: 16, bottom: bottom, trailing: 16))
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
             }
@@ -288,46 +313,54 @@ struct CodesListView: View {
     }
 
     private var emptyVaultState: some View {
-        ScrollView {
+        let compact = typeSize.isAccessibilitySize
+        let insets = compact
+            ? EdgeInsets(top: 12, leading: 14, bottom: 14, trailing: 14)
+            : EdgeInsets(top: 32, leading: 24, bottom: 28, trailing: 24)
+        return ScrollView {
             VStack(spacing: CalmLayout.sectionSpacing) {
                 banners
 
-                CalmCard(
-                    cornerRadius: CalmLayout.heroCardCornerRadius,
-                    contentPadding: EdgeInsets(top: 32, leading: 24, bottom: 28, trailing: 24)
-                ) {
+                CalmCard(cornerRadius: CalmLayout.heroCardCornerRadius, contentPadding: insets) {
                     VStack(spacing: 14) {
-                        VaultMarkView(size: 56)
+                        if !compact { VaultMarkView(size: 56) }
 
                         Text("No accounts yet")
                             .font(CalmTypography.cardTitle)
                             .foregroundStyle(CalmColor.ink)
-
-                        Text("Add your accounts using the button below")
-                            .font(.subheadline)
-                            .foregroundStyle(CalmColor.secondary)
                             .multilineTextAlignment(.center)
                             .accessibilityIdentifier(AccessibilityID.listEmpty)
 
+                        // At larger sizes keep the action immediately below the heading.
+                        if !compact {
+                            Text("Add your accounts using the button below")
+                                .font(.subheadline)
+                                .foregroundStyle(CalmColor.secondary)
+                                .multilineTextAlignment(.center)
+                        }
+
                         Button(action: onAdd) {
-                            Label("Add Account", systemImage: "plus")
+                            ViewThatFits(in: .horizontal) {
+                                Label("Add Account", systemImage: "plus").fixedSize()
+                                Text("Add Account")
+                            }
                         }
                         .buttonStyle(.calmPrimary(height: 46))
-                        .padding(.top, 6)
+                        .accessibilityIdentifier(AccessibilityID.listEmptyAdd)
+                        .padding(.top, compact ? 0 : 6)
                     }
                     .frame(maxWidth: .infinity)
                 }
                 .padding(.horizontal, CalmLayout.screenHorizontalPadding)
-                .padding(.top, 24)
+                .padding(.top, compact ? 0 : 24)
             }
         }
     }
 
-    private var bottomOverlay: some View {
+    private func bottomOverlay(_ list: CodesListModel.Presentation) -> some View {
         VStack(spacing: 10) {
-            if let toastExpiry {
+            if list.state == .populated || toastExpiry != nil {
                 CalmToastView(expiresAt: toastExpiry)
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
 
             BottomGlassDock(
@@ -336,11 +369,13 @@ struct CodesListView: View {
                 onAdd: onAdd
             )
         }
-        .animation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.3, dampingFraction: 0.82), value: toastExpiry != nil)
     }
 
     private func handleCopy(_ code: AccountCurrentCode) {
         guard let expiry = onCopy(code) else { return }
+        // A multiline confirmation and the keyboard can fill the entire
+        // results area. Keep the query, and make room after a successful copy.
+        if typeSize.isAccessibilitySize && isSearchFocused { isSearchFocused = false }
         copiedID = code.id
         toastExpiry = expiry
 

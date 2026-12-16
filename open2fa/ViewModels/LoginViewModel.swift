@@ -147,6 +147,7 @@ class LoginViewModel: ObservableObject {
                 try await app.dependencies.sync.replacement.begin(preview: candidate, session: nil)
                 self.candidate = nil
                 self.publicEncryptData = nil
+                showCloudLoadedAlert = false
             } catch {
                 errorDiscription = .init(error: .vault, message: CloudVaultPreview.message(for: error))
                 showCloudLoadedAlert = true
@@ -155,7 +156,7 @@ class LoginViewModel: ObservableObject {
     }
 
     func restoreCloudData() {
-        guard canRestoreIntoEmptyVault(), let candidate else { return }
+        guard !isUnlocking, canRestoreIntoEmptyVault(), let candidate else { return }
         guard !candidate.orphanedAccounts else {
             errorDiscription = .init(error: .vault, message: CloudVaultPreview.message(for: VaultUnlockError.needsRecovery))
             showCloudLoadedAlert = true
@@ -165,6 +166,7 @@ class LoginViewModel: ObservableObject {
         isEnableCloudSync = true
         isFirstRun = false
         isLoadedFromCloud = true
+        showCloudLoadedAlert = false
     }
 
     private func restore(_ preview: CloudVaultPreview, password: String, saveKey: Bool, attempt: AppModel.UnlockAttempt) async throws {
@@ -221,6 +223,7 @@ class LoginViewModel: ObservableObject {
 
     private func canRestoreIntoEmptyVault() -> Bool {
         guard case .uninitialized = app.dependencies.vault.state() else {
+            showCloudLoadedAlert = false
             present(.needsRecovery)
             return false
         }
@@ -231,13 +234,21 @@ class LoginViewModel: ObservableObject {
         if case .needsRecovery = app.dependencies.vault.state() {
             needsRecovery = true
             isFirstRun = false
+        } else if case .headerConflict = error, isLoadedFromCloud {
+            // The checked copy ceased to be current. Retrying the password
+            // against that same preview would always fail its identity check.
+            enteredPassword = ""
+            errorDiscription = .init(error: .cloudRestoreChanged)
+            return
         }
         errorDiscription = .from(error)
     }
 
     func disableCloud() {
+        guard !isUnlocking else { return }
         isEnableCloudSync = false
         cloudSyncAvailable = false
+        showCloudLoadedAlert = false
     }
     
     
@@ -361,6 +372,7 @@ extension LoginViewModel {
             case needsRecovery
             case weakPassword
             case vault
+            case cloudRestoreChanged
         }
         
         let id = UUID()
@@ -377,7 +389,7 @@ extension LoginViewModel {
             case .wrongPassword:
                 return errorType(error: .passwordIncorrect)
             case .needsRecovery, .incompleteVault:
-                return errorType(error: .needsRecovery)
+                return errorType(error: .needsRecovery, message: error.userFacingMessage)
             case .weakPassword(let message):
                 return errorType(error: .weakPassword, message: message)
             case .keyNotSaved:

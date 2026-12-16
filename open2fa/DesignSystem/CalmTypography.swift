@@ -7,8 +7,7 @@ enum CalmTypography {
     static let cardTitle: Font = .system(.title3, weight: .semibold)
     static let sectionHeader: Font = .system(.footnote, weight: .semibold)
 
-    static let heroCode: Font = .system(size: 40, weight: .medium, design: .default).monospacedDigit()
-    static let gridCode: Font = .system(size: 22, weight: .medium, design: .default).monospacedDigit()
+    static let gridCode: Font = .system(.title2, weight: .medium).monospacedDigit()
     static let rowCode: Font = .system(.title3, weight: .medium).monospacedDigit()
     static let upcomingCode: Font = .system(.caption, weight: .medium).monospacedDigit()
 
@@ -21,4 +20,23 @@ enum CalmTypography {
     static let chip: Font = .system(.subheadline, weight: .medium)
     static let searchField: Font = .system(.body, weight: .regular)
     static let monospaceSecret: Font = .system(.subheadline, design: .monospaced, weight: .medium)
+}
+
+private struct HeroCodeStyle: ViewModifier {
+    let available: Bool
+    @ScaledMetric(relativeTo: .largeTitle) var size: CGFloat = 40
+
+    func body(content: Content) -> some View {
+        content
+            .font(available ? .system(size: size, weight: .medium).monospacedDigit() : .title3)
+            // Keep eight digits on one line even on a narrow phone at AX5.
+            .minimumScaleFactor(0.5)
+            .lineLimit(1)
+    }
+}
+
+extension View {
+    func calmHeroCode(available: Bool = true) -> some View {
+        modifier(HeroCodeStyle(available: available))
+    }
 }

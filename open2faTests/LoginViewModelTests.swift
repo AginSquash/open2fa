@@ -4,6 +4,33 @@ import LocalAuthentication
 
 @MainActor
 final class LoginViewModelTests: AppTestCase {
+    func testCloudSetupStaysVisibleAndIgnoresOtherChoicesUntilDeleteCompletes() async throws {
+        let remote = makeTestDependencies()
+        defer { remote.tearDown() }
+        env.cloud.header = try await TestVault.realSession(vault: remote.vault).header
+        let app = AppModel(dependencies: env.dependencies)
+        let login = LoginViewModel(app: app)
+        await waitUntil { login.showCloudLoadedAlert }
+        let gate = TestGate()
+        env.cloud.replacementHook = { step in
+            if step == .clear { await gate.pause() }
+        }
+        login.deleteCloudData()
+        await gate.waitForArrival()
+        XCTAssertTrue(login.isUnlocking)
+        login.restoreCloudData()
+        login.disableCloud()
+        XCTAssertTrue(login.showCloudLoadedAlert)
+        XCTAssertTrue(login.isFirstRun)
+        XCTAssertFalse(login.isLoadedFromCloud)
+        gate.release()
+        await waitUntil { !login.isUnlocking }
+        XCTAssertFalse(login.showCloudLoadedAlert)
+        XCTAssertNil(login.errorDiscription)
+        XCTAssertNil(try env.storage.cloudReplacement())
+        XCTAssertNil(env.cloud.header)
+    }
+
     func testCreationReportsBiometricFailureAfterOpeningSavedVault() async throws {
         let app = AppModel(dependencies: env.dependencies)
         let login = LoginViewModel(app: app)
@@ -200,6 +227,27 @@ final class LoginViewModelTests: AppTestCase {
         await waitUntil { again.errorDiscription != nil }
         XCTAssertEqual(again.errorDiscription?.error, .passwordIncorrect)
         XCTAssertFalse(again.isUnlocking)
+    }
+
+    func testFailedUpgradeReportsUnreadableAccountAndPreservesLegacyVault() async throws {
+        _ = try TestVault.seedV1Vault(keychain: env.keychain, storage: env.storage,
+                                      password: TestVault.password, accounts: [Sample.totp()])
+        let damaged = AccountRecord(id: "damaged", iv: Data(repeating: 1, count: 16),
+                                    accountData: Data(repeating: 2, count: 40), cipherVersion: 1, isDeleted: false)
+        try env.storage.upsert([damaged])
+        let before = try Set(env.storage.accounts())
+        let app = AppModel(dependencies: env.dependencies)
+        let login = LoginViewModel(app: app)
+        login.enteredPassword = TestVault.password
+        login.loginButtonAction()
+        await waitUntil { !login.isUnlocking }
+        XCTAssertEqual(login.errorDiscription?.message, VaultUnlockError.incompleteVault.userFacingMessage)
+        XCTAssertFalse(login.needsRecovery)
+        XCTAssertTrue(login.isLegacyVault)
+        XCTAssertFalse(app.codes.isActive)
+        XCTAssertTrue(try env.keychain.hasV1Vault)
+        XCTAssertNil(try env.storage.vaultHeader())
+        XCTAssertEqual(try Set(env.storage.accounts()), before)
     }
 
     func testRecoveryAndCloudRestore() async throws {

@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Open2FA · UI test results</title>
+<style>
+:root { color-scheme:light dark; --page:#f4f4f7; --card:#fff; --ink:#19191d; --sub:#595961; --line:#dddde3; --good:#086340; --bad:#ad2919 }
+@media (prefers-color-scheme:dark) {
+  :root { --page:#101013; --card:#1c1c21; --ink:#fafafa; --sub:#babac5; --line:#434349; --good:#69e9b5; --bad:#ff988a }
+}
+body { max-width:1080px; margin:auto; padding:32px 4vw; background:var(--page); color:var(--ink); font:16px/1.5 system-ui,sans-serif; font-variant-numeric:tabular-nums }
+header, footer, .toolbar { display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between }
+header { font-weight:600 }
+header b { color:#e3732d; margin-right:8px }
+#environment { font-size:14px }
+#errors { max-height:28vh; overflow:auto; padding-left:22px; font-size:14px }
+#errors li { margin:4px 0 }
+p, footer, small, th, header span { color:var(--sub) }
+h1 { margin:28px 0 0; line-height:1.15; font-size:clamp(28px,5vw,46px); letter-spacing:-.04em }
+h2 { font-size:21px; margin:0 }
+p { margin:6px 0 20px }
+a { color:inherit; text-underline-offset:3px }
+section { padding:20px; background:var(--card); border:1px solid var(--line); border-radius:18px; margin:16px 0 }
+.grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(132px,1fr)); gap:16px; margin-top:12px }
+.grid strong { display:block; font-size:24px; letter-spacing:-.03em }
+.good { color:var(--good) }
+.bad, li { color:var(--bad) }
+input { font:inherit; padding:8px 12px; min-width:0; border-radius:10px; background:var(--page); color:var(--ink); border:1px solid var(--line) }
+.scroll { overflow:auto; max-height:72vh }
+table { width:100%; border-collapse:separate; border-spacing:0; text-align:left }
+td, th { padding:10px 12px; border-bottom:1px solid var(--line) }
+th { position:sticky; top:0; background:var(--card); font-weight:500; white-space:nowrap }
+td:first-child, li { overflow-wrap:anywhere }
+td:first-child { min-width:180px }
+td small { display:block }
+summary { cursor:pointer; padding:8px 0 }
+#sources summary { font-weight:600 }
+#sources label { display:block; margin-bottom:8px }
+#sources td:last-child { overflow-wrap:anywhere }
+#sources td:nth-child(2) { white-space:nowrap; text-align:right }
+#sources td:first-child { min-width:min(28vw,170px) }
+#screens { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(204px,100%),1fr)); gap:18px; margin-top:14px }
+figure { margin:0; overflow-wrap:anywhere }
+figure img { width:100%; height:285px; object-fit:contain; background:var(--page); border-radius:10px }
+video { display:block; margin:1em auto 0; width:min(100%,360px); max-height:72vh; border-radius:10px }
+figcaption small { display:block }
+.previews summary { font-size:19px; font-weight:600 }
+@media (max-width:560px) { section { padding:12px } td, th { padding:8px 4px; font-size:14px } }
+</style>
+<body>
+<header><div><b>●</b>Open2FA &nbsp; / &nbsp; UI regression</div><span id="environment"></span></header>
+<h1 id="status">Reading test results…</h1>
+<p id="counts"></p>
+<section id="issues" hidden>
+  <h2>Failed checks</h2>
+  <ul id="errors" aria-label="Failure details" tabindex="0"></ul>
+</section>
+<section>
+  <h2>Runs by device</h2>
+  <div class="grid" id="devices"></div>
+</section>
+<section>
+  <h2>Measured coverage</h2>
+  <div class="grid" id="metrics"></div>
+  <small>A view hit means its body executed. A lookup means a passing test resolved a control or interacted with it. These measures do not cover every state, animation frame or hardware integration.</small>
+  <details id="sources" hidden>
+    <summary>Line coverage by view file</summary>
+    <label><input id="gaps" type="checkbox"> Only files with missed lines or missing data</label>
+    <div class="scroll">
+      <table>
+        <thead><tr><th scope="col">File in open2fa/Views</th><th scope="col">Executed</th><th scope="col">Missed lines</th></tr></thead>
+        <tbody id="lines"></tbody>
+      </table>
+    </div>
+  </details>
+</section>
+<section id="transition" class="previews" hidden>
+  <details>
+    <summary>Scanner transition</summary>
+    <p id="measurement"></p>
+    <small>The check measures a continuous white area across the bottom 35% between the viewfinder and the expanded form. Times refer to the unedited simulator recording.</small>
+    <video aria-label="Scanner to account confirmation on a test iPhone" controls muted playsinline preload="metadata"></video>
+  </details>
+</section>
+<section class="previews" id="gallery" hidden>
+  <details>
+    <summary id="galleryTitle"></summary>
+    <div class="toolbar">
+      <small>Open an image for its original size. All accounts are synthetic.</small>
+      <input id="findScreen" type="search" placeholder="Find a screenshot" aria-label="Filter screenshots by device, screen or test">
+    </div>
+    <div id="screens"></div>
+  </details>
+</section>
+<section>
+  <div class="toolbar">
+    <h2>Test cases</h2>
+    <input id="filter" type="search" placeholder="Find test or control" aria-label="Filter by suite, test or control">
+  </div>
+  <p id="matches" aria-live="polite"></p>
+  <div class="scroll">
+    <table><thead><tr id="columns"><th scope="col">Suite / test</th></tr></thead><tbody id="cases"></tbody></table>
+  </div>
+</section>
+<footer><span>Machine-readable results</span><a href="summary.json">Summary</a><a href="coverage.json">Line coverage</a><a href="controls.json">Control lookups</a></footer>
+<script id="data" type="application/json">__REPORT__</script>
+<script>
+const {summary, controls, views = {}} = JSON.parse(document.getElementById('data').textContent)
+const byID = id => document.getElementById(id)
+function add(parent, tag, text = '', className = '') {
+  const item = document.createElement(tag)
+  item.textContent = text
+  item.className = className
+  parent.append(item)
+  return item
+}
+const labels = {phone:'iPhone', small:'iPhone SE', ipad:'iPad', duo:'iPhone Duo', mac:'Mac Catalyst', motion:'Motion', smoke:'Smoke'}
+const runs = Object.entries(summary.results)
+const passed = runs.reduce((n, [, result]) => n + result.passed.length, 0)
+const expected = runs.reduce((n, [, result]) => n + result.expected, 0)
+const failed = summary.failures.length > 0
+const scope = summary.fullSuite
+  ? (summary.results.mac ? 'Simulators and Mac Catalyst' : 'Simulator matrix')
+  : (summary.results.smoke ? 'Smoke tests · partial run' : 'Selected profile')
+const runtime = (summary.runtime || 'Mac Catalyst').split('.').pop().replace(/-iPhone\d+-\d+$/, '').replaceAll('-', '.').replace('iOS.', 'iOS ')
+byID('environment').textContent = [runtime, summary.xcode, summary.date.replace('T', ' ')].join(' · ')
+byID('status').textContent = failed ? 'UI checks failed' : 'UI checks passed'
+byID('status').className = failed ? 'bad' : 'good'
+byID('counts').textContent = scope + ' · ' + passed + ' of ' + expected + ' runs passed · ' + summary.distinctPassed + ' distinct tests passed'
+byID('issues').hidden = !failed
+for (const error of summary.failures) add(byID('errors'), 'li', error)
+for (const [profile, result] of runs) {
+  const item = add(byID('devices'), 'div')
+  add(item, 'a', labels[profile] + ' log').href = encodeURIComponent(profile) + '.log'
+  add(item, 'strong', result.passed.length + ' / ' + result.expected, result.ok ? 'good' : 'bad')
+  const seconds = Math.round(result.seconds)
+  const duration = (seconds >= 60 ? Math.floor(seconds / 60) + ' min ' : '') + seconds % 60 + ' s'
+  const details = add(item, 'small', result.device)
+  add(details, 'br')
+  add(details, 'span', duration)
+  add(byID('columns'), 'th', labels[profile]).scope = 'col'
+}
+for (const [key, title] of Object.entries({swiftuiBodies:'SwiftUI bodies', renderMethods:'Drawing methods', viewFiles:'View files', controlLookups:'Control lookups', 'View lines':'View lines', 'App lines':'App lines'})) {
+  const metric = summary.coverage[key]
+  if (!metric) continue
+  const item = add(byID('metrics'), 'div')
+  const score = metric.missed ? (metric.total - metric.missed.length) + ' / ' + metric.total
+    : (100 * metric.hit / metric.executable).toFixed(2) + '%'
+  add(item, 'small', title)
+  add(item, 'strong', score)
+}
+function ranges(lines) {
+  const groups = []
+  for (const line of lines) {
+    const last = groups[groups.length - 1]
+    if (last && last.end + 1 === line) last.end = line
+    else groups.push({start:line, end:line})
+  }
+  return groups.map(({start, end}) => start === end ? start : start + '–' + end).join(', ')
+}
+const files = Object.entries(views).sort((a, b) => b[1].missed.length - a[1].missed.length)
+byID('sources').hidden = !files.length
+for (const [file, {hit, executable, missed}] of files) {
+  const row = add(byID('lines'), 'tr')
+  add(row, 'td', file)
+  add(row, 'td', executable ? hit + ' / ' + executable : 'No data')
+  add(row, 'td', ranges(missed) || '—')
+  if (executable && hit === executable) row.className = 'complete'
+}
+byID('gaps').addEventListener('change', event => {
+  for (const row of byID('lines').querySelectorAll('.complete')) row.hidden = event.target.checked
+})
+const names = new Set(runs.flatMap(([, result]) => result.passed.concat(result.notPassed)))
+const clip = summary.results.motion?.transition
+if (clip) {
+  byID('transition').hidden = false
+  byID('measurement').textContent = clip.frames + ' frames from ' + clip.start + ' to ' + clip.end + ' s · Longest blank ' + clip.blankMS + ' ms · Fails at ' + clip.limitMS + ' ms'
+  const video = byID('transition').querySelector('video')
+  video.src = 'scanner.mp4#t=' + Math.max(0, clip.start - 0.6).toFixed(3) + ',' + (clip.end + 0.8).toFixed(3)
+}
+const images = runs.flatMap(([profile, result]) => (result.images || []).map(image => ({...image, profile})))
+if (images.length) {
+  byID('gallery').hidden = false
+  const cards = images.map(({test, title, path, profile}) => {
+    const card = add(byID('screens'), 'figure')
+    const link = add(card, 'a')
+    link.href = path
+    const shot = add(link, 'img')
+    shot.alt = labels[profile] + ' · ' + title.replaceAll('-', ' ')
+    shot.loading = 'lazy'
+    shot.src = path
+    const caption = add(card, 'figcaption', shot.alt)
+    add(caption, 'small', test.split('/')[1])
+    return {card, terms:[profile, shot.alt, title, test].join(' ').toLowerCase()}
+  })
+  const filterImages = () => {
+    const query = byID('findScreen').value.trim().toLowerCase()
+    for (const {card, terms} of cards) card.hidden = !terms.includes(query)
+    byID('galleryTitle').textContent = 'Simulator screenshots · ' + cards.filter(({card}) => !card.hidden).length
+  }
+  byID('findScreen').addEventListener('input', filterImages)
+  filterImages()
+}
+const rows = Array.from(names).sort().map(name => {
+  const [suite, method] = name.split('/')
+  const ids = Object.keys(controls).filter(key => controls[key].includes(name))
+  const row = add(byID('cases'), 'tr')
+  const cell = add(row, 'td')
+  add(cell, 'small', suite)
+  if (ids.length) {
+    const details = add(cell, 'details')
+    add(details, 'summary', method)
+    add(details, 'small', ids.join(' · '))
+  } else add(cell, 'div', method)
+  for (const [, result] of runs) {
+    const pass = result.passed.includes(name)
+    const miss = result.notPassed.includes(name)
+    add(row, 'td', pass ? 'Passed' : miss ? 'Not passed' : '—', pass ? 'good' : miss ? 'bad' : '')
+  }
+  return {row, terms:[name, ...ids].join(' ').toLowerCase()}
+})
+function filter() {
+  const query = byID('filter').value.trim().toLowerCase()
+  for (const item of rows) item.row.hidden = !item.terms.includes(query)
+  byID('matches').textContent = rows.filter(item => !item.row.hidden).length + ' shown · Expand a test to see control lookups. A dash means the case was outside this profile.'
+}
+byID('filter').addEventListener('input', filter)
+filter()
+</script>
+</body>
+</html>

@@ -293,8 +293,10 @@ final class SettingsModelTests: AppTestCase {
         let opened = try await BackupReader.accounts(from: exported.data, password: TestVault.password)
         XCTAssertEqual(opened.count, exported.count)
         XCTAssertNil(exportDeps.preferences.date(.lastBackup))
+        XCTAssertNil(app.settings?.lastBackupDate)
         app.settings?.backupFileSaved()
-        XCTAssertNotNil(exportDeps.preferences.date(.lastBackup))
+        let saved = try XCTUnwrap(exportDeps.preferences.date(.lastBackup))
+        XCTAssertEqual(app.settings?.lastBackupDate, saved)
         XCTAssertNil(env.preferences.date(.lastBackup))
         XCTAssertFalse(app.settings?.backupReminder ?? true)
 

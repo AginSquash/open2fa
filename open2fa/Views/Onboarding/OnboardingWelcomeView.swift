@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Step 1 of onboarding (`Col 12 · Onboarding Welcome`).
 struct OnboardingWelcomeView: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let onCreateVault: () -> Void
     let onRestore: () -> Void
 
@@ -28,19 +29,21 @@ struct OnboardingWelcomeView: View {
                             }
                         }
 
+                        if typeSize.isAccessibilitySize { actions }
+
                         CalmCard(contentPadding: EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0)) {
                             principleRow(
                                 icon: "lock.shield",
                                 title: "AES-256 encryption",
                                 subtitle: "Your keys stay encrypted on device and in transit"
                             )
-                            CalmDivider(leadingInset: 66, trailingInset: 16)
+                            CalmDivider(leadingInset: typeSize.isAccessibilitySize ? 16 : 66, trailingInset: 16)
                             principleRow(
                                 icon: "chevron.left.forwardslash.chevron.right",
                                 title: "Open source",
                                 subtitle: "Transparent cryptography with zero tracking"
                             )
-                            CalmDivider(leadingInset: 66, trailingInset: 16)
+                            CalmDivider(leadingInset: typeSize.isAccessibilitySize ? 16 : 66, trailingInset: 16)
                             principleRow(
                                 icon: "icloud",
                                 title: "iCloud & portability",
@@ -54,35 +57,47 @@ struct OnboardingWelcomeView: View {
                     .frame(maxWidth: .infinity)
                 }
 
-                VStack(spacing: 12) {
-                    Button("Create new vault", action: onCreateVault)
-                        .buttonStyle(.calmPrimary(height: 52))
-                        .accessibilityIdentifier(AccessibilityID.onboardingCreate)
-
-                    Button("Already used Open2FA? Restore", action: onRestore)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(CalmColor.secondary)
-                        .frame(minHeight: 44)
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier(AccessibilityID.onboardingRestore)
+                if !typeSize.isAccessibilitySize {
+                    actions.padding(.horizontal, 20)
                 }
-                .frame(maxWidth: 440)
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
-                .padding(.bottom, 20)
             }
         }
         .toolbar(.hidden, for: .navigationBar)
     }
 
+    private var actions: some View {
+        VStack(spacing: 12) {
+            Button("Create new vault", action: onCreateVault)
+                .buttonStyle(.calmPrimary(height: 52))
+                .accessibilityIdentifier(AccessibilityID.onboardingCreate)
+
+            Button(action: onRestore) {
+                Text("Already used Open2FA? Restore")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(CalmColor.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(minHeight: CalmLayout.minTapTarget)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier(AccessibilityID.onboardingRestore)
+        }
+        .frame(maxWidth: 440)
+        .padding(.top, 8)
+        .padding(.bottom, 20)
+    }
+
     private func principleRow(icon: String, title: LocalizedStringKey, subtitle: LocalizedStringKey) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(CalmColor.ink)
-                .frame(width: 38, height: 38)
-                .background(CalmColor.surfaceSubtle, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                .accessibilityHidden(true)
+            if !typeSize.isAccessibilitySize {
+                Image(systemName: icon)
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(CalmColor.ink)
+                    .frame(width: 38, height: 38)
+                    .background(CalmColor.surfaceSubtle, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .accessibilityHidden(true)
+            }
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
@@ -97,5 +112,7 @@ struct OnboardingWelcomeView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
+        // The symbol is decorative. Announce its title and explanation together.
+        .accessibilityElement(children: .combine)
     }
 }

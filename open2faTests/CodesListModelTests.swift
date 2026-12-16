@@ -3,6 +3,21 @@ import XCTest
 
 @MainActor
 final class CodesListModelTests: XCTestCase {
+    func testDeletingLastAccountClearsSearchAndPinnedFilterBeforeAddingAnother() {
+        let model = CodesListModel(clock: ManualClock(.now))
+        model.apply([Sample.totp(name: "old")], failed: 0)
+        model.query = "old"
+        model.showFavoritesOnly = true
+        model.apply([], failed: 0)
+        XCTAssertFalse(model.hasFilters)
+        model.apply([Sample.totp(name: "new")], failed: 0)
+        XCTAssertEqual(model.presentation.rows.map(\.name), ["new"])
+    }
+
+    func testEditorAndDetailsUseSameTagIdentityAsFilters() {
+        XCTAssertEqual(CodesListModel.uniqueTags([" Work ", "work", "HOME", "", "  ", "home"]), ["Work", "HOME"])
+    }
+
     func testListStatesAndTagCountsShareOneFilterRule() {
         let model = CodesListModel(clock: ManualClock(.now))
         XCTAssertEqual(model.presentation.state, .empty)
@@ -170,6 +185,7 @@ final class CodesListModelTests: XCTestCase {
         model.apply([steam], failed: 0)
         XCTAssertEqual(calls, 1)
         XCTAssertEqual(model.codes.first?.period, 30)
+        XCTAssertEqual(model.codes.first?.configuredPeriod, 75)
         clock.advance(1)
         model.rebuild()
         XCTAssertNil(model.codes.first?.upcomingCode)

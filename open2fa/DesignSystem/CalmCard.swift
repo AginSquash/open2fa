@@ -1,5 +1,29 @@
 import SwiftUI
 
+/// Keep the primary action visible on short phones without shrinking fields
+/// or text. Width stays constant when the keyboard appears.
+struct CalmAccountForm<Content: View>: View {
+    @ViewBuilder let content: (_ narrow: Bool) -> Content
+
+    var body: some View {
+        ZStack {
+            CalmColor.canvas.ignoresSafeArea()
+            GeometryReader { viewport in
+                let narrow = viewport.size.width < 390
+                ScrollView {
+                    VStack(spacing: narrow ? 8 : CalmLayout.sectionSpacing) {
+                        content(narrow)
+                    }
+                    .padding(.horizontal, CalmLayout.screenHorizontalPadding)
+                    .padding(.top, narrow ? 8 : 12)
+                    .padding(.bottom, narrow ? 16 : 32)
+                }
+                .scrollDismissesKeyboard(.interactively)
+            }
+        }
+    }
+}
+
 /// Rounded surface container (`r=20` default, `r=24` for hero cards) with hairline dark-mode border.
 struct CalmCard<Content: View>: View {
     var cornerRadius: CGFloat = CalmLayout.cardCornerRadius

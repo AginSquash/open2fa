@@ -21,7 +21,7 @@ struct ShortcutsHintBar: View {
             ("⌘N", "Add"),
             ("⌘C", "Copy"),
             ("⌘I", "Inspector"),
-            ("⌘,", "Settings")
+            (VaultSettingsShortcut.label, "Settings")
         ]
     }
 
@@ -34,7 +34,7 @@ struct ShortcutsHintBar: View {
                 Button(action: onCopy) { Text("Copy") + Text(verbatim: "  ⌘C") }
                     .disabled(!copyEnabled)
                 Button(action: onInspect) { Text("Inspector") + Text(verbatim: "  ⌘I") }
-                Button(action: onSettings) { Text("Settings") + Text(verbatim: "  ⌘,") }
+                Button(action: onSettings) { Text("Settings") + Text(verbatim: "  " + VaultSettingsShortcut.label) }
             } label: {
                 Label("Keyboard shortcuts", systemImage: "keyboard")
                     .labelStyle(.iconOnly)

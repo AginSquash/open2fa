@@ -47,7 +47,7 @@ struct ServiceBadgeView: View {
     var style: Style = .list
     var isCopied: Bool = false
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.calmReduceMotion) private var reduceMotion
 
     private var badge: ServiceIconRegistry.ResolvedBadge {
         ServiceIconRegistry.resolve(customIcon: customIcon, issuer: issuer, name: name)

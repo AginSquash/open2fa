@@ -26,7 +26,7 @@ extension VaultUnlockError {
         case .incompleteVault:
             return NSLocalizedString("Could not decrypt every account. Encryption was not changed.", comment: "")
         case .keyNotSaved:
-            return NSLocalizedString("Please enter your password for further login with Face ID", comment: "")
+            return NSLocalizedString("Enter your password to enable biometric unlock again.", comment: "")
         case .cryptoFailure:
             return NSLocalizedString("Unexpected error", comment: "")
         case .needsPassword:

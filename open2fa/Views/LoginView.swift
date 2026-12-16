@@ -14,11 +14,13 @@ struct LoginView: View {
     private let app: AppModel
 
     @State private var usePasswordMode = false
-    @State private var requestedBiometrics = false
+    @State private var requestedBiometrics: Bool
     @State private var inlinePasswordError: String?
 
-    init(app: AppModel) {
+    init(app: AppModel, automaticallyUnlock: Bool = true) {
         self.app = app
+        // After an explicit lock, wait for the user to request authentication.
+        _requestedBiometrics = State(initialValue: !automaticallyUnlock)
         _vm = StateObject(wrappedValue: LoginViewModel(app: app))
     }
 
@@ -29,16 +31,19 @@ struct LoginView: View {
             && !vm.availableBiometricAuth.isEmpty
     }
 
-    private var modalAlertBinding: Binding<LoginViewModel.errorType?> {
+    // Only the foreground presenter can show an alert. During setup the
+    // cloud sheet stays on screen until its operation succeeds.
+    private func modalAlertBinding(cloudSheet: Bool = false) -> Binding<LoginViewModel.errorType?> {
         Binding(
             get: {
-                guard let err = vm.errorDiscription, err.error != .passwordIncorrect else {
+                guard vm.showCloudLoadedAlert == cloudSheet,
+                      let err = vm.errorDiscription, err.error != .passwordIncorrect else {
                     return nil
                 }
                 return err
             },
             set: { newValue in
-                if newValue == nil {
+                if newValue == nil, vm.showCloudLoadedAlert == cloudSheet {
                     vm.errorDiscription = nil
                 }
             }
@@ -95,14 +100,19 @@ struct LoginView: View {
                 inlinePasswordError = nil
             }
         }
-        .alert(item: modalAlertBinding, content: getErrorAlert)
+        .alert(item: modalAlertBinding(), content: getErrorAlert)
         .sheet(isPresented: $vm.showCloudLoadedAlert) {
             CloudImportView(
+                isWorking: vm.isUnlocking,
                 deleteAction: vm.deleteCloudData,
                 restoreAction: vm.restoreCloudData,
                 disableAction: vm.disableCloud
             )
-            .presentationDetents([.medium, .large])
+            .alert(item: modalAlertBinding(cloudSheet: true)) { failure in
+                Alert(title: Text("iCloud"), message: Text(failure.message ?? String(localized: "Unexpected error")),
+                      dismissButton: .default(Text("OK")))
+            }
+            .presentationDetents([.large])
             .presentationDragIndicator(.visible)
         }
     }
@@ -112,6 +122,12 @@ struct LoginView: View {
         let action: () -> Void
 
         switch error.error {
+        case .cloudRestoreChanged:
+            return Alert(
+                title: Text("iCloud"),
+                message: Text("The iCloud vault changed. Choose Restore again to load the latest version."),
+                dismissButton: .default(Text("OK"), action: vm.cancelCloudRestore)
+            )
         case .passwordDontMatch:
             message = "Passwords don't match"
             action = {
@@ -124,12 +140,12 @@ struct LoginView: View {
                 vm.enteredPassword = ""
             }
         case .keyNotSaved:
-            message = "Please enter your password for further login with Face ID"
+            message = "Enter your password to enable biometric unlock again."
             action = {
                 usePasswordMode = true
             }
         case .needsRecovery:
-            message = "Vault check data is missing. Restore from an export instead of creating a new password."
+            message = error.message ?? VaultUnlockError.needsRecovery.userFacingMessage
             action = {}
         case .vault:
             message = error.message ?? "Unexpected error"

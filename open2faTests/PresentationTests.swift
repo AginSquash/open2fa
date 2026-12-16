@@ -8,6 +8,29 @@ import AVFoundation
 @MainActor
 final class PresentationTests: XCTestCase {
     #if !targetEnvironment(macCatalyst)
+    func testScannerChangesTorchOnlyWhileInUseAndSwitchesItOffOnFailure() async {
+        var changes = [Bool]()
+        var allowSwitch = false
+        let access = ScannerAccess(status: { .authorized }, torch: { enabled in
+            guard allowSwitch else { throw CocoaError(.featureUnsupported) }
+            changes.append(enabled)
+        })
+        XCTAssertTrue(access.hasTorch)
+        access.setTorch(true)
+        XCTAssertFalse(access.isTorchOn)
+        await access.refresh()
+        access.setTorch(true)
+        XCTAssertFalse(access.isTorchOn)
+        allowSwitch = true
+        access.setTorch(true)
+        access.setTorch(true)
+        XCTAssertTrue(access.isTorchOn)
+        access.failed()
+        access.setTorch(false)
+        XCTAssertFalse(access.isTorchOn)
+        XCTAssertEqual(changes, [true, false])
+    }
+
     func testScannerRefreshesAfterPermissionRequestAndSettings() async {
         final class Permission {
             var status = AVAuthorizationStatus.notDetermined
@@ -47,6 +70,22 @@ final class PresentationTests: XCTestCase {
     #endif
 
     func testExpiringTextMeetsContrastTargetInBothAppearances() throws {
+        try assertTextContrast("CalmExpiring", on: ["CalmExpiringSurface", "CalmSurface", "CalmCanvas"])
+        let end = Date(timeIntervalSince1970: 60)
+        XCTAssertTrue(CycleClockState.evaluate(at: end.addingTimeInterval(-5), period: 30).isExpiring)
+        XCTAssertFalse(CycleClockState.evaluate(at: end, period: 30).isExpiring)
+    }
+
+    func testLabelsButtonsAndCopyFeedbackMeetContrastTargetInBothAppearances() throws {
+        let surfaces = ["CalmCanvas", "CalmSurface", "CalmSurfaceSubtle", "CalmSidebar", "CalmChipInactive"]
+        try assertTextContrast("CalmInk", on: surfaces)
+        try assertTextContrast("CalmSecondary", on: surfaces)
+        try assertTextContrast("CalmInkOnPrimary", on: ["CalmInk", "CalmSecondary"])
+        try assertTextContrast("CalmCopied", on: ["CalmCopiedSurface", "CalmSurface", "CalmCanvas"])
+    }
+
+    private func assertTextContrast(_ text: String, on backgrounds: [String],
+                                    file: StaticString = #filePath, line: UInt = #line) throws {
         func luminance(_ color: UIColor) -> Double {
             var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
             XCTAssertTrue(color.getRed(&r, green: &g, blue: &b, alpha: &a))
@@ -59,17 +98,17 @@ final class PresentationTests: XCTestCase {
         }
         for style in [UIUserInterfaceStyle.light, .dark] {
             let traits = UITraitCollection(userInterfaceStyle: style)
-            let foreground = try XCTUnwrap(UIColor(named: "CalmExpiring"))
-            let surface = try XCTUnwrap(UIColor(named: "CalmExpiringSurface"))
+            let foreground = try XCTUnwrap(UIColor(named: text))
             let a = luminance(foreground.resolvedColor(with: traits))
-            let b = luminance(surface.resolvedColor(with: traits))
-            let ratio = (max(a, b) + 0.05) / (min(a, b) + 0.05)
-            print("Expiring contrast \(style == .light ? "light" : "dark"): \(ratio)")
-            XCTAssertGreaterThanOrEqual(ratio, 4.5)
+            for background in backgrounds {
+                let surface = try XCTUnwrap(UIColor(named: background))
+                let b = luminance(surface.resolvedColor(with: traits))
+                let ratio = (max(a, b) + 0.05) / (min(a, b) + 0.05)
+                XCTAssertGreaterThanOrEqual(ratio, 4.5,
+                    "\(text) on \(background) in \(style == .light ? "light" : "dark") mode",
+                    file: file, line: line)
+            }
         }
-        let end = Date(timeIntervalSince1970: 60)
-        XCTAssertTrue(CycleClockState.evaluate(at: end.addingTimeInterval(-5), period: 30).isExpiring)
-        XCTAssertFalse(CycleClockState.evaluate(at: end, period: 30).isExpiring)
     }
 
     func testLocalizedCountsAndUniqueKeys() throws {

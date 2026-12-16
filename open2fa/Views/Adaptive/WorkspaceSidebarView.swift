@@ -104,7 +104,7 @@ struct WorkspaceSidebarView: View {
                             .foregroundStyle(CalmColor.ink)
                         Spacer()
                         if !typeSize.isAccessibilitySize {
-                            Text("⌘,")
+                            Text(verbatim: VaultSettingsShortcut.label)
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(CalmColor.secondary)
                         }

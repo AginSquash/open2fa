@@ -262,11 +262,12 @@ final class InMemoryCloudGateway: CloudGateway, @unchecked Sendable {
     var afterHeadReservation: (@MainActor @Sendable () async throws -> Void)?
     var beforeReserve: (@MainActor @Sendable () async -> Void)?
     var beforeHeaderRead: (@MainActor @Sendable () async -> Void)?
-    var beforeHeaderReply: (@MainActor @Sendable () async -> Void)?
+    var beforeHeaderReply: (@MainActor @Sendable () async throws -> Void)?
     var replacementHook: (@MainActor @Sendable (CloudReplacement.Phase) async throws -> Void)?
     var header: VaultHeader?
     var publicData: [PublicEncryptData] = []
     var accountStatus: CKAccountStatus = .available
+    var accountStatusResponses: [CKAccountStatus] = []
     var accountID = "test-account"
     var hasAccounts = false
 
@@ -288,6 +289,8 @@ final class InMemoryCloudGateway: CloudGateway, @unchecked Sendable {
     var error: Error?
     /// Simulates another device winning the create after our initial read of an empty cloud.
     var competingClaim: VaultHeader?
+    /// Simulates another device publishing a revision between a read and a conditional update.
+    var competingUpdate: VaultHeader?
     private(set) var claimCount = 0
     private(set) var pushCount = 0
     var deleteAccountsCount = 0
@@ -304,7 +307,10 @@ final class InMemoryCloudGateway: CloudGateway, @unchecked Sendable {
 
     func checkAccountStatus() async throws -> CKAccountStatus {
         try throwIfNeeded()
-        return lock.withLock { accountStatus }
+        return lock.withLock {
+            if !accountStatusResponses.isEmpty { accountStatus = accountStatusResponses.removeFirst() }
+            return accountStatus
+        }
     }
 
     func fetchVaultHeader() async throws -> VaultHeader? {
@@ -337,10 +343,14 @@ final class InMemoryCloudGateway: CloudGateway, @unchecked Sendable {
                       fence.vaultID == nil || fence.vaultID == binding.vaultID else { throw VaultUnlockError.headerConflict }
             }
             pushCount += 1
+            if let competingUpdate {
+                self.header = competingUpdate
+                self.competingUpdate = nil
+            }
             guard headMarker == nil, self.header == expected else { throw VaultUnlockError.headerConflict }
             self.header = header
         }
-        await beforeHeaderReply?()
+        try await beforeHeaderReply?()
     }
 
     func fetchPublicEncryptData() async throws -> [PublicEncryptData] {

@@ -89,14 +89,15 @@ final class TransferSecretSession {
 struct TransferQRSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.scenePhase) private var scenePhase
 
     let serviceID: String
     let authorization: SettingsModel.SecretAuthorization
 
     @State private var session = TransferSecretSession()
     @State private var qrImage: UIImage?
-    @State private var copiedSecret = false
+    @State private var copiedAt: Date?
+
+    private var copiedSecret: Bool { copiedAt != nil }
 
     var body: some View {
         NavigationStack {
@@ -136,9 +137,15 @@ struct TransferQRSheet: View {
         .onDisappear {
             session.wipe()
             qrImage = nil
+            copiedAt = nil
         }
-        .onChange(of: scenePhase) { _, newPhase in
-            if newPhase != .active {
+        .task(id: copiedAt) {
+            guard copiedAt != nil else { return }
+            try? await Task.sleep(for: .milliseconds(1400))
+            if !Task.isCancelled { copiedAt = nil }
+        }
+        .onChange(of: app.isSceneActive) { _, active in
+            if !active {
                 clearAndDismiss()
             }
         }
@@ -197,6 +204,7 @@ struct TransferQRSheet: View {
                             RoundedRectangle(cornerRadius: 16, style: .continuous)
                                 .strokeBorder(Color.black.opacity(0.06), lineWidth: 1)
                         )
+                        .accessibilityLabel("Account transfer QR code")
                         .accessibilityIdentifier(AccessibilityID.transferQR)
                 } else if let qrError = session.qrError {
                     Text(qrError)
@@ -212,7 +220,7 @@ struct TransferQRSheet: View {
     }
 
     private var autoHideTimerPill: some View {
-        TimelineView(.periodic(from: .now, by: 1.0)) { context in
+        TimelineView(CycleClockState.schedule(endingAt: session.expiresAt)) { context in
             let remaining = session.remainingSeconds(at: context.date)
             let formatted = String(format: "0:%02d", remaining)
             let isUrgent = remaining <= 10
@@ -220,13 +228,16 @@ struct TransferQRSheet: View {
             HStack(spacing: 6) {
                 Image(systemName: "timer")
                     .font(.caption.weight(.semibold))
+                    .accessibilityHidden(true)
                 Text(String(format: String(localized: "Hides in %@"), formatted))
                     .font(CalmTypography.cyclePill)
             }
             .foregroundStyle(isUrgent ? CalmColor.expiring : CalmColor.secondary)
             .padding(.horizontal, 12)
-            .frame(height: 30)
+            .padding(.vertical, 4)
+            .frame(minHeight: 30)
             .background(isUrgent ? CalmColor.expiringSurface : CalmColor.surfaceSubtle, in: Capsule())
+            .accessibilityElement(children: .combine)
             .accessibilityIdentifier(AccessibilityID.transferTimer)
             .onChange(of: remaining) { _, value in
                 if value == 0, session.expiresAt != nil {
@@ -257,22 +268,22 @@ struct TransferQRSheet: View {
                 Spacer(minLength: 8)
 
                 Button {
-                    guard session.copyKey(at: app.dependencies.clock.now()) else { return }
-                    copiedSecret = true
-                    Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(1400))
-                        copiedSecret = false
-                    }
+                    let now = app.dependencies.clock.now()
+                    guard session.copyKey(at: now) else { return }
+                    copiedAt = now
                 } label: {
                     Image(systemName: copiedSecret ? "checkmark" : "doc.on.doc")
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(copiedSecret ? CalmColor.copied : CalmColor.ink)
                         .frame(width: 40, height: 40)
                         .background(copiedSecret ? CalmColor.copiedSurface : CalmColor.surfaceSubtle, in: Circle())
+                        .frame(width: CalmLayout.minTapTarget, height: CalmLayout.minTapTarget)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier(AccessibilityID.transferCopySecret)
                 .accessibilityLabel(String(localized: "Copy secret key"))
+                .accessibilityValue(copiedSecret ? String(localized: "Copied") : "")
             }
         }
     }

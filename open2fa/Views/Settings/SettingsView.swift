@@ -16,35 +16,23 @@ private struct SettingsContentView: View {
     @AppStorage(AppSettings.SettingsKeys.lockTimeout.rawValue) private var lockTimeout: Double = 60.0
     @AppStorage("cloudSync") private var cloudEnabled = false
     @Environment(AppModel.self) private var app
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Bindable var settings: SettingsModel
-
-    private var lastBackupDate: Date? {
-        app.dependencies.preferences.date(.lastBackup)
-    }
 
     private var appVersion: String {
         let info = Bundle.main.infoDictionary
         return (info?["CFBundleShortVersionString"] as? String) ?? ""
     }
 
-    private var timeoutFormatted: String {
-        if lockTimeout == 0.0 {
-            return String(localized: "Immediately")
-        }
-        if lockTimeout >= 60 {
-            return "\(Int(lockTimeout / 60)) min."
-        }
-        return "\(Int(lockTimeout)) sec."
-    }
-
     var body: some View {
+        let pendingOperation = settings.pendingOperation
         ZStack {
             CalmColor.canvas.ignoresSafeArea()
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    securitySection
-                    syncAndBackupSection
+                    securitySection(pendingCloudChange: pendingOperation != nil)
+                    syncAndBackupSection(pendingOperation: pendingOperation)
                     aboutSection
                 }
                 .padding(.horizontal, CalmLayout.screenHorizontalPadding)
@@ -100,7 +88,7 @@ private struct SettingsContentView: View {
         }
     }
 
-    private var securitySection: some View {
+    private func securitySection(pendingCloudChange: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             CalmSectionHeader("Security")
 
@@ -114,10 +102,12 @@ private struct SettingsContentView: View {
                 .onChange(of: settings.isEnableLocalKeychain) { _, value in
                     settings.onChangeLocalKeychain(value)
                 }
+                .disabled(!settings.isEnableLocalKeychain && app.dependencies.biometrics.biometryType == .none)
                 .accessibilityIdentifier(AccessibilityID.prefsBiometric)
 
                 if let error = settings.keychainError {
                     Text(error)
+                        .accessibilityIdentifier(AccessibilityID.prefsBiometricError)
                         .font(.footnote)
                         .foregroundStyle(CalmColor.expiring)
                         .padding(.horizontal, 16)
@@ -127,7 +117,7 @@ private struct SettingsContentView: View {
                 CalmDivider(leadingInset: 60, trailingInset: 16)
 
                 NavigationLink(destination: TimeoutSettingsView()) {
-                    navigationRow(icon: "timer", title: "Session timeout", detail: timeoutFormatted)
+                    navigationRow(icon: "timer", title: "Session timeout", detail: TimeoutSettingsView.label(for: lockTimeout))
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier(AccessibilityID.prefsTimeout)
@@ -153,14 +143,25 @@ private struct SettingsContentView: View {
                     navigationRow(icon: "key.fill", title: "Change password", detail: nil)
                 }
                 .buttonStyle(.plain)
+                .disabled(pendingCloudChange || settings.cloudBusy)
                 .accessibilityIdentifier(AccessibilityID.prefsChange)
+
+                if pendingCloudChange {
+                    Text("Finish the iCloud operation before changing your password.")
+                        .font(.footnote)
+                        .foregroundStyle(CalmColor.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.leading, 60)
+                        .padding(.trailing, 16)
+                        .padding(.bottom, 12)
+                }
             }
         }
     }
 
-    private var syncAndBackupSection: some View {
-        let pendingOperation = settings.pendingOperation
-        return VStack(alignment: .leading, spacing: 8) {
+    private func syncAndBackupSection(pendingOperation: String?) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
             CalmSectionHeader("Sync & Backups")
 
             CalmCard(contentPadding: EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0)) {
@@ -194,6 +195,7 @@ private struct SettingsContentView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier(AccessibilityID.prefsConflicts)
                 }
 
                 if pendingOperation == nil && (settings.isEnableCloudSync || settings.isCloudAlreadyUsed) {
@@ -231,7 +233,7 @@ private struct SettingsContentView: View {
                     navigationRow(
                         icon: "square.and.arrow.up",
                         title: "Backup",
-                        detail: lastBackupDate?.formatted(date: .abbreviated, time: .omitted)
+                        detail: settings.lastBackupDate?.formatted(date: .abbreviated, time: .omitted)
                     )
                 }
                 .buttonStyle(.plain)
@@ -239,14 +241,14 @@ private struct SettingsContentView: View {
 
                 CalmDivider(leadingInset: 60, trailingInset: 16)
 
-                NavigationLink(destination: ImportView(app: app, merge: true, importedSuccessfully: { _ in })) {
+                NavigationLink(destination: ImportView(app: app, merge: true)) {
                     navigationRow(icon: "square.and.arrow.down", title: "Import", detail: nil)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier(AccessibilityID.prefsImport)
             }
 
-            if let lastBackupDate {
+            if let lastBackupDate = settings.lastBackupDate {
                 Text(String(format: String(localized: "Last backup: %@"), lastBackupDate.formatted(date: .abbreviated, time: .shortened)))
                     .font(.caption)
                     .foregroundStyle(CalmColor.secondary)
@@ -362,15 +364,22 @@ private struct SettingsContentView: View {
     }
 
     private func navigationRow(icon: String, title: LocalizedStringKey, detail: String?) -> some View {
-        HStack(spacing: 12) {
-            rowIconLabel(icon: icon, title: title)
-            Spacer(minLength: 8)
-            if let detail {
-                Text(detail)
-                    .font(.subheadline)
-                    .foregroundStyle(CalmColor.secondary)
-                    .lineLimit(1)
+        let labels = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(spacing: 12))
+        return HStack(spacing: 12) {
+            labels {
+                rowIconLabel(icon: icon, title: title)
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                if let detail {
+                    Text(detail)
+                        .font(.subheadline)
+                        .foregroundStyle(CalmColor.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .layoutPriority(1)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             Image(systemName: "chevron.right")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(CalmColor.secondary)

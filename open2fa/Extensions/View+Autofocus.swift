@@ -10,42 +10,30 @@
 import SwiftUI
 
 private struct AutofocusModifier<Value: Hashable>: ViewModifier {
-    var focus: FocusState<Value?>.Binding
+    let focus: FocusState<Value>.Binding
+    let initial: Value
     let value: Value
 
     func body(content: Content) -> some View {
-        #if targetEnvironment(macCatalyst)
-        content.task {
-            try? await Task.sleep(for: .milliseconds(250))
-            focus.wrappedValue = value
+        if CalmLayout.usesDesktopLayout {
+            content.task {
+                try? await Task.sleep(for: .milliseconds(250))
+                // Do not steal focus after dismissal or a switch to another field.
+                guard !Task.isCancelled, focus.wrappedValue == initial else { return }
+                focus.wrappedValue = value
+            }
+        } else {
+            content
         }
-        #else
-        content
-        #endif
-    }
-}
-
-private struct AutofocusFlagModifier: ViewModifier {
-    var focus: FocusState<Bool>.Binding
-
-    func body(content: Content) -> some View {
-        #if targetEnvironment(macCatalyst)
-        content.task {
-            try? await Task.sleep(for: .milliseconds(250))
-            focus.wrappedValue = true
-        }
-        #else
-        content
-        #endif
     }
 }
 
 extension View {
     func autofocus<Value: Hashable>(_ focus: FocusState<Value?>.Binding, _ value: Value) -> some View {
-        modifier(AutofocusModifier(focus: focus, value: value))
+        modifier(AutofocusModifier(focus: focus, initial: nil, value: value))
     }
 
     func autofocus(_ focus: FocusState<Bool>.Binding) -> some View {
-        modifier(AutofocusFlagModifier(focus: focus))
+        modifier(AutofocusModifier(focus: focus, initial: false, value: true))
     }
 }
