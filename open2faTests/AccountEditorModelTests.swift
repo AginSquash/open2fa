@@ -29,7 +29,7 @@ final class AccountEditorModelTests: AppTestCase {
         XCTAssertEqual(plan.skipped, 0)
         await review.confirmImport()
         XCTAssertEqual(app.codes.accountData.first?.counter, 1)
-        XCTAssertTrue(review.alertObject?.message.contains(String(format: String(localized: "Updates declined: %d"), 1)) == true)
+        XCTAssertTrue(review.alertObject?.message.contains(L10n.Backup.declined(1)) == true)
 
         try review.reviewGoogle(url)
         review.selectedUpdates = [account.id]
@@ -41,7 +41,7 @@ final class AccountEditorModelTests: AppTestCase {
         XCTAssertEqual(review.pendingPreview?.plan.updates.count, 0)
         XCTAssertEqual(review.pendingPreview?.skipped, 1)
         await review.confirmImport()
-        XCTAssertTrue(review.alertObject?.message.contains(String(format: String(localized: "Duplicates: %d"), 1)) == true)
+        XCTAssertTrue(review.alertObject?.message.contains(L10n.Backup.duplicates(1)) == true)
         XCTAssertEqual(app.codes.accountData.first?.counter, 25)
         XCTAssertEqual(try env.storage.accounts().count, 1)
     }

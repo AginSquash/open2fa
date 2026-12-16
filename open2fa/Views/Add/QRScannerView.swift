@@ -187,7 +187,7 @@ struct QRScannerView: View {
                 topBar
                 viewfinder
                 if verticalSize != .compact {
-                    Text("Point the camera at a QR code")
+                    Text(L10n.Qr.pointCamera)
                         .font(.subheadline.weight(.medium))
                         .multilineTextAlignment(.center)
                         .lineLimit(2)
@@ -233,7 +233,7 @@ struct QRScannerView: View {
             }
             .buttonStyle(.calmCircleGlass(size: 44, darkAppearance: true))
             .accessibilityIdentifier(AccessibilityID.scannerClose)
-            .accessibilityLabel(String(localized: "Close"))
+            .accessibilityLabel(L10n.Common.close)
 
             Spacer()
 
@@ -245,7 +245,7 @@ struct QRScannerView: View {
                         .font(.system(size: 17, weight: .semibold))
                 }
                 .buttonStyle(.calmCircleGlass(size: 44, darkAppearance: true))
-                .accessibilityLabel(String(localized: "Flashlight"))
+                .accessibilityLabel(L10n.Qr.flashlight)
                 .accessibilityAddTraits(access.isTorchOn ? .isSelected : [])
                 .accessibilityIdentifier(AccessibilityID.scannerTorch)
             }
@@ -286,7 +286,7 @@ struct QRScannerView: View {
                     access.setTorch(false)
                     photo.presented = true
                 } label: {
-                    scannerLabel("From Photos", icon: "photo")
+                    scannerLabel(L10n.Qr.fromPhotos, icon: "photo")
                 }
                 .buttonStyle(.calmGlassSecondary(height: 48, darkAppearance: true, horizontalPadding: 12))
 
@@ -294,14 +294,14 @@ struct QRScannerView: View {
                     access.setTorch(false)
                     onChooseManual()
                 } label: {
-                    scannerLabel("Manual", icon: "key")
+                    scannerLabel(L10n.Qr.manual, icon: "key")
                 }
                 .buttonStyle(.calmGlassSecondary(height: 48, darkAppearance: true, horizontalPadding: 12))
             }
         }
     }
 
-    @ViewBuilder private func scannerLabel(_ title: LocalizedStringKey, icon: String) -> some View {
+    @ViewBuilder private func scannerLabel(_ title: String, icon: String) -> some View {
         if typeSize.isAccessibilitySize {
             Text(title).lineLimit(1).minimumScaleFactor(0.7)
         } else {
@@ -315,7 +315,7 @@ struct QRScannerView: View {
                 Button { dismiss() } label: { Image(systemName: "xmark") }
                     .buttonStyle(.calmCircleGlass(size: 44, darkAppearance: true))
                     .accessibilityIdentifier(AccessibilityID.scannerClose)
-                    .accessibilityLabel(String(localized: "Close"))
+                    .accessibilityLabel(L10n.Common.close)
                 Spacer()
             }
             ScrollView {
@@ -324,15 +324,15 @@ struct QRScannerView: View {
                         .font(.system(size: 40))
                         .foregroundStyle(CalmColor.accent)
                         .accessibilityHidden(true)
-                    Text(access.state == .unavailable ? "Camera unavailable" : "Camera access is turned off")
+                    Text(access.state == .unavailable ? L10n.Qr.cameraUnavailable : L10n.Qr.cameraDisabled)
                         .font(CalmTypography.cardTitle)
                         .foregroundStyle(.white)
-                    Text("Choose a QR image from Photos or enter the key manually.")
+                    Text(L10n.Qr.choosePhotoHint)
                         .font(.subheadline)
                         .foregroundStyle(.white)
                     if access.state == .denied, let url = URL(string: UIApplication.openSettingsURLString) {
                         Link(destination: url) {
-                            Text("Open Settings")
+                            Text(L10n.Qr.openSettings)
                                 .foregroundStyle(.white)
                                 .underline()
                                 .frame(minHeight: CalmLayout.minTapTarget)
@@ -340,12 +340,12 @@ struct QRScannerView: View {
                         }
                     }
                     if access.state == .unavailable {
-                        Button("Try again") { Task { await access.refresh() } }
+                        Button(L10n.Common.tryAgain) { Task { await access.refresh() } }
                             .buttonStyle(.calmGlassSecondary(height: 48, darkAppearance: true))
                     }
-                    Button("From Photos") { photo.presented = true }
+                    Button(L10n.Qr.fromPhotos) { photo.presented = true }
                         .buttonStyle(.calmGlassSecondary(height: 48, darkAppearance: true))
-                    Button("Enter key manually", action: onChooseManual)
+                    Button(L10n.Add.enterManually, action: onChooseManual)
                         .buttonStyle(.calmGlassSecondary(height: 48, darkAppearance: true))
                 }
                 .multilineTextAlignment(.center)
@@ -362,11 +362,11 @@ struct QRScannerView: View {
             Image(systemName: "qrcode.viewfinder")
                 .font(.system(size: 42))
                 .foregroundStyle(CalmColor.accent)
-            Text("Camera scanning is available on iPhone and iPad.")
+            Text(L10n.Qr.cameraPlatforms)
                 .font(.headline)
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
-            Button("Enter key manually", action: onChooseManual)
+            Button(L10n.Add.enterManually, action: onChooseManual)
                 .buttonStyle(.calmGlassSecondary(height: 48, darkAppearance: true))
                 .frame(maxWidth: 260)
         }

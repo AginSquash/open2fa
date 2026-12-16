@@ -34,8 +34,8 @@ final class SettingsModel {
         _ = cloudBusy
         _ = sync.verified
         guard let pending = try? vault.storage.cloudReplacement() else { return nil }
-        return pending.target == nil ? String(localized: "iCloud deletion is unfinished.") :
-            String(localized: "iCloud replacement is unfinished.")
+        return pending.target == nil ? L10n.Cloud.pendingDeletion :
+            L10n.Cloud.pendingReplacement
     }
 
     func refreshCloudState() {
@@ -78,22 +78,22 @@ final class SettingsModel {
 
     var syncStatusText: String {
         if let pendingOperation { return pendingOperation }
-        if needsReconnect { return String(localized: "Reconnect iCloud") }
-        guard vault.preferences.get(key: .cloudSync) else { return String(localized: "iCloud sync is off") }
+        if needsReconnect { return L10n.Cloud.reconnect }
+        guard vault.preferences.get(key: .cloudSync) else { return L10n.Cloud.syncOff }
         var messages: [String] = []
         if let error = sync.lastError { messages.append(error) }
-        else if !isConnected { messages.append(String(localized: "Checking iCloud connection…")) }
-        if conflictCount > 0 { messages.append(String(format: String(localized: "Review iCloud conflicts (%d)"), conflictCount)) }
-        if sync.pendingCount > 0 { messages.append(String(format: String(localized: "Waiting to upload: %d"), sync.pendingCount)) }
+        else if !isConnected { messages.append(L10n.Cloud.checking) }
+        if conflictCount > 0 { messages.append(L10n.Conflicts.review(conflictCount)) }
+        if sync.pendingCount > 0 { messages.append(L10n.Cloud.waitingToUpload(sync.pendingCount)) }
         if let date = sync.lastSync ?? vault.preferences.date(.lastCloudSync) {
-            messages.append(String(format: String(localized: "Last synced %@"), date.formatted(date: .abbreviated, time: .shortened)))
+            messages.append(L10n.Cloud.lastSync(date.formatted(date: .abbreviated, time: .shortened)))
         }
-        return messages.isEmpty ? String(localized: "Connected to iCloud") : messages.joined(separator: "\n")
+        return messages.isEmpty ? L10n.Cloud.connected : messages.joined(separator: "\n")
     }
 
     var cloudWarning: String? {
         if let pendingOperation { return pendingOperation }
-        if needsReconnect { return String(localized: "Reconnect iCloud") }
+        if needsReconnect { return L10n.Cloud.reconnect }
         if vault.preferences.get(key: .cloudSync), sync.lastError != nil { return syncStatusText }
         return nil
     }
@@ -242,7 +242,7 @@ final class SettingsModel {
     }
 
     func explainRestore() {
-        cloudErrorMessage = String(localized: "On a device with an empty vault, choose Restore from iCloud and enter the iCloud vault password. The accounts on this device are kept.")
+        cloudErrorMessage = L10n.Cloud.restoreOnEmptyDevice
     }
 
     func replaceCloudAndEnable() {

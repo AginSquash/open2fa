@@ -30,8 +30,8 @@ struct CalmToastView: View {
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(Color(red: 50.0 / 255.0, green: 215.0 / 255.0, blue: 109.0 / 255.0))
             Text(remaining > 0
-                 ? String(format: String(localized: "Copied · clears in %d s"), remaining)
-                 : String(localized: "Copied"))
+                 ? L10n.Codes.copiedWithExpiration(remaining)
+                 : L10n.Codes.copied)
                 .font(CalmTypography.toast)
                 .foregroundStyle(.white)
         }

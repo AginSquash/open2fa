@@ -3,12 +3,18 @@ import UIKit
 
 /// Manual account entry screen (`Col 14 · Manual Entry`) with `TOTP / HOTP / Steam Guard` switch and live code preview.
 struct ManualEntryView: View {
-    enum EntryKind: String, CaseIterable, Identifiable {
-        case totp = "TOTP"
-        case hotp = "HOTP"
-        case steam = "Steam Guard"
+    enum EntryKind: CaseIterable, Identifiable {
+        case totp, hotp, steam
 
-        var id: String { rawValue }
+        var id: Self { self }
+
+        var title: String {
+            switch self {
+            case .totp: "TOTP"
+            case .hotp: "HOTP"
+            case .steam: L10n.Account.steamGuard
+            }
+        }
     }
 
     @Environment(\.calmReduceMotion) private var reduceMotion
@@ -58,7 +64,7 @@ struct ManualEntryView: View {
         guard let counter = counterValue else { return nil }
         let account = AccountData(
             type: otpType,
-            name: name.isEmpty ? "Preview" : name,
+            name: name.isEmpty ? L10n.Add.preview : name,
             issuer: issuer,
             secret: decoded,
             counter: counter,
@@ -88,11 +94,11 @@ struct ManualEntryView: View {
             }
             saveButton
         }
-        .navigationTitle("Manual entry")
+        .navigationTitle(L10n.Add.manualEntry)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Add", action: save)
+                Button(L10n.Common.add, action: save)
                     .font(.body.weight(.semibold))
                     .disabled(!canSave)
                     .accessibilityIdentifier(AccessibilityID.addSubmit)
@@ -100,8 +106,8 @@ struct ManualEntryView: View {
         }
         .tint(CalmColor.ink)
         .autofocus($field, .name)
-        .alert("Error", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
-            Button("OK", role: .cancel) { errorMessage = nil }
+        .alert(L10n.Common.error, isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
+            Button(L10n.Common.ok, role: .cancel) { errorMessage = nil }
         } message: {
             Text(errorMessage ?? "")
         }
@@ -118,7 +124,7 @@ struct ManualEntryView: View {
                 Button {
                     entryKind = kind
                 } label: {
-                    Text(kind.rawValue)
+                    Text(kind.title)
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(isSelected ? CalmColor.inkOnPrimary : CalmColor.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -142,8 +148,8 @@ struct ManualEntryView: View {
     private func fieldsCard(narrow: Bool) -> some View {
         let inset: CGFloat = narrow ? 4 : 6
         return CalmCard(contentPadding: EdgeInsets(top: inset, leading: 0, bottom: inset, trailing: 0)) {
-            CalmFieldRow(title: "Service", focus: $field, value: .issuer) {
-                TextField("Issuer", text: $issuer)
+            CalmFieldRow(title: L10n.Account.service, focus: $field, value: .issuer) {
+                TextField(L10n.Account.issuer, text: $issuer)
                     .font(.body)
                     .foregroundStyle(CalmColor.ink)
                     .submitLabel(.next)
@@ -153,8 +159,8 @@ struct ManualEntryView: View {
 
             CalmDivider(leadingInset: 16, trailingInset: 16)
 
-            CalmFieldRow(title: "Account", focus: $field, value: .name) {
-                TextField("Name", text: $name)
+            CalmFieldRow(title: L10n.Account.title, focus: $field, value: .name) {
+                TextField(L10n.Account.name, text: $name)
                     .font(.body)
                     .foregroundStyle(CalmColor.ink)
                     .submitLabel(.next)
@@ -169,12 +175,12 @@ struct ManualEntryView: View {
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
                     : AnyLayout(HStackLayout())
                 layout {
-                    Text("Secret key (Base32)")
+                    Text(L10n.Add.base32Key)
                         .font(.caption.weight(.medium))
                         .foregroundStyle(CalmColor.secondary)
                     if !typeSize.isAccessibilitySize { Spacer() }
                     Button(action: pasteSecret) {
-                        Text("Paste")
+                        Text(L10n.Add.paste)
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(CalmColor.ink)
                             .fixedSize(horizontal: false, vertical: true)
@@ -191,7 +197,7 @@ struct ManualEntryView: View {
 
                 TextField("JBSW Y3DP EHPK 3PXP", text: $secret)
                     .font(CalmTypography.monospaceSecret)
-                    .accessibilityLabel("Secret key (Base32)")
+                    .accessibilityLabel(L10n.Add.base32Key)
                     .foregroundStyle(CalmColor.ink)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.characters)
@@ -209,7 +215,7 @@ struct ManualEntryView: View {
 
     private var hotpCounterCard: some View {
         CalmCard(contentPadding: EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0)) {
-            CalmFieldRow(title: "Counter", focus: $field, value: .counter) {
+            CalmFieldRow(title: L10n.Account.counter, focus: $field, value: .counter) {
                 TextField("0", text: $counterText)
                     .font(.body.monospacedDigit())
                     .foregroundStyle(CalmColor.ink)
@@ -223,10 +229,10 @@ struct ManualEntryView: View {
         CalmCard(contentPadding: EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16)) {
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Tags")
+                    Text(L10n.Account.tags)
                         .font(.caption.weight(.medium))
                         .foregroundStyle(CalmColor.secondary)
-                    TextField("Work, Personal", text: $tagsText)
+                    TextField(L10n.Add.tagExamples, text: $tagsText)
                         .font(.body)
                         .foregroundStyle(CalmColor.ink)
                         .autocorrectionDisabled()
@@ -237,16 +243,16 @@ struct ManualEntryView: View {
                 if !isSteam {
                     CalmDivider(leadingInset: 0, trailingInset: 0)
 
-                    DisclosureGroup("Advanced", isExpanded: $showAdvanced) {
+                    DisclosureGroup(L10n.Account.advanced, isExpanded: $showAdvanced) {
                         VStack(spacing: 12) {
                             HStack {
-                                Text("Digits")
+                                Text(L10n.Account.digits)
                                     .foregroundStyle(CalmColor.ink)
                                 Spacer()
-                                Picker("Digits", selection: $digits) {
-                                    Text("6").tag(6)
-                                    Text("7").tag(7)
-                                    Text("8").tag(8)
+                                Picker(L10n.Account.digits, selection: $digits) {
+                                    Text(verbatim: "6").tag(6)
+                                    Text(verbatim: "7").tag(7)
+                                    Text(verbatim: "8").tag(8)
                                 }
                                 .pickerStyle(.segmented)
                                 .frame(maxWidth: 180)
@@ -256,20 +262,20 @@ struct ManualEntryView: View {
 
                             if entryKind == .totp {
                                 Stepper(value: $period, in: 1...300) {
-                                    Text("Period: \(period) s")
+                                    Text(L10n.Account.period(period))
                                         .foregroundStyle(CalmColor.ink)
                                 }
                                 .accessibilityIdentifier(AccessibilityID.addPeriod)
                             }
 
                             HStack {
-                                Text("Algorithm")
+                                Text(L10n.Account.algorithm)
                                     .foregroundStyle(CalmColor.ink)
                                 Spacer()
-                                Picker("Algorithm", selection: $algorithm) {
-                                    Text("SHA1").tag(OTPHashAlgorithm.sha1)
-                                    Text("SHA256").tag(OTPHashAlgorithm.sha256)
-                                    Text("SHA512").tag(OTPHashAlgorithm.sha512)
+                                Picker(L10n.Account.algorithm, selection: $algorithm) {
+                                    Text(verbatim: "SHA1").tag(OTPHashAlgorithm.sha1)
+                                    Text(verbatim: "SHA256").tag(OTPHashAlgorithm.sha256)
+                                    Text(verbatim: "SHA512").tag(OTPHashAlgorithm.sha512)
                                 }
                                 .pickerStyle(.menu)
                                 .accessibilityIdentifier(AccessibilityID.addAlgorithm)
@@ -294,7 +300,7 @@ struct ManualEntryView: View {
                 if account.type == .TOTP || account.steam {
                     LiveCyclePill(period: account.effectivePeriod, size: .detail)
                 } else {
-                    Text("HOTP")
+                    Text(verbatim: "HOTP")
                         .font(CalmTypography.cyclePill)
                         .foregroundStyle(CalmColor.secondary)
                         .padding(.horizontal, 10)
@@ -303,7 +309,7 @@ struct ManualEntryView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Live preview")
+                    Text(L10n.Add.livePreview)
                         .font(.caption.weight(.medium))
                         .foregroundStyle(CalmColor.secondary)
                     TimelineView(CycleClockState.schedule()) { context in
@@ -326,7 +332,7 @@ struct ManualEntryView: View {
     }
 
     private var saveButton: some View {
-        Button("Save", action: save)
+        Button(L10n.Common.save, action: save)
             .buttonStyle(.calmPrimary)
             .disabled(!canSave)
             .accessibilityIdentifier(AccessibilityID.addSave)
@@ -336,7 +342,7 @@ struct ManualEntryView: View {
     private func pasteSecret() {
         guard let raw = UIPasteboard.accountImport.string?.trimmingCharacters(in: .whitespacesAndNewlines),
               !raw.isEmpty else {
-            errorMessage = String(localized: "Nothing to paste")
+            errorMessage = L10n.Qr.nothingToPaste
             return
         }
         if raw.lowercased().hasPrefix("otpauth://"), let parsed = try? OTPAuthURL(string: raw) {
@@ -363,7 +369,7 @@ struct ManualEntryView: View {
 
     private func save() {
         if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            errorMessage = String(localized: "Name cannot be empty")
+            errorMessage = L10n.Account.emptyName
             return
         }
         do {

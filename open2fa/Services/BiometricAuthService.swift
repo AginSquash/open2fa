@@ -22,7 +22,7 @@ class BiometricAuthService {
         let context = LAContext()
         // No reuse window: unlocking the device a moment ago must not unlock the vault.
         context.touchIDAuthenticationAllowableReuseDuration = 0
-        let reason = NSLocalizedString("Please identify yourself to unlock the app", comment: "Biometric auth")
+        let reason = L10n.Permissions.biometrics
 
         var error: NSError?
         guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) else {

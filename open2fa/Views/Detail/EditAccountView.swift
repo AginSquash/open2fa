@@ -57,16 +57,16 @@ struct EditAccountView: View {
             otpParametersCard
             deleteCard
         }
-        .navigationTitle("Edit")
+        .navigationTitle(L10n.Common.edit)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if presentedAsSheet {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button(L10n.Common.cancel) { dismiss() }
                 }
             }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Save", action: save)
+                Button(L10n.Common.save, action: save)
                     .font(.body.weight(.semibold))
                     .accessibilityIdentifier(AccessibilityID.editSave)
                     .keyboardShortcut(.defaultAction)
@@ -77,16 +77,16 @@ struct EditAccountView: View {
         .sheet(isPresented: $showIconPicker) {
             IconPickerSheet(issuer: issuer, name: name, selectedIcon: $icon)
         }
-        .alert("Error!", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
-            Button("OK", role: .cancel) { errorMessage = nil }
+        .alert(L10n.Common.errorTitle, isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
+            Button(L10n.Common.ok, role: .cancel) { errorMessage = nil }
         } message: {
             Text(errorMessage ?? "")
         }
-        .alert("Are you sure want to delete \(name)?", isPresented: $confirmDelete) {
-            Button("Cancel", role: .cancel) {}
-            Button("Delete", role: .destructive, action: deleteAccount)
+        .alert(L10n.Account.confirmDelete(name), isPresented: $confirmDelete) {
+            Button(L10n.Common.cancel, role: .cancel) {}
+            Button(L10n.Common.delete, role: .destructive, action: deleteAccount)
         } message: {
-            Text("This action is irreversible")
+            Text(L10n.Account.irreversible)
         }
     }
 
@@ -97,7 +97,7 @@ struct EditAccountView: View {
             Button {
                 showIconPicker = true
             } label: {
-                Text("Choose icon")
+                Text(L10n.Icons.choose)
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(CalmColor.ink)
                     .fixedSize(horizontal: false, vertical: true)
@@ -116,8 +116,8 @@ struct EditAccountView: View {
 
     private var identityCard: some View {
         CalmCard(contentPadding: EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0)) {
-            CalmFieldRow(title: "Service", focus: $field, value: .issuer) {
-                TextField("Issuer", text: $issuer)
+            CalmFieldRow(title: L10n.Account.service, focus: $field, value: .issuer) {
+                TextField(L10n.Account.issuer, text: $issuer)
                     .font(.body)
                     .foregroundStyle(CalmColor.ink)
                     .submitLabel(.next)
@@ -127,8 +127,8 @@ struct EditAccountView: View {
 
             CalmDivider(leadingInset: 16, trailingInset: 16)
 
-            CalmFieldRow(title: "Account", focus: $field, value: .name) {
-                TextField("Name", text: $name)
+            CalmFieldRow(title: L10n.Account.title, focus: $field, value: .name) {
+                TextField(L10n.Account.name, text: $name)
                     .font(.body)
                     .foregroundStyle(CalmColor.ink)
                     .submitLabel(.done)
@@ -142,7 +142,7 @@ struct EditAccountView: View {
         CalmCard(contentPadding: EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16)) {
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Tags")
+                    Text(L10n.Account.tags)
                         .font(.caption.weight(.medium))
                         .foregroundStyle(CalmColor.secondary)
 
@@ -168,13 +168,13 @@ struct EditAccountView: View {
                                         .contentShape(Rectangle())
                                     }
                                     .buttonStyle(.plain)
-                                    .accessibilityLabel(String(format: String(localized: "Remove %@"), tag))
+                                    .accessibilityLabel(L10n.Account.removeTag(tag))
                                 }
                             }
                         }
                     }
 
-                    TextField("Tags", text: $tagsText)
+                    TextField(L10n.Account.tags, text: $tagsText)
                         .font(.body)
                         .foregroundStyle(CalmColor.ink)
                         .focused($field, equals: .tags)
@@ -184,7 +184,7 @@ struct EditAccountView: View {
 
                 CalmDivider(leadingInset: 0, trailingInset: 0)
 
-                Toggle("Pin to top", isOn: $isFavorite)
+                Toggle(L10n.Account.pin, isOn: $isFavorite)
                     .font(.body)
                     .foregroundStyle(CalmColor.ink)
                     .tint(CalmColor.ink)
@@ -195,13 +195,13 @@ struct EditAccountView: View {
 
     private var otpParametersCard: some View {
         CalmCard(contentPadding: EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16)) {
-            DisclosureGroup("OTP Parameters", isExpanded: $showOTPParameters) {
+            DisclosureGroup(L10n.Account.otpParameters, isExpanded: $showOTPParameters) {
                 VStack(spacing: 12) {
                     CalmDivider(leadingInset: 0, trailingInset: 0)
                         .padding(.top, 8)
 
                     if service.type == .TOTP {
-                        Toggle("Steam Guard", isOn: $steam)
+                        Toggle(L10n.Account.steamGuard, isOn: $steam)
                             .tint(CalmColor.ink)
                             .accessibilityIdentifier(AccessibilityID.addSteam)
                             .onChange(of: steam) { _, enabled in
@@ -211,13 +211,13 @@ struct EditAccountView: View {
 
                     if !steam {
                         HStack {
-                            Text("Digits")
+                            Text(L10n.Account.digits)
                                 .foregroundStyle(CalmColor.ink)
                             Spacer()
-                            Picker("Digits", selection: $digits) {
-                                Text("6").tag(6)
-                                Text("7").tag(7)
-                                Text("8").tag(8)
+                            Picker(L10n.Account.digits, selection: $digits) {
+                                Text(verbatim: "6").tag(6)
+                                Text(verbatim: "7").tag(7)
+                                Text(verbatim: "8").tag(8)
                             }
                             .pickerStyle(.segmented)
                             .frame(maxWidth: 180)
@@ -225,20 +225,20 @@ struct EditAccountView: View {
 
                         if service.type == .TOTP {
                             Stepper(value: $period, in: 1...300) {
-                                Text("Period: \(period) s")
+                                Text(L10n.Account.period(period))
                                     .foregroundStyle(CalmColor.ink)
                             }
                             .accessibilityIdentifier(AccessibilityID.editPeriod)
                         }
 
                         HStack {
-                            Text("Algorithm")
+                            Text(L10n.Account.algorithm)
                                 .foregroundStyle(CalmColor.ink)
                             Spacer()
-                            Picker("Algorithm", selection: $algorithm) {
-                                Text("SHA1").tag(OTPHashAlgorithm.sha1)
-                                Text("SHA256").tag(OTPHashAlgorithm.sha256)
-                                Text("SHA512").tag(OTPHashAlgorithm.sha512)
+                            Picker(L10n.Account.algorithm, selection: $algorithm) {
+                                Text(verbatim: "SHA1").tag(OTPHashAlgorithm.sha1)
+                                Text(verbatim: "SHA256").tag(OTPHashAlgorithm.sha256)
+                                Text(verbatim: "SHA512").tag(OTPHashAlgorithm.sha512)
                             }
                             .pickerStyle(.menu)
                         }
@@ -252,7 +252,7 @@ struct EditAccountView: View {
     }
 
     private var deleteCard: some View {
-        Button("Delete account") {
+        Button(L10n.Account.delete) {
             confirmDelete = true
         }
         .buttonStyle(.calmDestructiveCard)
@@ -267,7 +267,7 @@ struct EditAccountView: View {
     private func save() {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmedName.isEmpty {
-            errorMessage = String(localized: "Name cannot be empty")
+            errorMessage = L10n.Account.emptyName
             return
         }
         guard let editor = app.editor else {

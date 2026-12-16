@@ -16,7 +16,7 @@ struct ChangePasswordView: View {
 
     private var mismatchError: String? {
         guard !confirm.isEmpty, !VaultCryptography.passwordsMatch(newPassword, confirm) else { return nil }
-        return String(localized: "Passwords don't match")
+        return L10n.Password.mismatch
     }
 
     private var canSubmit: Bool {
@@ -30,9 +30,9 @@ struct ChangePasswordView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     VStack(alignment: .leading, spacing: 8) {
-                        CalmSectionHeader("Current password")
+                        CalmSectionHeader(L10n.Password.current)
                         CalmTextField(
-                            title: "Current password",
+                            title: L10n.Password.current,
                             text: $current,
                             isSecure: true,
                             titlePlacement: .external,
@@ -44,9 +44,9 @@ struct ChangePasswordView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 8) {
-                        CalmSectionHeader("New password")
+                        CalmSectionHeader(L10n.Password.newPassword)
                         CalmTextField(
-                            title: "New password",
+                            title: L10n.Password.newPassword,
                             text: $newPassword,
                             isSecure: true,
                             titlePlacement: .external,
@@ -59,7 +59,7 @@ struct ChangePasswordView: View {
                         PasswordChecklistCard(password: newPassword)
 
                         CalmTextField(
-                            title: "Confirm new password",
+                            title: L10n.Password.confirmNew,
                             text: $confirm,
                             isSecure: true,
                             errorMessage: mismatchError,
@@ -75,7 +75,7 @@ struct ChangePasswordView: View {
                             ProgressView()
                                 .tint(CalmColor.inkOnPrimary)
                         } else {
-                            Text("Change password")
+                            Text(L10n.Password.change)
                         }
                     }
                     .buttonStyle(.calmPrimary(height: 52))
@@ -90,12 +90,12 @@ struct ChangePasswordView: View {
             }
             .scrollDismissesKeyboard(.interactively)
         }
-        .navigationTitle("Change password")
+        .navigationTitle(L10n.Password.change)
         .navigationBarTitleDisplayMode(.inline)
         .tint(CalmColor.ink)
         .autofocus($field, .current)
-        .alert("Error", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
-            Button("OK", role: .cancel) { errorMessage = nil }
+        .alert(L10n.Common.error, isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
+            Button(L10n.Common.ok, role: .cancel) { errorMessage = nil }
         } message: {
             Text(errorMessage ?? "")
         }
@@ -113,7 +113,7 @@ struct ChangePasswordView: View {
             } catch let error as VaultUnlockError {
                 errorMessage = error.userFacingMessage
             } catch {
-                errorMessage = String(localized: "Unexpected error")
+                errorMessage = L10n.Common.unexpectedError
             }
             working = false
         }

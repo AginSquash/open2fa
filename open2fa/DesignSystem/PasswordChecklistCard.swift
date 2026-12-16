@@ -11,13 +11,13 @@ struct PasswordChecklistCard: View {
         PasswordPolicy.evaluate(password)
     }
 
-    private var strengthLabel: LocalizedStringKey {
+    private var strengthLabel: String {
         switch evaluation.strengthLevel {
-        case 0: return "Enter a password"
-        case 1: return "Weak"
-        case 2: return "Fair"
-        case 3: return "Good"
-        default: return "Strong"
+        case 0: return L10n.Password.empty
+        case 1: return L10n.Password.weak
+        case 2: return L10n.Password.fair
+        case 3: return L10n.Password.good
+        default: return L10n.Password.strong
         }
     }
 
@@ -53,7 +53,7 @@ struct PasswordChecklistCard: View {
                         .layoutPriority(1)
                     if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
                     if !password.isEmpty, !evaluation.isValid, let reason = PasswordPolicy.rejectionReason(password) {
-                        Text(LocalizedStringKey(reason))
+                        Text(reason.message)
                             .font(.caption)
                             .foregroundStyle(CalmColor.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -64,15 +64,15 @@ struct PasswordChecklistCard: View {
 
             CalmCard(contentPadding: EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16)) {
                 VStack(alignment: .leading, spacing: 10) {
-                    ruleRow(satisfied: evaluation.hasMinLength, text: "At least 12 characters")
-                    ruleRow(satisfied: evaluation.hasEnoughUniqueChars, text: "At least 4 different characters")
-                    ruleRow(satisfied: !password.isEmpty && evaluation.isNotCommon, text: "Not a common password")
+                    ruleRow(satisfied: evaluation.hasMinLength, text: L10n.Password.minimumLength)
+                    ruleRow(satisfied: evaluation.hasEnoughUniqueChars, text: L10n.Password.uniqueCharacters)
+                    ruleRow(satisfied: !password.isEmpty && evaluation.isNotCommon, text: L10n.Password.uncommon)
                 }
             }
         }
     }
 
-    private func ruleRow(satisfied: Bool, text: LocalizedStringKey) -> some View {
+    private func ruleRow(satisfied: Bool, text: String) -> some View {
         HStack(spacing: 10) {
             Image(systemName: satisfied ? "checkmark.circle.fill" : "circle")
                 .font(.system(size: 16, weight: .semibold))
@@ -88,6 +88,6 @@ struct PasswordChecklistCard: View {
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isStaticText)
         .accessibilityLabel(Text(text))
-        .accessibilityValue(satisfied ? Text("Met") : Text("Not met"))
+        .accessibilityValue(satisfied ? Text(L10n.Password.met) : Text(L10n.Password.notMet))
     }
 }

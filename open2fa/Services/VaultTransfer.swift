@@ -132,7 +132,7 @@ struct VaultImport {
     struct NoValidRows: LocalizedError {
         let issues: [ForeignBackup.Issue]
         var errorDescription: String? {
-            ([String(localized: "Nothing to import")] + issues.prefix(5).map(\.message)).joined(separator: "\n")
+            ([L10n.Backup.nothingToImport] + issues.prefix(5).map(\.message)).joined(separator: "\n")
         }
     }
 

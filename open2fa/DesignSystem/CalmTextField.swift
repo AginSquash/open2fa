@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The caption and padding belong to the same tap target as the input.
 struct CalmFieldRow<Field: Hashable, Content: View>: View {
-    let title: LocalizedStringKey
+    let title: String
     let focus: FocusState<Field?>.Binding
     let value: Field
     @ViewBuilder let content: () -> Content
@@ -28,7 +28,7 @@ struct CalmFieldRow<Field: Hashable, Content: View>: View {
 struct CalmTextField: View {
     enum TitlePlacement { case automatic, above, external }
 
-    let title: LocalizedStringKey
+    let title: String
     @Binding var text: String
     var isSecure: Bool = false
     var titlePlacement: TitlePlacement = .automatic
@@ -91,7 +91,7 @@ struct CalmTextField: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(isRevealed ? String(localized: "Hide password") : String(localized: "Show password"))
+                    .accessibilityLabel(isRevealed ? L10n.Password.hide : L10n.Password.show)
                 }
             }
             .padding(.horizontal, 16)

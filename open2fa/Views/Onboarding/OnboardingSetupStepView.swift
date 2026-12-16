@@ -28,11 +28,11 @@ struct OnboardingSetupStepView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("Protection & Sync")
+                            Text(L10n.Onboarding.protection)
                                 .font(CalmTypography.pageTitle)
                                 .foregroundStyle(CalmColor.ink)
 
-                            Text("Choose how you want to unlock and back up your vault. You can change these anytime in Settings.")
+                            Text(L10n.Onboarding.protectionHint)
                                 .font(.subheadline)
                                 .foregroundStyle(CalmColor.secondary)
                         }
@@ -49,10 +49,10 @@ struct OnboardingSetupStepView: View {
 
                                     Toggle(isOn: $vm.isEnablelocalKeychain) {
                                         VStack(alignment: .leading, spacing: 2) {
-                                            Text(String(format: String(localized: "Enable %@"), biometricDisplayName))
+                                            Text(L10n.Unlock.enable(biometricDisplayName))
                                                 .font(CalmTypography.issuer)
                                                 .foregroundStyle(CalmColor.ink)
-                                            Text("Unlock quickly without typing your password")
+                                            Text(L10n.Onboarding.biometricsHint)
                                                 .font(CalmTypography.account)
                                                 .foregroundStyle(CalmColor.secondary)
                                         }
@@ -75,10 +75,10 @@ struct OnboardingSetupStepView: View {
 
                                 Toggle(isOn: $vm.isEnableCloudSync) {
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text("iCloud sync")
+                                        Text(L10n.Cloud.sync)
                                             .font(CalmTypography.issuer)
                                             .foregroundStyle(CalmColor.ink)
-                                        Text("Keep encrypted codes synced across your Apple devices")
+                                        Text(L10n.Onboarding.syncHint)
                                             .font(CalmTypography.account)
                                             .foregroundStyle(CalmColor.secondary)
                                     }
@@ -103,7 +103,7 @@ struct OnboardingSetupStepView: View {
                             ProgressView()
                                 .tint(CalmColor.inkOnPrimary)
                         } else {
-                            Text("Create vault")
+                            Text(L10n.Onboarding.createVault)
                         }
                     }
                     .buttonStyle(.calmPrimary(height: 52))

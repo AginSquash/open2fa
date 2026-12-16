@@ -50,7 +50,7 @@ struct ImportView: View {
                                 ProgressView()
                                     .tint(CalmColor.inkOnPrimary)
                             } else {
-                                Text("Confirm import")
+                                Text(L10n.Backup.confirmImport)
                             }
                         }
                         .buttonStyle(.calmPrimary(height: 52))
@@ -67,7 +67,7 @@ struct ImportView: View {
         .disabled(model.working)
         .onChange(of: fileURL) { _, _ in model.invalidatePreview() }
         .onChange(of: app.presentationGeneration) { _, _ in model.invalidatePreview() }
-        .navigationTitle("Import")
+        .navigationTitle(L10n.Common.importData)
         .navigationBarTitleDisplayMode(.inline)
         .tint(CalmColor.ink)
         .autofocus($passwordFocused)
@@ -80,7 +80,7 @@ struct ImportView: View {
             Alert(
                 title: Text(result.title),
                 message: Text(result.message),
-                dismissButton: .default(Text("OK")) {
+                dismissButton: .default(Text(L10n.Common.ok)) {
                     if result.isSuccessful {
                         if let onImported { onImported() } else { dismiss() }
                     }
@@ -107,7 +107,7 @@ struct ImportView: View {
             }
 
             CalmTextField(
-                title: "Backup password",
+                title: L10n.Backup.password,
                 text: $model.enteredPassword,
                 isSecure: true,
                 titlePlacement: .above,
@@ -126,7 +126,7 @@ struct ImportView: View {
                     ProgressView()
                         .tint(CalmColor.inkOnPrimary)
                 } else {
-                    Text(fileURL == nil ? "Select file" : "Read backup")
+                    Text(fileURL == nil ? L10n.Backup.selectFile : L10n.Backup.read)
                 }
             }
             .buttonStyle(.calmPrimary(height: 50))
@@ -137,11 +137,11 @@ struct ImportView: View {
 
     private func reviewSection(_ preview: ImportPreview) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            CalmSectionHeader("Review import")
+            CalmSectionHeader(L10n.Backup.review)
 
             CalmCard(contentPadding: EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16)) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("New accounts: \(preview.added.count)")
+                    Text(L10n.Backup.newCount(preview.added.count))
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(CalmColor.ink)
 
@@ -151,29 +151,29 @@ struct ImportView: View {
                             .foregroundStyle(CalmColor.secondary)
                     }
 
-                    Text("Skipped accounts: \(preview.plan.omitted + model.invalidRows)")
+                    Text(L10n.Backup.skippedPreview(preview.plan.omitted + model.invalidRows))
                         .font(.footnote)
                         .foregroundStyle(CalmColor.secondary)
 
-                    Text(String(format: String(localized: "Updated accounts: %d"), preview.plan.accepted.count))
+                    Text(L10n.Backup.updatedCount(preview.plan.accepted.count))
                         .font(.footnote)
 
                     if !preview.plan.blocked.isEmpty {
                         ForEach(Array(preview.plan.blocked.enumerated()), id: \.offset) { _, account in
                             Text(label(account)).font(.footnote)
                         }
-                        Text("Conflicting copies or previously deleted accounts were skipped.")
+                        Text(L10n.Backup.conflictsSkipped)
                             .font(.caption)
                             .foregroundStyle(CalmColor.secondary)
                     }
                     if preview.plan.skipped > 0 {
-                        Text(String(format: String(localized: "Duplicates: %d"), preview.plan.skipped)).font(.footnote)
+                        Text(L10n.Backup.duplicates(preview.plan.skipped)).font(.footnote)
                     }
                     ForEach(model.issues) { issue in
                         Text(issue.message).font(.footnote).foregroundStyle(CalmColor.expiring)
                     }
                     if model.invalidRows > 0 {
-                        Text("Unreadable accounts: \(model.invalidRows)")
+                        Text(L10n.Backup.unreadableCount(model.invalidRows))
                             .font(.caption)
                             .foregroundStyle(CalmColor.expiring)
                     }
@@ -192,9 +192,9 @@ struct ImportView: View {
                                 )
                             ) {
                                 VStack(alignment: .leading) {
-                                    Text("Update \(label(account))")
+                                    Text(L10n.Backup.update(label(account)))
                                     if let start = preview.plan.previousCounters[account.id] {
-                                        Text(verbatim: "HOTP \(String(start)) → \(String(account.counter))")
+                                        Text(L10n.Backup.hotpChange(String(start), String(account.counter)))
                                     }
                                 }
                                 .font(.subheadline)
@@ -211,19 +211,19 @@ struct ImportView: View {
 
     private var newVaultSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            CalmSectionHeader("New vault")
+            CalmSectionHeader(L10n.Backup.newVault)
 
             Text(model.needsNewPassword
-                 ? String(localized: "Choose a stronger password for the new vault. The backup password only unlocks this file.")
+                 ? L10n.Backup.strongerPassword
                  : model.newVaultPassword.isEmpty
-                    ? String(localized: "The new vault will use the backup password. Fill in both fields to change it.")
-                    : String(localized: "The new vault will use the new password below."))
+                    ? L10n.Backup.reusePassword
+                    : L10n.Backup.useNewPassword)
                 .font(.footnote)
                 .foregroundStyle(CalmColor.secondary)
                 .padding(.horizontal, 4)
 
             CalmTextField(
-                title: "New password",
+                title: L10n.Password.newPassword,
                 text: $model.newVaultPassword,
                 isSecure: true,
                 accessibilityID: AccessibilityID.importNewPassword
@@ -234,7 +234,7 @@ struct ImportView: View {
             }
 
             CalmTextField(
-                title: "Confirm new password",
+                title: L10n.Password.confirmNew,
                 text: $model.newVaultConfirmation,
                 isSecure: true,
                 accessibilityID: AccessibilityID.importConfirmPassword
@@ -242,11 +242,11 @@ struct ImportView: View {
 
             if !model.newVaultConfirmation.isEmpty &&
                 !VaultCryptography.passwordsMatch(model.newVaultPassword, model.newVaultConfirmation) {
-                Text("Passwords don't match").font(.footnote).foregroundStyle(CalmColor.expiring)
+                Text(L10n.Password.mismatch).font(.footnote).foregroundStyle(CalmColor.expiring)
             }
             CalmCard(contentPadding: EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16)) {
                 Toggle(isOn: $model.isEnableLocalKeyChain) {
-                    Label("Enable FaceID / TouchID", systemImage: "faceid")
+                    Label(L10n.Settings.enableBiometrics, systemImage: "faceid")
                         .font(.body)
                         .foregroundStyle(CalmColor.ink)
                 }

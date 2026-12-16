@@ -1,0 +1,20 @@
+strings:
+  - inputs: open2fa/Locale/en.lproj/Localizable.strings
+    outputs:
+      templatePath: scripts/strings.stencil
+      output: open2fa/Locale/L10n.generated.swift
+      params:
+        bundle: Bundle.main
+  - inputs: Packages/Open2FACore/Sources/Open2FACore/Resources/en.lproj/Localizable.strings
+    outputs:
+      templatePath: scripts/strings.stencil
+      output: Packages/Open2FACore/Sources/Open2FACore/CoreL10n.generated.swift
+      params:
+        bundle: Bundle.module
+        enumName: CoreL10n
+  - inputs:
+      - open2fa/Locale/en.lproj/Localizable.strings
+      - open2fa/Locale/en.lproj/AppShortcuts.strings
+    outputs:
+      templatePath: scripts/app-intents.stencil
+      output: open2fa/Locale/AppIntents.generated.swift

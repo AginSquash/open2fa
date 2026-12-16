@@ -24,17 +24,17 @@ struct VaultRecoveryView: View {
                                     .frame(width: 72, height: 72)
                                     .background(CalmColor.expiringSurface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
 
-                                Text("Vault needs recovery")
+                                Text(L10n.Vault.recoveryTitle)
                                     .font(CalmTypography.cardTitle)
                                     .foregroundStyle(CalmColor.ink)
                                     .multilineTextAlignment(.center)
 
-                                Text("Open2FA could not read this vault. Reopen the app to retry. You can also restore a backup on another device.")
+                                Text(L10n.Vault.recoveryMessage)
                                     .font(.subheadline)
                                     .foregroundStyle(CalmColor.secondary)
                                     .multilineTextAlignment(.center)
 
-                                Button("Retry", action: onRetry)
+                                Button(L10n.Common.retry, action: onRetry)
                                     .buttonStyle(.calmPrimary)
                                     .padding(.top, 8)
                             }

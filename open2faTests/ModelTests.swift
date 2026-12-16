@@ -48,18 +48,18 @@ final class ModelTests: AppTestCase {
         for error in [TransferError.readFailed, .wrongPassword, .wrongFormat, .cannotEncode, .nothingToImport] {
             XCTAssertFalse(error.errorDescription?.isEmpty ?? true)
         }
-        let vault: [VaultUnlockError] = [.wrongPassword, .needsRecovery, .weakPassword("x"), .incompleteVault, .cryptoFailure, .keyNotSaved, .needsPassword, .cloudUnavailable, .headerConflict]
+        let vault: [VaultUnlockError] = [.wrongPassword, .needsRecovery, .weakPassword(.tooShort), .incompleteVault, .cryptoFailure, .keyNotSaved, .needsPassword, .cloudUnavailable, .headerConflict]
         for error in vault {
             XCTAssertFalse(error.userFacingMessage.isEmpty)
         }
-        XCTAssertEqual(VaultUnlockError.weakPassword("x").userFacingMessage, NSLocalizedString("x", comment: ""))
+        XCTAssertEqual(VaultUnlockError.weakPassword(.tooShort).userFacingMessage, L10n.Password.tooShort)
     }
 
     func testLoginErrorMapping() {
         XCTAssertEqual(LoginViewModel.errorType.from(.wrongPassword).error, .passwordIncorrect)
         XCTAssertEqual(LoginViewModel.errorType.from(.needsRecovery).error, .needsRecovery)
         XCTAssertEqual(LoginViewModel.errorType.from(.incompleteVault).error, .needsRecovery)
-        XCTAssertEqual(LoginViewModel.errorType.from(.weakPassword("x")).error, .weakPassword)
+        XCTAssertEqual(LoginViewModel.errorType.from(.weakPassword(.tooShort)).error, .weakPassword)
         XCTAssertEqual(LoginViewModel.errorType.from(.keyNotSaved).error, .keyNotSaved)
         XCTAssertEqual(LoginViewModel.errorType.from(.cryptoFailure).error, .cannotCreateCore2FA)
         XCTAssertEqual(LoginViewModel.errorType.from(.needsPassword).error, .vault)

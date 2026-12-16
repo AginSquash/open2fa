@@ -18,11 +18,11 @@ struct OnboardingWelcomeView: View {
                                 .padding(.top, 28)
 
                             VStack(spacing: 6) {
-                                Text("Open2FA")
+                                Text(L10n.Common.appName)
                                     .font(CalmTypography.screenTitle)
                                     .foregroundStyle(CalmColor.ink)
 
-                                Text("Simple, private vault for your 2FA codes")
+                                Text(L10n.Onboarding.tagline)
                                     .font(.subheadline)
                                     .foregroundStyle(CalmColor.secondary)
                                     .multilineTextAlignment(.center)
@@ -34,20 +34,20 @@ struct OnboardingWelcomeView: View {
                         CalmCard(contentPadding: EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0)) {
                             principleRow(
                                 icon: "lock.shield",
-                                title: "AES-256 encryption",
-                                subtitle: "Your keys stay encrypted on device and in transit"
+                                title: L10n.Onboarding.encryption,
+                                subtitle: L10n.Onboarding.encryptionHint
                             )
                             CalmDivider(leadingInset: typeSize.isAccessibilitySize ? 16 : 66, trailingInset: 16)
                             principleRow(
                                 icon: "chevron.left.forwardslash.chevron.right",
-                                title: "Open source",
-                                subtitle: "Transparent cryptography with zero tracking"
+                                title: L10n.Onboarding.openSource,
+                                subtitle: L10n.Onboarding.openSourceHint
                             )
                             CalmDivider(leadingInset: typeSize.isAccessibilitySize ? 16 : 66, trailingInset: 16)
                             principleRow(
                                 icon: "icloud",
-                                title: "iCloud & portability",
-                                subtitle: "Optional encrypted sync and .o2fa backups"
+                                title: L10n.Onboarding.portability,
+                                subtitle: L10n.Onboarding.portabilityHint
                             )
                         }
                     }
@@ -67,12 +67,12 @@ struct OnboardingWelcomeView: View {
 
     private var actions: some View {
         VStack(spacing: 12) {
-            Button("Create new vault", action: onCreateVault)
+            Button(L10n.Onboarding.createNewVault, action: onCreateVault)
                 .buttonStyle(.calmPrimary(height: 52))
                 .accessibilityIdentifier(AccessibilityID.onboardingCreate)
 
             Button(action: onRestore) {
-                Text("Already used Open2FA? Restore")
+                Text(L10n.Onboarding.restoreExisting)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(CalmColor.secondary)
                     .multilineTextAlignment(.center)
@@ -88,7 +88,7 @@ struct OnboardingWelcomeView: View {
         .padding(.bottom, 20)
     }
 
-    private func principleRow(icon: String, title: LocalizedStringKey, subtitle: LocalizedStringKey) -> some View {
+    private func principleRow(icon: String, title: String, subtitle: String) -> some View {
         HStack(spacing: 12) {
             if !typeSize.isAccessibilitySize {
                 Image(systemName: icon)

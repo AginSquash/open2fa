@@ -32,18 +32,18 @@ struct ReauthSheet: View {
                             .padding(.top, 12)
 
                         VStack(spacing: 6) {
-                            Text("Verify your identity")
+                            Text(L10n.Account.verifyIdentity)
                                 .font(CalmTypography.cardTitle)
                                 .foregroundStyle(CalmColor.ink)
 
-                            Text("Enter your master password to view the secret key.")
+                            Text(L10n.Account.revealPrompt)
                                 .font(.subheadline)
                                 .foregroundStyle(CalmColor.secondary)
                                 .multilineTextAlignment(.center)
                         }
 
                         CalmTextField(
-                            title: "Password",
+                            title: L10n.Password.title,
                             text: $enteredPassword,
                             isSecure: true,
                             errorMessage: inlineError,
@@ -61,7 +61,7 @@ struct ReauthSheet: View {
                                 ProgressView()
                                     .tint(CalmColor.inkOnPrimary)
                             } else {
-                                Text("Unlock")
+                                Text(L10n.Common.unlock)
                             }
                         }
                         .buttonStyle(.calmPrimary)
@@ -71,7 +71,7 @@ struct ReauthSheet: View {
 
                         if biometricsEnabled {
                             Button(action: verifyBiometrics) {
-                                Label("Use biometrics", systemImage: biometricSymbol)
+                                Label(L10n.Account.useBiometrics, systemImage: biometricSymbol)
                             }
                             .buttonStyle(.calmGlassSecondary)
                             .disabled(isChecking)
@@ -83,11 +83,11 @@ struct ReauthSheet: View {
                 }
                 .scrollDismissesKeyboard(.interactively)
             }
-            .navigationTitle("Authentication")
+            .navigationTitle(L10n.Account.authentication)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { dismiss() }
+                    Button(L10n.Common.close) { dismiss() }
                         .accessibilityIdentifier(AccessibilityID.authClose)
                         .keyboardShortcut(.cancelAction)
                 }
@@ -110,7 +110,7 @@ struct ReauthSheet: View {
                 dismiss()
             } else {
                 enteredPassword = ""
-                inlineError = String(localized: "Password is incorrect")
+                inlineError = L10n.Password.incorrect
             }
         }
     }

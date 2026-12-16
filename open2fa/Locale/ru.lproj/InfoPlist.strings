@@ -1,0 +1,3 @@
+"NSCameraUsageDescription" = "Open2FA использует камеру для сканирования QR-кодов.";
+
+"NSFaceIDUsageDescription" = "Подтвердите личность, чтобы разблокировать приложение.";

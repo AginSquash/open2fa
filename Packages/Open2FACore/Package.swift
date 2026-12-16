@@ -4,6 +4,7 @@ import PackageDescription
 
 let package = Package(
     name: "Open2FACore",
+    defaultLocalization: "en",
     platforms: [
         .iOS(.v17),
         .macCatalyst(.v17),
@@ -19,7 +20,8 @@ let package = Package(
     targets: [
         .target(
             name: "Open2FACore",
-            dependencies: ["CryptoSwift"]
+            dependencies: ["CryptoSwift"],
+            resources: [.process("Resources")]
         ),
         .testTarget(
             name: "Open2FACoreTests",

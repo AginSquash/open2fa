@@ -27,7 +27,7 @@ struct AboutView: View {
                 .padding(.bottom, 32)
             }
         }
-        .navigationTitle("About Open2FA")
+        .navigationTitle(L10n.About.title)
         .navigationBarTitleDisplayMode(.inline)
         .tint(CalmColor.ink)
     }
@@ -37,15 +37,15 @@ struct AboutView: View {
             VaultMarkView(size: 68)
 
             VStack(spacing: 4) {
-                Text("Open2FA")
+                Text(L10n.Common.appName)
                     .font(CalmTypography.pageTitle)
                     .foregroundStyle(CalmColor.ink)
 
-                Text(String(format: String(localized: "Version %@"), versionString))
+                Text(L10n.About.version(versionString))
                     .font(.footnote.monospacedDigit())
                     .foregroundStyle(CalmColor.secondary)
 
-                Text("by Vlad Vrublevsky")
+                Text(L10n.About.author)
                     .font(.footnote)
                     .foregroundStyle(CalmColor.secondary)
             }
@@ -65,10 +65,10 @@ struct AboutView: View {
                     .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Privacy by default")
+                    Text(L10n.About.privacy)
                         .font(CalmTypography.issuer)
                         .foregroundStyle(CalmColor.ink)
-                    Text("In short: we do not collect or share any information.")
+                    Text(L10n.About.privacySummary)
                         .font(.footnote)
                         .foregroundStyle(CalmColor.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -82,21 +82,21 @@ struct AboutView: View {
         CalmCard(contentPadding: EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0)) {
             externalLinkRow(
                 icon: "chevron.left.forwardslash.chevron.right",
-                title: "GitHub",
+                title: L10n.About.github,
                 subtitle: "AginSquash/open2fa",
                 urlString: "https://github.com/AginSquash/open2fa"
             )
             CalmDivider(leadingInset: 60, trailingInset: 16)
             externalLinkRow(
                 icon: "lock.doc",
-                title: "Privacy Policy",
+                title: L10n.About.privacyPolicy,
                 subtitle: "aginsquash.github.io/open2fa",
                 urlString: "https://aginsquash.github.io/open2fa/about/privacy-policy"
             )
             CalmDivider(leadingInset: 60, trailingInset: 16)
             externalLinkRow(
                 icon: "envelope",
-                title: "Contact",
+                title: L10n.About.contact,
                 subtitle: "vladislav.vrublevsky@gmail.com",
                 urlString: "mailto:vladislav.vrublevsky@gmail.com"
             )
@@ -105,16 +105,16 @@ struct AboutView: View {
 
     private var licenseCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            CalmSectionHeader("License")
+            CalmSectionHeader(L10n.About.license)
             CalmCard(contentPadding: EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16)) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Copyright (C) 2024 Vladislav Vrublevsky vladislav.vrublevsky@gmail.com")
+                    Text(L10n.About.copyright)
                         .font(.footnote.weight(.medium))
                         .foregroundStyle(CalmColor.ink)
-                    Text("This software is provided 'as-is', without any express or implied warranty.")
+                    Text(L10n.About.warranty)
                         .font(.footnote)
                         .foregroundStyle(CalmColor.secondary)
-                    Text("In no event will the authors be held liable for any damages arising from the use of this software.")
+                    Text(L10n.About.liability)
                         .font(.footnote)
                         .foregroundStyle(CalmColor.secondary)
                 }
@@ -124,45 +124,45 @@ struct AboutView: View {
 
     private var librariesCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            CalmSectionHeader("Acknowledgements")
+            CalmSectionHeader(L10n.About.acknowledgements)
             CalmCard(contentPadding: EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0)) {
                 libraryRow(
                     name: "CryptoSwift",
-                    description: "Legacy vault & backup decryption helpers",
+                    description: L10n.About.legacyCrypto,
                     urlString: "https://github.com/krzyzanowskim/CryptoSwift"
                 )
                 CalmDivider(leadingInset: 16, trailingInset: 16)
                 libraryRow(
                     name: "CodeScanner",
-                    description: "SwiftUI camera QR code scanner",
+                    description: L10n.About.scanner,
                     urlString: "https://github.com/twostraws/CodeScanner"
                 )
                 CalmDivider(leadingInset: 16, trailingInset: 16)
                 libraryRow(
                     name: "GAuthDecrypt",
-                    description: "Google Authenticator migration decoder",
+                    description: L10n.About.migrationDecoder,
                     urlString: "https://github.com/AginSquash/GAuthDecrypt"
                 )
                 CalmDivider(leadingInset: 16, trailingInset: 16)
                 libraryRow(
                     name: "KeychainAccess",
-                    description: "iOS Keychain wrapper",
+                    description: L10n.About.keychain,
                     urlString: "https://github.com/kishikawakatsumi/KeychainAccess"
                 )
                 CalmDivider(leadingInset: 16, trailingInset: 16)
                 libraryRow(
                     name: "RealmSwift",
-                    description: "One-time legacy vault migration",
+                    description: L10n.About.migration,
                     urlString: "https://github.com/realm/realm-swift"
                 )
             }
 
             CalmCard(contentPadding: EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16)) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Notes")
+                    Text(L10n.About.notes)
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(CalmColor.secondary)
-                    Text("This product includes software developed by the \"Marcin Krzyzanowski\"")
+                    Text(L10n.About.attribution)
                         .font(.footnote)
                         .foregroundStyle(CalmColor.ink)
                     if let url = URL(string: "http://krzyzanowskim.com/") {
@@ -176,7 +176,7 @@ struct AboutView: View {
     }
 
     @ViewBuilder
-    private func externalLinkRow(icon: String, title: LocalizedStringKey, subtitle: String, urlString: String) -> some View {
+    private func externalLinkRow(icon: String, title: String, subtitle: String, urlString: String) -> some View {
         if let url = URL(string: urlString) {
             Link(destination: url) {
                 HStack(spacing: 12) {
@@ -211,7 +211,7 @@ struct AboutView: View {
     }
 
     @ViewBuilder
-    private func libraryRow(name: String, description: LocalizedStringKey, urlString: String) -> some View {
+    private func libraryRow(name: String, description: String, urlString: String) -> some View {
         if let url = URL(string: urlString) {
             Link(destination: url) {
                 HStack(spacing: 10) {

@@ -32,7 +32,7 @@ struct ConfirmAccountView: View {
         guard let decoded = parsed.secret.base32DecodedData else { return nil }
         return AccountData(
             type: parsed.type,
-            name: name.isEmpty ? "Account" : name,
+            name: name.isEmpty ? L10n.Account.title : name,
             issuer: issuer,
             secret: decoded,
             counter: parsed.counter,
@@ -49,13 +49,13 @@ struct ConfirmAccountView: View {
 
     private var parametersSummary: String {
         if parsed.steam {
-            return String(format: String(localized: "Steam Guard · %d s"), effectivePeriod)
+            return L10n.Account.steamSummary(effectivePeriod)
         }
         let algo = parsed.algorithm.rawValue.uppercased()
         if parsed.type == .HOTP {
-            return String(format: String(localized: "HOTP · %@ · %d digits"), algo, parsed.digits)
+            return L10n.Account.hotpSummary(algo, parsed.digits)
         }
-        return String(format: String(localized: "TOTP · %@ · %d digits · %d s"), algo, parsed.digits, effectivePeriod)
+        return L10n.Account.totpSummary(algo, parsed.digits, effectivePeriod)
     }
 
     var body: some View {
@@ -64,11 +64,11 @@ struct ConfirmAccountView: View {
             detailsCard
             saveButton
         }
-        .navigationTitle("Confirm Account")
+        .navigationTitle(L10n.Add.confirmAccount)
         .navigationBarTitleDisplayMode(.inline)
         .tint(CalmColor.ink)
-        .alert("Error", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
-            Button("OK", role: .cancel) { errorMessage = nil }
+        .alert(L10n.Common.error, isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
+            Button(L10n.Common.ok, role: .cancel) { errorMessage = nil }
         } message: {
             Text(errorMessage ?? "")
         }
@@ -84,7 +84,7 @@ struct ConfirmAccountView: View {
                     if parsed.type == .TOTP || parsed.steam {
                         LiveCyclePill(period: effectivePeriod, size: .detail)
                     } else {
-                        Text("HOTP · #\(parsed.counter)")
+                        Text(L10n.Codes.hotpNumber(parsed.counter))
                             .font(CalmTypography.cyclePill)
                             .foregroundStyle(CalmColor.secondary)
                             .padding(.horizontal, 12)
@@ -106,13 +106,13 @@ struct ConfirmAccountView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(isFavorite ? String(localized: "Unfavorite") : String(localized: "Favorite"))
+                    .accessibilityLabel(isFavorite ? L10n.Codes.unfavorite : L10n.Codes.favorite)
                 }
 
                 ServiceBadgeView(issuer: issuer, name: name, style: .hero)
 
                 VStack(spacing: 3) {
-                    Text(issuer.isEmpty ? (name.isEmpty ? String(localized: "New account") : name) : issuer)
+                    Text(issuer.isEmpty ? (name.isEmpty ? L10n.Add.newAccount : name) : issuer)
                         .font(.title3.weight(.semibold))
                         .foregroundStyle(CalmColor.ink)
 
@@ -143,8 +143,8 @@ struct ConfirmAccountView: View {
 
     private var detailsCard: some View {
         CalmCard(contentPadding: EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0)) {
-            CalmFieldRow(title: "Service", focus: $field, value: .issuer) {
-                TextField("Issuer", text: $issuer)
+            CalmFieldRow(title: L10n.Account.service, focus: $field, value: .issuer) {
+                TextField(L10n.Account.issuer, text: $issuer)
                     .font(.body)
                     .foregroundStyle(CalmColor.ink)
                     .accessibilityIdentifier(AccessibilityID.addIssuer)
@@ -152,8 +152,8 @@ struct ConfirmAccountView: View {
 
             CalmDivider(leadingInset: 16, trailingInset: 16)
 
-            CalmFieldRow(title: "Account", focus: $field, value: .name) {
-                TextField("Name", text: $name)
+            CalmFieldRow(title: L10n.Account.title, focus: $field, value: .name) {
+                TextField(L10n.Account.name, text: $name)
                     .font(.body)
                     .foregroundStyle(CalmColor.ink)
                     .accessibilityIdentifier(AccessibilityID.addName)
@@ -161,8 +161,8 @@ struct ConfirmAccountView: View {
 
             CalmDivider(leadingInset: 16, trailingInset: 16)
 
-            CalmFieldRow(title: "Tags", focus: $field, value: .tags) {
-                TextField("Work, Personal", text: $tagsText)
+            CalmFieldRow(title: L10n.Account.tags, focus: $field, value: .tags) {
+                TextField(L10n.Add.tagExamples, text: $tagsText)
                     .font(.body)
                     .foregroundStyle(CalmColor.ink)
                     .autocorrectionDisabled()
@@ -175,7 +175,7 @@ struct ConfirmAccountView: View {
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
                 : AnyLayout(HStackLayout())
             layout {
-                Text("Parameters")
+                Text(L10n.Account.parameters)
                     .font(.subheadline)
                     .foregroundStyle(CalmColor.secondary)
                 if !typeSize.isAccessibilitySize { Spacer() }
@@ -191,7 +191,7 @@ struct ConfirmAccountView: View {
     }
 
     private var saveButton: some View {
-        Button("Add Account", action: save)
+        Button(L10n.Account.add, action: save)
             .buttonStyle(.calmPrimary)
             .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .accessibilityIdentifier(AccessibilityID.addSave)
@@ -200,7 +200,7 @@ struct ConfirmAccountView: View {
 
     private func save() {
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            errorMessage = String(localized: "Name cannot be empty")
+            errorMessage = L10n.Account.emptyName
             return
         }
         do {

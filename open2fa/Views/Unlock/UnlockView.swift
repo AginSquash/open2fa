@@ -22,13 +22,13 @@ struct UnlockView: View {
 
     private var vaultBadgeText: String {
         if accountCount > 0 {
-            return String(format: String(localized: "%d accounts · AES-256"), accountCount)
+            return L10n.Unlock.accountCount(accountCount)
         }
-        return String(localized: "Vault · AES-256")
+        return L10n.Unlock.vault
     }
 
     private var unlockTitle: String {
-        String(format: String(localized: "Unlock with %@"), biometricDisplayName)
+        L10n.Unlock.unlockWith(biometricDisplayName)
     }
 
     private var vaultBadge: some View {
@@ -71,7 +71,7 @@ struct UnlockView: View {
                         VStack(spacing: 16) {
                             VaultMarkView(size: 80)
 
-                            Text("Open2FA")
+                            Text(L10n.Common.appName)
                                 .font(CalmTypography.screenTitle)
                                 .foregroundStyle(CalmColor.ink)
 
@@ -95,7 +95,7 @@ struct UnlockView: View {
                             .accessibilityLabel(unlockTitle)
                             .accessibilityIdentifier(AccessibilityID.loginBiometricRetry)
 
-                            Button("Enter password", action: onUsePassword)
+                            Button(L10n.Unlock.enterPassword, action: onUsePassword)
                                 .buttonStyle(.calmGlassSecondary(height: 50))
                                 .accessibilityIdentifier(AccessibilityID.loginSwitchToPassword)
                         }

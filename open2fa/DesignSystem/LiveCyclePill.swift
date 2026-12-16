@@ -75,8 +75,8 @@ struct LiveCyclePill: View {
             pillContent(state: state)
                 .accessibilityElement(children: .ignore)
                 .accessibilityIdentifier(AccessibilityID.liveCyclePill)
-                .accessibilityLabel(String(localized: "Time left"))
-                .accessibilityValue(String(format: String(localized: "%d s"), state.remainingSeconds))
+                .accessibilityLabel(L10n.Codes.timeLeft)
+                .accessibilityValue(L10n.Codes.seconds(state.remainingSeconds))
         }
     }
 
@@ -101,8 +101,8 @@ struct LiveCyclePill: View {
             // Reserve the widest countdown so 10 → 9 and the cycle rollover do not
             // resize the adjacent title or push the toolbar controls sideways.
             ZStack(alignment: .trailing) {
-                Text(String(format: String(localized: "%d s"), period)).hidden()
-                Text(String(format: String(localized: "%d s"), state.remainingSeconds))
+                Text(L10n.Codes.seconds(period)).hidden()
+                Text(L10n.Codes.seconds(state.remainingSeconds))
             }
             .font(CalmTypography.cyclePill)
             .foregroundStyle(textColor)
@@ -135,7 +135,7 @@ struct UpcomingCodeLabel: View {
             .lineLimit(1)
             .minimumScaleFactor(0.75)
             .accessibilityIdentifier(AccessibilityID.codeNext)
-            .accessibilityLabel(String(localized: "Next code"))
+            .accessibilityLabel(L10n.Codes.next)
             .accessibilityValue(CodeFormatter.accessibilityValue(value))
             .accessibilityHidden(text == nil)
     }

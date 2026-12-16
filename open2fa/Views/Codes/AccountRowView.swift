@@ -33,9 +33,9 @@ struct AccountRowView: View {
     private var secondarySubtitle: String? {
         if code.type == .HOTP {
             if !code.issuer.isEmpty && !code.name.isEmpty {
-                return "\(code.name) · HOTP #\(code.hotpCounter)"
+                return L10n.Codes.namedHotp(code.name, code.hotpCounter)
             }
-            return String(format: String(localized: "HOTP · counter %llu"), UInt64(code.hotpCounter))
+            return L10n.Codes.hotpCounter(code.hotpCounter)
         }
         return code.issuer.isEmpty ? nil : code.name
     }
@@ -49,7 +49,7 @@ struct AccountRowView: View {
     }
 
     private var codeAction: String {
-        isMasked ? String(localized: "Show code") : String(localized: "Copy code")
+        isMasked ? L10n.Codes.show : L10n.Codes.copyCode
     }
 
     var body: some View {
@@ -175,22 +175,22 @@ struct AccountRowView: View {
         ))
         .accessibilityAddTraits(canCopy ? .isButton : [])
         .accessibilityAction(named: Text(codeAction), handleTap)
-        .accessibilityAction(named: Text("Details")) {
+        .accessibilityAction(named: Text(L10n.Codes.details)) {
             onOpenDetails(code)
         }
-        .accessibilityAction(named: Text(code.isFavorite ? "Unfavorite" : "Favorite")) {
+        .accessibilityAction(named: Text(code.isFavorite ? L10n.Codes.unfavorite : L10n.Codes.favorite)) {
             onToggleFavorite(code)
         }
-        .accessibilityAction(named: Text("Edit")) {
+        .accessibilityAction(named: Text(L10n.Common.edit)) {
             onEdit(code)
         }
-        .accessibilityAction(named: Text("Delete")) {
+        .accessibilityAction(named: Text(L10n.Common.delete)) {
             onDelete(code)
         }
     }
 
     private var copiedLabel: some View {
-        Text("Copied")
+        Text(L10n.Codes.copied)
             .font(CalmTypography.copiedStatus)
             .foregroundStyle(CalmColor.copied)
             .lineLimit(1)
@@ -229,7 +229,7 @@ struct AccountRowView: View {
         .buttonStyle(.plain)
         .padding(.horizontal, -4)
         .accessibilityIdentifier(AccessibilityID.advanceHOTP)
-        .accessibilityLabel(String(localized: "Next code"))
+        .accessibilityLabel(L10n.Codes.next)
     }
 
     private var codeColor: Color {
@@ -263,7 +263,7 @@ private struct CodeAccessibilityValue: ViewModifier {
         if let period {
             TimelineView(CycleClockState.schedule(paused: paused)) { context in
                 let seconds = CycleClockState.evaluate(at: context.date, period: period).remainingSeconds
-                content.accessibilityValue(value + ", " + String(format: String(localized: "Time left — %d s"), seconds))
+                content.accessibilityValue(value + ", " + L10n.Codes.remaining(seconds))
             }
         } else {
             content.accessibilityValue(value)
@@ -279,10 +279,10 @@ struct CustomPeriodBadge: View {
     var body: some View {
         TimelineView(CycleClockState.schedule(paused: paused)) { context in
             let state = CycleClockState.evaluate(at: context.date, period: period)
-            Text(String(format: String(localized: "%d s"), state.remainingSeconds))
+            Text(L10n.Codes.seconds(state.remainingSeconds))
                 .accessibilityIdentifier(AccessibilityID.rowCountdown)
-                .accessibilityLabel(String(localized: "Time left"))
-                .accessibilityValue(String(format: String(localized: "%d s"), state.remainingSeconds))
+                .accessibilityLabel(L10n.Codes.timeLeft)
+                .accessibilityValue(L10n.Codes.seconds(state.remainingSeconds))
                 .font(.caption2.weight(.semibold).monospacedDigit())
                 .foregroundStyle(state.isExpiring ? CalmColor.expiring : CalmColor.secondary)
                 .padding(.horizontal, 6)

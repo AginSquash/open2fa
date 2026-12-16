@@ -44,7 +44,7 @@
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>We need use camera for scan QR codes</string>
+	<string>Open2FA uses the camera to scan QR codes.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Please identify yourself to unlock the app</string>
 	<key>UIApplicationSceneManifest</key>

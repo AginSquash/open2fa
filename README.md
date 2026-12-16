@@ -34,6 +34,36 @@ This branch targets iOS 17 and Mac Catalyst 17 (macOS Sonoma 14). It includes TO
  2. Go to **open2fa** folder and open the **open2fa.xcodeproj** file.
  3. Wait until xcode downloads all dependencies and then run project.  
 
+## Localization
+
+The generated Swift files are checked in, so a normal build works without SwiftGen.
+Use `L10n.Common.cancel` or `L10n.Backup.row(42, message)` in the app and
+`CoreL10n.Otp.invalidParameter(name)` in Open2FACore. Pass the resulting string directly
+to SwiftUI. The compiler checks the member and argument types. The bundle chooses
+the translation at runtime.
+
+1. Edit the same key in both `en.lproj` and `ru.lproj` under [open2fa/Locale](open2fa/Locale)
+   or [Open2FACore resources](Packages/Open2FACore/Sources/Open2FACore/Resources).
+   Use stable names such as `backup.row` and one entry per line. English defines
+   the generated API and fallback text. Keep format arguments in the same order.
+2. Install SwiftGen with `brew install swiftgen` (tested with 6.6.3). Run these commands
+   from the repository root and include the updated `*.generated.swift` files in your change.
+
+   ```sh
+   swiftgen config run
+   python3 scripts/check-localizations.py
+   ```
+
+Xcode checks for missing, empty and duplicate translations and mismatched format
+arguments. When SwiftGen is installed, it also compares a fresh generation with the
+checked-in files. CI always runs both checks. Register new tables and languages in
+[scripts/localization-inputs.xcfilelist](scripts/localization-inputs.xcfilelist).
+
+The system reads permission prompts from `InfoPlist.strings`. Keep Siri phrases in
+`AppShortcuts.strings` with the `${applicationName}` token. SwiftGen emits the literal
+initializers required by Xcode's App Intents extractor from those phrases and the
+`intent.*` keys. The intent's behavior stays in [CopyCodeIntent.swift](open2fa/App/CopyCodeIntent.swift).
+
 ## UI tests
 
 Run `./scripts/test-ui.py` from the repository root to test on fresh iPhone, iPhone SE and iPad simulators. For a quick check during development, `./scripts/test-ui.py --only smoke` runs ten scenarios on one iPhone. The full command enforces coverage and also runs in CI.

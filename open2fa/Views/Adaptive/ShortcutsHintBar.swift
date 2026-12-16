@@ -15,13 +15,13 @@ struct ShortcutsHintBar: View {
     let onSettings: () -> Void
     let copyEnabled: Bool
 
-    private var hints: [(key: String, label: LocalizedStringKey)] {
+    private var hints: [(key: String, label: String)] {
         [
-            ("⌘F", "Search"),
-            ("⌘N", "Add"),
-            ("⌘C", "Copy"),
-            ("⌘I", "Inspector"),
-            (VaultSettingsShortcut.label, "Settings")
+            ("⌘F", L10n.Common.search),
+            ("⌘N", L10n.Common.add),
+            ("⌘C", L10n.Common.copy),
+            ("⌘I", L10n.Workspace.inspector),
+            (VaultSettingsShortcut.label, L10n.Settings.title)
         ]
     }
 
@@ -29,14 +29,14 @@ struct ShortcutsHintBar: View {
         ViewThatFits(in: .horizontal) {
             fullBar.fixedSize(horizontal: true, vertical: false)
             Menu {
-                Button(action: onSearch) { Text("Search") + Text(verbatim: "  ⌘F") }
-                Button(action: onAdd) { Text("Add") + Text(verbatim: "  ⌘N") }
-                Button(action: onCopy) { Text("Copy") + Text(verbatim: "  ⌘C") }
+                Button(action: onSearch) { Text(L10n.Common.search) + Text(verbatim: "  ⌘F") }
+                Button(action: onAdd) { Text(L10n.Common.add) + Text(verbatim: "  ⌘N") }
+                Button(action: onCopy) { Text(L10n.Common.copy) + Text(verbatim: "  ⌘C") }
                     .disabled(!copyEnabled)
-                Button(action: onInspect) { Text("Inspector") + Text(verbatim: "  ⌘I") }
-                Button(action: onSettings) { Text("Settings") + Text(verbatim: "  " + VaultSettingsShortcut.label) }
+                Button(action: onInspect) { Text(L10n.Workspace.inspector) + Text(verbatim: "  ⌘I") }
+                Button(action: onSettings) { Text(L10n.Settings.title) + Text(verbatim: "  " + VaultSettingsShortcut.label) }
             } label: {
-                Label("Keyboard shortcuts", systemImage: "keyboard")
+                Label(L10n.Workspace.shortcuts, systemImage: "keyboard")
                     .labelStyle(.iconOnly)
                     .font(.system(size: 20))
                     .frame(width: 48, height: 44)
@@ -82,7 +82,7 @@ struct ShortcutsHintBar: View {
                     .foregroundStyle(CalmColor.secondary)
             }
             if index < hints.count - 1 {
-                Text("·")
+                Text(verbatim: "·")
                     .font(.caption)
                     .foregroundStyle(CalmColor.secondary.opacity(0.6))
             }

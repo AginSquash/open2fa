@@ -4,7 +4,7 @@ struct CloudConflictLabel: View {
     let count: Int
 
     var body: some View {
-        Label(String(format: String(localized: "Review iCloud conflicts (%d)"), count),
+        Label(L10n.Conflicts.review(count),
               systemImage: "icloud.and.arrow.up")
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(CalmColor.ink)
@@ -35,18 +35,18 @@ struct CloudConflictsView: View {
         List {
             if let error { Text(error).foregroundStyle(CalmColor.expiring) }
             if app.codes.isActive {
-                if comparisons.isEmpty && error == nil { Text("Nothing to review") }
+                if comparisons.isEmpty && error == nil { Text(L10n.Conflicts.empty) }
                 ForEach(comparisons.filter { $0.canChoose && !$0.isPostponed }) { item in
                     Section {
-                        comparison("On this device", item.localLabel ?? String(localized: "Deleted"))
-                        comparison("iCloud", item.remoteLabel ?? String(localized: "Deleted"))
-                        if item.involvesDeletion { Text("One copy was deleted.") }
-                        else if item.differentSecrets { Text("The secrets differ.") }
-                        else { Text("Account details or counters differ.") }
-                        Text("Keep sends this version to your other devices. Using iCloud replaces this device’s copy.")
+                        comparison(L10n.Conflicts.local, item.localLabel ?? L10n.Conflicts.deleted)
+                        comparison(L10n.Cloud.title, item.remoteLabel ?? L10n.Conflicts.deleted)
+                        if item.involvesDeletion { Text(L10n.Conflicts.copyDeleted) }
+                        else if item.differentSecrets { Text(L10n.Conflicts.secretsDiffer) }
+                        else { Text(L10n.Conflicts.detailsDiffer) }
+                        Text(L10n.Conflicts.resolutionHint)
                             .font(.footnote).foregroundStyle(CalmColor.secondary)
-                        Button("Keep on this device") { choose(item, .local) }
-                        Button("Use iCloud copy") { choose(item, .remote) }
+                        Button(L10n.Conflicts.keepLocal) { choose(item, .local) }
+                        Button(L10n.Conflicts.useCloud) { choose(item, .remote) }
                     }
                 }
                 ForEach(CloudConflict.Issue.allCases, id: \.self) { issue in
@@ -57,7 +57,7 @@ struct CloudConflictsView: View {
                         } header: {
                             Text(issue.title).textCase(nil).foregroundStyle(CalmColor.secondary)
                         } footer: {
-                            Text("Sync is paused. Tap a record to identify it and see recovery options.")
+                            Text(L10n.Conflicts.paused)
                                 .foregroundStyle(CalmColor.secondary)
                         }
                     }
@@ -67,9 +67,9 @@ struct CloudConflictsView: View {
                     Section {
                         ForEach(postponed) { item in pausedRow(item) }
                     } header: {
-                        Text("Postponed iCloud conflicts").textCase(nil).foregroundStyle(CalmColor.secondary)
+                        Text(L10n.Conflicts.postponed).textCase(nil).foregroundStyle(CalmColor.secondary)
                     } footer: {
-                        Text("These records stay in iCloud. Sync is paused until you resolve them. New versions return to review.")
+                        Text(L10n.Conflicts.postponedHint)
                             .foregroundStyle(CalmColor.secondary)
                     }
                 }
@@ -77,26 +77,26 @@ struct CloudConflictsView: View {
         }
         .tint(CalmColor.ink)
         .disabled(busy)
-        .navigationTitle("iCloud conflicts")
+        .navigationTitle(L10n.Conflicts.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Decide later") { dismiss() }
+                Button(L10n.Conflicts.decideLater) { dismiss() }
             }
         }
         .alert(item: $decision) { action in
             if action.choice == .repairFromDevice {
-                return Alert(title: Text("Replace the iCloud copy?"),
-                    message: Text("The verified copy on this device will replace the unreadable copy in iCloud and sync to your other devices. Any changes in the unreadable copy will be lost."),
-                    primaryButton: .destructive(Text("Replace iCloud copy")) { apply(action) }, secondaryButton: .cancel())
+                return Alert(title: Text(L10n.Conflicts.confirmReplace),
+                    message: Text(L10n.Conflicts.replaceWarning),
+                    primaryButton: .destructive(Text(L10n.Conflicts.replaceCloud)) { apply(action) }, secondaryButton: .cancel())
             }
             if action.choice == .repairFromCloud {
-                return Alert(title: Text("Restore from iCloud?"),
-                    message: Text("The verified iCloud copy will be saved on this device. Any changes in an unreadable local copy will be lost."),
-                    primaryButton: .destructive(Text("Restore from iCloud")) { apply(action) }, secondaryButton: .cancel())
+                return Alert(title: Text(L10n.Conflicts.confirmCloudRestore),
+                    message: Text(L10n.Conflicts.restoreWarning),
+                    primaryButton: .destructive(Text(L10n.Cloud.restoreFromCloud)) { apply(action) }, secondaryButton: .cancel())
             }
-            return Alert(title: action.deletes ? Text("Delete on all devices?") : Text("Restore on all devices?"),
-                         primaryButton: .destructive(Text("Apply decision")) { apply(action) },
+            return Alert(title: action.deletes ? Text(L10n.Conflicts.confirmDelete) : Text(L10n.Conflicts.confirmRestore),
+                         primaryButton: .destructive(Text(L10n.Conflicts.apply)) { apply(action) },
                          secondaryButton: .cancel())
         }
         .onChange(of: settings.conflictVersion, initial: true) { _, _ in reload() }
@@ -106,11 +106,11 @@ struct CloudConflictsView: View {
         .onDisappear { comparisons = []; decision = nil }
     }
 
-    private func comparison(_ title: LocalizedStringKey, _ value: String) -> some View {
+    private func comparison(_ title: String, _ value: String) -> some View {
         LabeledContent(title) { Text(value).foregroundStyle(CalmColor.secondary) }
     }
 
-    private func recoveryAction(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+    private func recoveryAction(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
                 .font(.body.weight(.medium))
@@ -124,7 +124,7 @@ struct CloudConflictsView: View {
     }
 
     private func pausedRow(_ item: CloudConflict) -> some View {
-        let reference = String(format: String(localized: "Record #%lld"), item.reference)
+        let reference = L10n.Conflicts.record(Int(item.reference))
         let label = item.localLabel ?? item.remoteLabel
         let expanded = expandedID == item.id
         let layout = typeSize.isAccessibilitySize
@@ -157,14 +157,14 @@ struct CloudConflictsView: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier(AccessibilityID.conflictDetailsPrefix + String(item.reference))
                 if item.isPostponed {
-                    recoveryAction("Review now") { postpone(item, false) }
+                    recoveryAction(L10n.Conflicts.reviewNow) { postpone(item, false) }
                 } else {
-                    recoveryAction("Check again") { choose(item, .retry) }
+                    recoveryAction(L10n.Conflicts.checkAgain) { choose(item, .retry) }
                         .accessibilityHint(Text(label ?? reference))
                 }
             }
             if recheckedID == item.id {
-                Text("Checked again. Sync is still paused.")
+                Text(L10n.Conflicts.stillPaused)
                     .font(.footnote).foregroundStyle(CalmColor.secondary)
             }
             if expanded {
@@ -180,14 +180,14 @@ struct CloudConflictsView: View {
         Divider()
         VStack(alignment: .leading, spacing: 8) {
             if let previous = item.previousLabel {
-                comparison("Last verified name", previous)
+                comparison(L10n.Conflicts.lastName, previous)
             }
-            comparison("On this device", item.localLabel ?? localStatus(item))
+            comparison(L10n.Conflicts.local, item.localLabel ?? localStatus(item))
             if let date = item.localDate {
-                comparison("Last change on this device", date.formatted(date: .abbreviated, time: .shortened))
+                comparison(L10n.Conflicts.lastChange, date.formatted(date: .abbreviated, time: .shortened))
             }
-            comparison("iCloud", item.remoteLabel ?? (item.remoteDeleted ? String(localized: "Deleted") : String(localized: "Unverified")))
-            comparison("Saved iCloud versions", String(item.versionCount))
+            comparison(L10n.Cloud.title, item.remoteLabel ?? (item.remoteDeleted ? L10n.Conflicts.deleted : L10n.Conflicts.unverified))
+            comparison(L10n.Conflicts.versions, String(item.versionCount))
             Button {
                 SensitivePasteboard.copy(item.id, lifetime: 60)
                 copiedID = item.id
@@ -195,7 +195,7 @@ struct CloudConflictsView: View {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 5) {
                         Image(systemName: "doc.on.doc")
-                        Text(copiedID == item.id ? String(localized: "Copied") : String(localized: "Shortcuts ID"))
+                        Text(copiedID == item.id ? L10n.Codes.copied : L10n.Account.shortcutsId)
                     }
                     Text(item.id).font(.caption.monospaced()).foregroundStyle(.primary)
                 }
@@ -204,29 +204,29 @@ struct CloudConflictsView: View {
             }
             .buttonStyle(.borderless)
             .accessibilityIdentifier(AccessibilityID.conflictShortcutsID)
-            Text("Compare this ID with Shortcuts ID in account details on a device where the code works.")
+            Text(L10n.Conflicts.compareId)
                 .foregroundStyle(CalmColor.secondary)
         }
         .font(.footnote)
         if !item.isPostponed, item.issue != .pending {
             if let choice = item.repair {
-                Button(choice == .repairFromDevice ? String(localized: "Replace iCloud copy") : String(localized: "Restore from iCloud")) {
+                Button(choice == .repairFromDevice ? L10n.Conflicts.replaceCloud : L10n.Cloud.restoreFromCloud) {
                     choose(item, choice)
                 }
                 .buttonStyle(.calmPrimary(height: CalmLayout.minTapTarget))
             } else {
-                Text("If another device can read this account, export an encrypted backup there and import it here. Then check again.")
+                Text(L10n.Conflicts.recoveryHint)
                     .font(.footnote).foregroundStyle(CalmColor.secondary)
             }
-            recoveryAction("Postpone on this device") { postpone(item, true) }
-            Text("Keeps both copies unchanged. You can reopen this record in Settings.")
+            recoveryAction(L10n.Conflicts.postpone) { postpone(item, true) }
+            Text(L10n.Conflicts.postponeHint)
                 .font(.footnote).foregroundStyle(CalmColor.secondary)
         }
     }
 
     private func localStatus(_ item: CloudConflict) -> String {
-        if !item.hasLocalCopy { return String(localized: "No copy on this device") }
-        return item.localDeleted ? String(localized: "Deleted") : String(localized: "Unverified")
+        if !item.hasLocalCopy { return L10n.Conflicts.missingLocal }
+        return item.localDeleted ? L10n.Conflicts.deleted : L10n.Conflicts.unverified
     }
 
     private func postpone(_ item: CloudConflict, _ postponed: Bool) {
@@ -265,10 +265,10 @@ struct CloudConflictsView: View {
                     expandedID = action.item.id
                 }
             } catch AccountEditorError.changed {
-                error = String(localized: "Review the latest versions before choosing again.")
+                error = L10n.Conflicts.reviewAgain
             } catch is AccountCloudRecord.InvalidRecord {
                 expandedID = action.item.id
-                error = String(localized: "The iCloud record is damaged or uses an unsupported format.")
+                error = L10n.Conflicts.damaged
             } catch { self.error = error.localizedDescription }
             reload()
         }
@@ -276,14 +276,14 @@ struct CloudConflictsView: View {
 }
 
 private extension CloudConflict.Issue {
-    var title: LocalizedStringKey {
+    var title: String {
         switch self {
-        case .cloudCopy: "Couldn’t verify the iCloud copy"
-        case .deviceCopy: "Couldn’t verify the copy on this device"
-        case .bothCopies: "Couldn’t verify either copy"
-        case .malformed: "The iCloud record is damaged or uses an unsupported format."
-        case .noDeviceCopy: "No copy on this device"
-        case .pending: "Waiting for verification"
+        case .cloudCopy: L10n.Conflicts.unverifiedCloud
+        case .deviceCopy: L10n.Conflicts.unverifiedLocal
+        case .bothCopies: L10n.Conflicts.unverifiedBoth
+        case .malformed: L10n.Conflicts.damaged
+        case .noDeviceCopy: L10n.Conflicts.missingLocal
+        case .pending: L10n.Conflicts.pending
         }
     }
 }

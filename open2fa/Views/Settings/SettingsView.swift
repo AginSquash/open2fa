@@ -40,49 +40,49 @@ private struct SettingsContentView: View {
                 .padding(.bottom, 32)
             }
         }
-        .navigationTitle("Settings")
+        .navigationTitle(L10n.Settings.title)
         .navigationBarTitleDisplayMode(.inline)
         .tint(CalmColor.ink)
-        .alert("iCloud already has a vault", isPresented: $settings.showCloudChoiceAlert) {
-            Button("Cancel", role: .cancel) {}
+        .alert(L10n.Cloud.vaultExists, isPresented: $settings.showCloudChoiceAlert) {
+            Button(L10n.Common.cancel, role: .cancel) {}
             if settings.cloudMergeAllowed {
-                Button("Merge with iCloud") { settings.mergeWithCloud() }
+                Button(L10n.Cloud.merge) { settings.mergeWithCloud() }
             } else {
-                Button("Restore from iCloud") { settings.explainRestore() }
+                Button(L10n.Cloud.restoreFromCloud) { settings.explainRestore() }
             }
-            Button("Replace data in iCloud", role: .destructive) { settings.showReplaceCloudConfirm = true }
+            Button(L10n.Cloud.replace, role: .destructive) { settings.showReplaceCloudConfirm = true }
         } message: {
             Text(
                 settings.cloudMergeAllowed
-                    ? "Merge downloads this vault and uploads accounts from this device. Replace deletes iCloud data on every device, then uploads this device."
-                    : "This iCloud vault uses a different encryption key. You can restore it on an empty device or replace it with this vault."
+                    ? L10n.Cloud.mergeExplanation
+                    : L10n.Cloud.differentKey
             )
         }
-        .alert("Enter the iCloud vault password", isPresented: $settings.showCloudPassword) {
-            SecureField("Password", text: $settings.cloudPassword)
-            Button("Cancel", role: .cancel) { settings.cloudPassword = "" }
-            Button("Connect") { settings.mergeWithCloud() }
+        .alert(L10n.Cloud.passwordPrompt, isPresented: $settings.showCloudPassword) {
+            SecureField(L10n.Password.title, text: $settings.cloudPassword)
+            Button(L10n.Common.cancel, role: .cancel) { settings.cloudPassword = "" }
+            Button(L10n.Cloud.connect) { settings.mergeWithCloud() }
         }
-        .alert("Replace data in iCloud?", isPresented: $settings.showReplaceCloudConfirm) {
-            Button("Cancel", role: .cancel) {}
-            Button("Replace data in iCloud", role: .destructive) { settings.replaceCloudAndEnable() }
+        .alert(L10n.Cloud.confirmReplace, isPresented: $settings.showReplaceCloudConfirm) {
+            Button(L10n.Common.cancel, role: .cancel) {}
+            Button(L10n.Cloud.replace, role: .destructive) { settings.replaceCloudAndEnable() }
         } message: {
-            Text("Data will disappear on all devices.")
+            Text(L10n.Cloud.deletionWarning)
         }
-        .alert("Delete data from iCloud?", isPresented: $settings.showDeleteCloudConfirm) {
-            Button("Cancel", role: .cancel) {}
-            Button("Delete from iCloud", role: .destructive, action: settings.deleteRemoteData)
+        .alert(L10n.Cloud.confirmDelete, isPresented: $settings.showDeleteCloudConfirm) {
+            Button(L10n.Common.cancel, role: .cancel) {}
+            Button(L10n.Cloud.deleteFromCloud, role: .destructive, action: settings.deleteRemoteData)
         } message: {
-            Text("Data will disappear on all devices.")
+            Text(L10n.Cloud.deletionWarning)
         }
         .alert(
-            "Error",
+            L10n.Common.error,
             isPresented: Binding(
                 get: { settings.cloudErrorMessage != nil },
                 set: { if !$0 { settings.cloudErrorMessage = nil } }
             )
         ) {
-            Button("OK", role: .cancel) { settings.cloudErrorMessage = nil }
+            Button(L10n.Common.ok, role: .cancel) { settings.cloudErrorMessage = nil }
         } message: {
             Text(settings.cloudErrorMessage ?? "")
         }
@@ -90,11 +90,11 @@ private struct SettingsContentView: View {
 
     private func securitySection(pendingCloudChange: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            CalmSectionHeader("Security")
+            CalmSectionHeader(L10n.Settings.security)
 
             CalmCard(contentPadding: EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0)) {
                 Toggle(isOn: $settings.isEnableLocalKeychain) {
-                    rowIconLabel(icon: "faceid", title: "Enable FaceID / TouchID")
+                    rowIconLabel(icon: "faceid", title: L10n.Settings.enableBiometrics)
                 }
                 .tint(CalmColor.ink)
                 .padding(.horizontal, 16)
@@ -117,7 +117,7 @@ private struct SettingsContentView: View {
                 CalmDivider(leadingInset: 60, trailingInset: 16)
 
                 NavigationLink(destination: TimeoutSettingsView()) {
-                    navigationRow(icon: "timer", title: "Session timeout", detail: TimeoutSettingsView.label(for: lockTimeout))
+                    navigationRow(icon: "timer", title: L10n.Timeout.title, detail: TimeoutSettingsView.label(for: lockTimeout))
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier(AccessibilityID.prefsTimeout)
@@ -130,7 +130,7 @@ private struct SettingsContentView: View {
                         set: { settings.setHideCodes($0) }
                     )
                 ) {
-                    rowIconLabel(icon: "eye.slash", title: "Hide codes until tapped")
+                    rowIconLabel(icon: "eye.slash", title: L10n.Settings.hideCodes)
                 }
                 .tint(CalmColor.ink)
                 .padding(.horizontal, 16)
@@ -140,14 +140,14 @@ private struct SettingsContentView: View {
                 CalmDivider(leadingInset: 60, trailingInset: 16)
 
                 NavigationLink(destination: ChangePasswordView()) {
-                    navigationRow(icon: "key.fill", title: "Change password", detail: nil)
+                    navigationRow(icon: "key.fill", title: L10n.Password.change, detail: nil)
                 }
                 .buttonStyle(.plain)
                 .disabled(pendingCloudChange || settings.cloudBusy)
                 .accessibilityIdentifier(AccessibilityID.prefsChange)
 
                 if pendingCloudChange {
-                    Text("Finish the iCloud operation before changing your password.")
+                    Text(L10n.Cloud.finishBeforePasswordChange)
                         .font(.footnote)
                         .foregroundStyle(CalmColor.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -162,7 +162,7 @@ private struct SettingsContentView: View {
 
     private func syncAndBackupSection(pendingOperation: String?) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            CalmSectionHeader("Sync & Backups")
+            CalmSectionHeader(L10n.Settings.syncAndBackups)
 
             CalmCard(contentPadding: EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0)) {
                 syncControls(pendingOperation: pendingOperation)
@@ -179,7 +179,7 @@ private struct SettingsContentView: View {
                             if settings.conflictCount > 0 {
                                 CloudConflictLabel(count: settings.conflictCount)
                             } else {
-                                Label("Postponed iCloud conflicts", systemImage: "icloud")
+                                Label(L10n.Conflicts.postponed, systemImage: "icloud")
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(CalmColor.ink)
                             }
@@ -212,7 +212,7 @@ private struct SettingsContentView: View {
                                 .background(CalmColor.expiringSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                                 .accessibilityHidden(true)
 
-                            Text("Delete data from iCloud")
+                            Text(L10n.Cloud.deleteData)
                                 .font(.body)
                                 .foregroundStyle(CalmColor.expiring)
 
@@ -232,7 +232,7 @@ private struct SettingsContentView: View {
                 NavigationLink(destination: BackupWizardView(app: app)) {
                     navigationRow(
                         icon: "square.and.arrow.up",
-                        title: "Backup",
+                        title: L10n.Settings.backup,
                         detail: settings.lastBackupDate?.formatted(date: .abbreviated, time: .omitted)
                     )
                 }
@@ -242,14 +242,14 @@ private struct SettingsContentView: View {
                 CalmDivider(leadingInset: 60, trailingInset: 16)
 
                 NavigationLink(destination: ImportView(app: app, merge: true)) {
-                    navigationRow(icon: "square.and.arrow.down", title: "Import", detail: nil)
+                    navigationRow(icon: "square.and.arrow.down", title: L10n.Common.importData, detail: nil)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier(AccessibilityID.prefsImport)
             }
 
             if let lastBackupDate = settings.lastBackupDate {
-                Text(String(format: String(localized: "Last backup: %@"), lastBackupDate.formatted(date: .abbreviated, time: .shortened)))
+                Text(L10n.Settings.lastBackup(lastBackupDate.formatted(date: .abbreviated, time: .shortened)))
                     .font(.caption)
                     .foregroundStyle(CalmColor.secondary)
                     .padding(.horizontal, 6)
@@ -261,14 +261,14 @@ private struct SettingsContentView: View {
         VStack(alignment: .leading, spacing: 4) {
             if pendingOperation != nil || settings.needsReconnect {
                 HStack {
-                    rowIconLabel(icon: "icloud", title: "iCloud sync")
+                    rowIconLabel(icon: "icloud", title: L10n.Cloud.sync)
                     Spacer()
                     if settings.cloudBusy { ProgressView() }
                 }
-                syncStatus(pendingOperation ?? String(localized: "Sync is off on this device."))
+                syncStatus(pendingOperation ?? L10n.Cloud.syncOffOnDevice)
 
                 if pendingOperation != nil {
-                    Button("Continue pending operation", action: settings.continuePendingOperation)
+                    Button(L10n.Cloud.resume, action: settings.continuePendingOperation)
                         .buttonStyle(.calmPrimary(height: CalmLayout.minTapTarget))
                         .padding(.top, 8)
                 } else {
@@ -285,7 +285,7 @@ private struct SettingsContentView: View {
                     get: { cloudEnabled && settings.isEnableCloudSync },
                     set: { settings.onChangeCloudSync($0) }
                 )) {
-                    rowIconLabel(icon: "icloud", title: "Sync on this device")
+                    rowIconLabel(icon: "icloud", title: L10n.Cloud.syncOnDevice)
                 }
                 .tint(CalmColor.ink)
                 .disabled(!cloudEnabled && !settings.cloudSyncAvailable)
@@ -308,13 +308,13 @@ private struct SettingsContentView: View {
 
     @ViewBuilder
     private var reconnectActions: some View {
-        reconnectButton("Reconnect iCloud", primary: true) { settings.onChangeCloudSync(true) }
+        reconnectButton(L10n.Cloud.reconnect, primary: true) { settings.onChangeCloudSync(true) }
             .accessibilityIdentifier(AccessibilityID.prefsReconnect)
-        reconnectButton("Keep sync off", primary: false, action: settings.stopCloudSync)
+        reconnectButton(L10n.Cloud.keepOff, primary: false, action: settings.stopCloudSync)
             .accessibilityIdentifier(AccessibilityID.prefsKeepSyncOff)
     }
 
-    private func reconnectButton(_ title: LocalizedStringKey, primary: Bool, action: @escaping () -> Void) -> some View {
+    private func reconnectButton(_ title: String, primary: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
                 .font(.subheadline.weight(.semibold))
@@ -332,13 +332,13 @@ private struct SettingsContentView: View {
 
     private var aboutSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            CalmSectionHeader("About")
+            CalmSectionHeader(L10n.Settings.about)
 
             CalmCard(contentPadding: EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0)) {
                 NavigationLink(destination: AboutView()) {
                     navigationRow(
                         icon: "info.circle",
-                        title: "About Open2FA",
+                        title: L10n.About.title,
                         detail: appVersion.isEmpty ? nil : appVersion
                     )
                 }
@@ -348,7 +348,7 @@ private struct SettingsContentView: View {
         }
     }
 
-    private func rowIconLabel(icon: String, title: LocalizedStringKey) -> some View {
+    private func rowIconLabel(icon: String, title: String) -> some View {
         HStack(spacing: 12) {
             Image(systemName: icon)
                 .font(.system(size: 15, weight: .medium))
@@ -363,7 +363,7 @@ private struct SettingsContentView: View {
         }
     }
 
-    private func navigationRow(icon: String, title: LocalizedStringKey, detail: String?) -> some View {
+    private func navigationRow(icon: String, title: String, detail: String?) -> some View {
         let labels = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
             : AnyLayout(HStackLayout(spacing: 12))

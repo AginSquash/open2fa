@@ -14,7 +14,7 @@ struct RootView: View {
                 ZStack {
                     CalmColor.canvas.ignoresSafeArea()
                     ProgressView {
-                        Text("Opening vault…")
+                        Text(L10n.Status.openingVault)
                             .font(.body)
                             .foregroundStyle(CalmColor.ink)
                             .multilineTextAlignment(.center)
@@ -30,19 +30,19 @@ struct RootView: View {
         }
         .environment(app)
         .defaultAppStorage(app.dependencies.preferences.defaults)
-        .alert("Open2FA", isPresented: Binding(
+        .alert(L10n.Common.appName, isPresented: Binding(
             get: { app.vaultNotice != nil },
             set: { if !$0 { app.vaultNotice = nil } }
         )) {
-            Button("OK") { app.vaultNotice = nil }
+            Button(L10n.Common.ok) { app.vaultNotice = nil }
         } message: {
             Text(app.vaultNotice ?? "")
         }
-        .alert("iCloud", isPresented: Binding(
+        .alert(L10n.Cloud.title, isPresented: Binding(
             get: { app.cloudConnectionMessage != nil },
             set: { if !$0 { app.cloudConnectionMessage = nil } }
         )) {
-            Button("OK") { app.cloudConnectionMessage = nil }
+            Button(L10n.Common.ok) { app.cloudConnectionMessage = nil }
         } message: {
             Text(app.cloudConnectionMessage ?? "")
         }

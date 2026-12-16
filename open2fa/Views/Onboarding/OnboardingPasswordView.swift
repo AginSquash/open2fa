@@ -17,7 +17,7 @@ struct OnboardingPasswordView: View {
         guard !vm.enteredPasswordSecond.isEmpty, !VaultCryptography.passwordsMatch(vm.enteredPassword, vm.enteredPasswordSecond) else {
             return nil
         }
-        return String(localized: "Passwords don't match")
+        return L10n.Password.mismatch
     }
 
     private var canContinue: Bool {
@@ -34,18 +34,18 @@ struct OnboardingPasswordView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("Create a master password")
+                            Text(L10n.Onboarding.masterPassword)
                                 .font(CalmTypography.pageTitle)
                                 .foregroundStyle(CalmColor.ink)
 
-                            Text("This password encrypts your vault and cannot be recovered if lost.")
+                            Text(L10n.Onboarding.masterPasswordHint)
                                 .font(.subheadline)
                                 .foregroundStyle(CalmColor.secondary)
                         }
                         .padding(.top, 4)
 
                         CalmTextField(
-                            title: "Please create password",
+                            title: L10n.Password.create,
                             text: $vm.enteredPassword,
                             isSecure: true,
                             accessibilityID: AccessibilityID.loginPassword,
@@ -60,7 +60,7 @@ struct OnboardingPasswordView: View {
                         )
 
                         CalmTextField(
-                            title: "Re-enter password",
+                            title: L10n.Password.repeatPassword,
                             text: $vm.enteredPasswordSecond,
                             isSecure: true,
                             errorMessage: mismatchError,
@@ -70,7 +70,7 @@ struct OnboardingPasswordView: View {
                         )
                         .focused($field, equals: .confirm)
 
-                        Button("Continue", action: onContinue)
+                        Button(L10n.Common.continueAction, action: onContinue)
                             .buttonStyle(.calmPrimary(height: 52))
                             .disabled(!canContinue)
                             .accessibilityIdentifier(AccessibilityID.onboardingContinue)
@@ -101,7 +101,7 @@ struct OnboardingStepHeader: View {
                     .font(.system(size: 16, weight: .semibold))
             }
             .buttonStyle(.calmCircleGlass(size: 40))
-            .accessibilityLabel(String(localized: "Back"))
+            .accessibilityLabel(L10n.Common.back)
 
             HStack(spacing: 6) {
                 ForEach(1...totalSteps, id: \.self) { step in
@@ -114,7 +114,7 @@ struct OnboardingStepHeader: View {
 
             Spacer()
 
-            Text("\(currentStep) / \(totalSteps)")
+            Text(L10n.Onboarding.step(currentStep, totalSteps))
                 .font(.caption.weight(.semibold).monospacedDigit())
                 .foregroundStyle(CalmColor.secondary)
         }

@@ -1,0 +1,5 @@
+"otp.invalidLink" = "This is not an otpauth link";
+"otp.invalidParameter" = "Invalid parameter: %@";
+"otp.labelChanged" = "The QR code would change the name or issuer. Edit the label or use an encrypted backup.";
+"otp.missingSecret" = "The link has no secret";
+"otp.steamBackupRequired" = "Use an Open2FA backup to export Steam Guard accounts.";

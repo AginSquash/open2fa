@@ -14,6 +14,7 @@ struct IconPickerSheet: View {
         guard !trimmed.isEmpty else { return ServiceIconRegistry.catalog }
         return ServiceIconRegistry.catalog.filter { entry in
             entry.title.localizedStandardContains(trimmed)
+                || entry.id.localizedStandardContains(trimmed)
                 || entry.keywords.contains { $0.localizedStandardContains(trimmed) }
         }
     }
@@ -32,7 +33,7 @@ struct IconPickerSheet: View {
                         autoOptionCard
 
                         VStack(alignment: .leading, spacing: 10) {
-                            CalmSectionHeader("Icons")
+                            CalmSectionHeader(L10n.Icons.title)
 
                             LazyVGrid(columns: columns, spacing: 12) {
                                 ForEach(filteredCatalog) { entry in
@@ -44,12 +45,12 @@ struct IconPickerSheet: View {
                     .padding(CalmLayout.screenHorizontalPadding)
                 }
             }
-            .navigationTitle("Choose icon")
+            .navigationTitle(L10n.Icons.choose)
             .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $searchText, prompt: Text("Search icons"))
+            .searchable(text: $searchText, prompt: Text(L10n.Icons.search))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
+                    Button(L10n.Common.done) { dismiss() }
                 }
             }
         }
@@ -65,10 +66,10 @@ struct IconPickerSheet: View {
             HStack(spacing: 12) {
                 ServiceBadgeView(issuer: issuer, name: name, customIcon: nil, style: .list)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Automatic")
+                    Text(L10n.Icons.automatic)
                         .font(CalmTypography.issuer)
                         .foregroundStyle(CalmColor.ink)
-                    Text("Uses service icon or monogram")
+                    Text(L10n.Icons.automaticHint)
                         .font(CalmTypography.account)
                         .foregroundStyle(CalmColor.secondary)
                 }

@@ -9,9 +9,9 @@ enum KeychainOperationError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .read(let error): return String(format: String(localized: "Could not read the Keychain. %@"), error.localizedDescription)
-        case .write(let error): return String(format: String(localized: "Could not save the key in the Keychain. %@"), error.localizedDescription)
-        case .remove(let error): return String(format: String(localized: "Could not remove the key from the Keychain. %@"), error.localizedDescription)
+        case .read(let error): return L10n.Keychain.readFailed(error.localizedDescription)
+        case .write(let error): return L10n.Keychain.writeFailed(error.localizedDescription)
+        case .remove(let error): return L10n.Keychain.removeFailed(error.localizedDescription)
         }
     }
 }

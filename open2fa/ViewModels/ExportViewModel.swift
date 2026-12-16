@@ -41,19 +41,19 @@ class ExportViewModel: ObservableObject {
             } catch TransferError.wrongPassword {
                 showError(.wrongPassword)
             } catch let error as VaultUnlockError {
-                exportResult = ExportResult(title: String(localized: "Error"), message: error.userFacingMessage)
+                exportResult = ExportResult(title: L10n.Common.error, message: error.userFacingMessage)
             } catch {
-                exportResult = ExportResult(title: String(localized: "Error"), message: error.localizedDescription)
+                exportResult = ExportResult(title: L10n.Common.error, message: error.localizedDescription)
             }
         }
     }
     
     func showSuccessAlert() {
-        self.exportResult = ExportResult(title: String(localized: "Exported!"), message: String(format: String(localized: "Successfully exported %d accounts"), exportedCount), isSuccessful: true)
+        self.exportResult = ExportResult(title: L10n.Backup.exported, message: L10n.Backup.exportedCount(exportedCount), isSuccessful: true)
     }
     
     func showError(_ type: TransferError) {
-        self.exportResult = ExportResult(title: String(localized: "Error"), message: type.localizedDescription)
+        self.exportResult = ExportResult(title: L10n.Common.error, message: type.localizedDescription)
     }
     
     func exportHandler(_ result: Result<URL, any Error>) {
@@ -68,7 +68,7 @@ class ExportViewModel: ObservableObject {
             passwordEntered = ""
             showSuccessAlert()
         case .failure(let error):
-            self.exportResult = ExportResult(title: String(localized: "Error"), message: error.localizedDescription )
+            self.exportResult = ExportResult(title: L10n.Common.error, message: error.localizedDescription )
         }
     }
 }

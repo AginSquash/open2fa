@@ -17,14 +17,14 @@ struct WorkspaceSidebarView: View {
     }
 
     private var syncSummary: String {
-        app.settings?.syncStatusText ?? String(localized: "iCloud sync is off")
+        app.settings?.syncStatusText ?? L10n.Cloud.syncOff
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 VaultMarkView(size: 28)
-                Text("Open2FA")
+                Text(L10n.Common.appName)
                     .font(.headline.weight(.bold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.65)
@@ -40,7 +40,7 @@ struct WorkspaceSidebarView: View {
                     sidebarRow(
                         icon: "square.grid.2x2",
                         iconColor: isAllSelected ? CalmColor.inkOnPrimary : CalmColor.ink,
-                        title: String(localized: "All accounts"),
+                        title: L10n.Workspace.allAccounts,
                         count: app.codes.codes.count,
                         isSelected: isAllSelected,
                         identifier: AccessibilityID.sidebarAll
@@ -52,7 +52,7 @@ struct WorkspaceSidebarView: View {
                     sidebarRow(
                         icon: "star.fill",
                         iconColor: isPinnedSelected ? CalmColor.inkOnPrimary : CalmColor.accent,
-                        title: String(localized: "Pinned"),
+                        title: L10n.Workspace.pinned,
                         count: app.codes.favoritesCount,
                         isSelected: isPinnedSelected,
                         identifier: AccessibilityID.sidebarPinned
@@ -62,7 +62,7 @@ struct WorkspaceSidebarView: View {
                     }
 
                     if !app.codes.availableTags.isEmpty {
-                        Text("Tags")
+                        Text(L10n.Account.tags)
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(CalmColor.secondary)
                             .padding(.horizontal, 12)
@@ -98,7 +98,7 @@ struct WorkspaceSidebarView: View {
                         Image(systemName: "gearshape")
                             .font(.system(size: 15, weight: .medium))
                             .foregroundStyle(CalmColor.ink)
-                        Text("Settings")
+                        Text(L10n.Settings.title)
                             .fixedSize(horizontal: false, vertical: true)
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(CalmColor.ink)
@@ -169,7 +169,7 @@ struct WorkspaceSidebarView: View {
 
                 if !typeSize.isAccessibilitySize { Spacer(minLength: 4) }
 
-                Text("\(count)")
+                Text(count, format: .number)
                     .font(.caption.weight(.medium).monospacedDigit())
                     .foregroundStyle(isSelected ? CalmColor.inkOnPrimary.opacity(0.75) : CalmColor.secondary)
             }

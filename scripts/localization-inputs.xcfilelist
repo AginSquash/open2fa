@@ -1,0 +1,15 @@
+$(SRCROOT)/scripts/check-localizations.py
+$(SRCROOT)/scripts/strings.stencil
+$(SRCROOT)/scripts/app-intents.stencil
+$(SRCROOT)/swiftgen.yml
+$(SRCROOT)/open2fa/Locale/en.lproj/Localizable.strings
+$(SRCROOT)/open2fa/Locale/ru.lproj/Localizable.strings
+$(SRCROOT)/open2fa/Locale/en.lproj/AppShortcuts.strings
+$(SRCROOT)/open2fa/Locale/ru.lproj/AppShortcuts.strings
+$(SRCROOT)/open2fa/Locale/en.lproj/InfoPlist.strings
+$(SRCROOT)/open2fa/Locale/ru.lproj/InfoPlist.strings
+$(SRCROOT)/open2fa/Locale/L10n.generated.swift
+$(SRCROOT)/open2fa/Locale/AppIntents.generated.swift
+$(SRCROOT)/Packages/Open2FACore/Sources/Open2FACore/Resources/en.lproj/Localizable.strings
+$(SRCROOT)/Packages/Open2FACore/Sources/Open2FACore/Resources/ru.lproj/Localizable.strings
+$(SRCROOT)/Packages/Open2FACore/Sources/Open2FACore/CoreL10n.generated.swift

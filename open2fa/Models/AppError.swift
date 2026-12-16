@@ -13,21 +13,21 @@ enum AccountEditorError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .locked:
-            return String(localized: "The vault is locked")
+            return L10n.Vault.locked
         case .incorrectSecret:
-            return String(localized: "Incorrect secret")
+            return L10n.Account.incorrectSecret
         case .notEnoughSpace:
-            return String(localized: "Not enough space to save changes. Free up space and try again.")
+            return L10n.Vault.insufficientSpace
         case .cannotEncrypt:
-            return String(localized: "Cannot encrypt")
+            return L10n.Vault.encryptionFailed
         case .emptyName:
-            return String(localized: "Name cannot be empty")
+            return L10n.Account.emptyName
         case .changed:
-            return String(localized: "The account changed. Reopen it to review the latest version.")
+            return L10n.Account.changed
         case .notFound:
-            return String(localized: "Account not found")
+            return L10n.Account.notFound
         case .counterExhausted:
-            return String(localized: "The HOTP counter has reached its limit. There is no next code.")
+            return L10n.Account.counterLimit
         }
     }
 }
@@ -45,21 +45,21 @@ enum TransferError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unsupportedVersion:
-            return String(localized: "This backup version is not supported.")
+            return L10n.Backup.unsupportedVersion
         case .tooLarge:
-            return String(localized: "This backup exceeds the 32 MB limit.")
+            return L10n.Backup.tooLarge
         case .importChanged:
-            return String(localized: "The vault changed. Review the import again.")
+            return L10n.Backup.vaultChanged
         case .readFailed:
-            return String(localized: "Unable to read file")
+            return L10n.Backup.unreadableFile
         case .wrongPassword:
-            return String(localized: "Wrong password")
+            return L10n.Backup.wrongPassword
         case .wrongFormat:
-            return String(localized: "File is not in the correct format or is corrupted")
+            return L10n.Backup.invalidFile
         case .cannotEncode:
-            return String(localized: "Cannot encode Accounts")
+            return L10n.Backup.encodingFailed
         case .nothingToImport:
-            return String(localized: "Nothing to import")
+            return L10n.Backup.nothingToImport
         }
     }
 }

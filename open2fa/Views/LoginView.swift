@@ -89,7 +89,7 @@ struct LoginView: View {
         .onChange(of: vm.errorDiscription?.id) { _, _ in
             guard let err = vm.errorDiscription else { return }
             if err.error == .passwordIncorrect {
-                inlinePasswordError = String(localized: "Password is incorrect")
+                inlinePasswordError = L10n.Password.incorrect
                 vm.enteredPassword = ""
                 usePasswordMode = true
             }
@@ -109,8 +109,8 @@ struct LoginView: View {
                 disableAction: vm.disableCloud
             )
             .alert(item: modalAlertBinding(cloudSheet: true)) { failure in
-                Alert(title: Text("iCloud"), message: Text(failure.message ?? String(localized: "Unexpected error")),
-                      dismissButton: .default(Text("OK")))
+                Alert(title: Text(L10n.Cloud.title), message: Text(failure.message ?? L10n.Common.unexpectedError),
+                      dismissButton: .default(Text(L10n.Common.ok)))
             }
             .presentationDetents([.large])
             .presentationDragIndicator(.visible)
@@ -124,23 +124,23 @@ struct LoginView: View {
         switch error.error {
         case .cloudRestoreChanged:
             return Alert(
-                title: Text("iCloud"),
-                message: Text("The iCloud vault changed. Choose Restore again to load the latest version."),
-                dismissButton: .default(Text("OK"), action: vm.cancelCloudRestore)
+                title: Text(L10n.Cloud.title),
+                message: Text(L10n.Cloud.restoreChanged),
+                dismissButton: .default(Text(L10n.Common.ok), action: vm.cancelCloudRestore)
             )
         case .passwordDontMatch:
-            message = "Passwords don't match"
+            message = L10n.Password.mismatch
             action = {
                 vm.enteredPassword = ""
                 vm.enteredPasswordSecond = ""
             }
         case .passwordIncorrect:
-            message = "Password is incorrect"
+            message = L10n.Password.incorrect
             action = {
                 vm.enteredPassword = ""
             }
         case .keyNotSaved:
-            message = "Enter your password to enable biometric unlock again."
+            message = L10n.Unlock.enableAgain
             action = {
                 usePasswordMode = true
             }
@@ -148,25 +148,25 @@ struct LoginView: View {
             message = error.message ?? VaultUnlockError.needsRecovery.userFacingMessage
             action = {}
         case .vault:
-            message = error.message ?? "Unexpected error"
+            message = error.message ?? L10n.Common.unexpectedError
             action = {}
         case .weakPassword:
-            message = error.message ?? "Password must be at least 12 characters"
+            message = error.message ?? L10n.Password.tooShort
             action = {
                 vm.enteredPassword = ""
                 vm.enteredPasswordSecond = ""
             }
         default:
-            message = "Unexpected error"
+            message = L10n.Common.unexpectedError
             action = {
                 vm.enteredPassword = ""
             }
         }
 
         return Alert(
-            title: Text("Error"),
-            message: Text(NSLocalizedString(message, comment: message)),
-            dismissButton: .default(Text("Retry"), action: action)
+            title: Text(L10n.Common.error),
+            message: Text(message),
+            dismissButton: .default(Text(L10n.Common.retry), action: action)
         )
     }
 }

@@ -18,25 +18,25 @@ extension VaultUnlockError {
     var userFacingMessage: String {
         switch self {
         case .wrongPassword:
-            return NSLocalizedString("Password is incorrect", comment: "")
-        case .weakPassword(let key):
-            return NSLocalizedString(key, comment: "")
+            return L10n.Password.incorrect
+        case .weakPassword(let reason):
+            return reason.message
         case .needsRecovery:
-            return NSLocalizedString("Vault check data is missing. Restore from an export instead of creating a new password.", comment: "")
+            return L10n.Vault.missingCheck
         case .incompleteVault:
-            return NSLocalizedString("Could not decrypt every account. Encryption was not changed.", comment: "")
+            return L10n.Vault.decryptionFailed
         case .keyNotSaved:
-            return NSLocalizedString("Enter your password to enable biometric unlock again.", comment: "")
+            return L10n.Unlock.enableAgain
         case .cryptoFailure:
-            return NSLocalizedString("Unexpected error", comment: "")
+            return L10n.Common.unexpectedError
         case .needsPassword:
-            return NSLocalizedString("Enter your password once to upgrade encryption", comment: "")
+            return L10n.Vault.upgradePrompt
         case .cloudUnavailable:
-            return NSLocalizedString("iCloud is unreachable. Connect to the internet to continue.", comment: "")
+            return L10n.Cloud.unreachable
         case .passwordChangePending:
-            return NSLocalizedString("The password change is pending. Reopen Open2FA while connected to iCloud and enter the new password.", comment: "")
+            return L10n.Vault.pendingPasswordChange
         case .headerConflict:
-            return NSLocalizedString("Another device changed the password first. Try again.", comment: "")
+            return L10n.Cloud.passwordConflict
         }
     }
 }

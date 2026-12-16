@@ -11,15 +11,15 @@ public struct OTPAuthURL: Equatable {
         public var errorDescription: String? {
             switch self {
             case .notOTPAuth:
-                return String(localized: "This is not an otpauth link")
+                return CoreL10n.Otp.invalidLink
             case .missingSecret:
-                return String(localized: "The link has no secret")
+                return CoreL10n.Otp.missingSecret
             case .ambiguousLabel:
-                return String(localized: "The QR code would change the name or issuer. Edit the label or use an encrypted backup.")
+                return CoreL10n.Otp.labelChanged
             case .unsupportedSteamExport:
-                return String(localized: "Use an Open2FA backup to export Steam Guard accounts.")
+                return CoreL10n.Otp.steamBackupRequired
             case .invalidParameter(let name):
-                return String(format: String(localized: "Invalid parameter: %@"), name)
+                return CoreL10n.Otp.invalidParameter(name)
             }
         }
     }

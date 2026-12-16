@@ -64,9 +64,9 @@ struct SplitWorkspaceView: View {
             return tag
         }
         if app.codes.showFavoritesOnly {
-            return String(localized: "Pinned")
+            return L10n.Workspace.pinned
         }
-        return String(localized: "All accounts")
+        return L10n.Workspace.allAccounts
     }
 
     private var queryBinding: Binding<String> {
@@ -140,7 +140,7 @@ struct SplitWorkspaceView: View {
             // While editing, leave ⌘C to the text field. Even a disabled
             // shortcut can compete with the responder chain on iPad.
             if !isSearchFocused, !sheetPresented, selectedID != nil || visibleCodes.count == 1 {
-                Button("Copy code") { _ = copySelectedOrSingle() }
+                Button(L10n.Codes.copyCode) { _ = copySelectedOrSingle() }
                     .keyboardShortcut("c", modifiers: .command)
                     .hidden()
             }
@@ -224,7 +224,7 @@ struct SplitWorkspaceView: View {
                     }
                     .buttonStyle(.calmCircleGlass(size: size))
                     .accessibilityIdentifier(AccessibilityID.listAdd)
-                    .accessibilityLabel(String(localized: "Add Account"))
+                    .accessibilityLabel(L10n.Account.add)
 
                     Button(action: toggleInspector) {
                         Image(systemName: "sidebar.right")
@@ -232,7 +232,7 @@ struct SplitWorkspaceView: View {
                     }
                     .buttonStyle(.calmCircleGlass(size: size))
                     .accessibilityIdentifier(AccessibilityID.toggleInspector)
-                    .accessibilityLabel(String(localized: "Inspector"))
+                    .accessibilityLabel(L10n.Workspace.inspector)
 
                     if shortcutsInToolbar {
                         shortcutHints(.ipadCapsule)
@@ -246,7 +246,7 @@ struct SplitWorkspaceView: View {
                         }
                         .buttonStyle(.calmCircleGlass(size: size))
                         .accessibilityIdentifier(AccessibilityID.listPreferences)
-                        .accessibilityLabel(String(localized: "Settings"))
+                        .accessibilityLabel(L10n.Settings.title)
                     }
                 }
             }
@@ -266,7 +266,7 @@ struct SplitWorkspaceView: View {
                 .foregroundStyle(CalmColor.secondary)
                 .accessibilityHidden(true)
 
-            TextField(String(localized: "Search"), text: queryBinding)
+            TextField(L10n.Common.search, text: queryBinding)
                 .font(.subheadline)
                 .frame(minHeight: touchSize)
                 .fixedSize(horizontal: false, vertical: true)
@@ -290,9 +290,9 @@ struct SplitWorkspaceView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(String(localized: "Clear search"))
+                .accessibilityLabel(L10n.Codes.clearSearch)
             } else if !typeSize.isAccessibilitySize {
-                Text("⌘F")
+                Text(verbatim: "⌘F")
                     .font(.caption2.weight(.semibold).monospacedDigit())
                     .foregroundStyle(CalmColor.secondary.opacity(0.8))
             }
@@ -361,25 +361,25 @@ struct SplitWorkspaceView: View {
     @ViewBuilder
     private func cardContextMenu(_ code: AccountCurrentCode) -> some View {
         if code.currentCode != nil {
-            Button("Copy", systemImage: "doc.on.doc") { selectAndCopy(code) }
+            Button(L10n.Common.copy, systemImage: "doc.on.doc") { selectAndCopy(code) }
                 .accessibilityIdentifier(AccessibilityID.menuCopy)
         }
         if code.type == .HOTP {
-            Button("Next code", systemImage: "arrow.clockwise") { onAdvanceHOTP(code.id) }
+            Button(L10n.Codes.next, systemImage: "arrow.clockwise") { onAdvanceHOTP(code.id) }
                 .accessibilityIdentifier(AccessibilityID.menuNext)
         }
-        Button("Details", systemImage: "info.circle") { inspect(code) }
+        Button(L10n.Codes.details, systemImage: "info.circle") { inspect(code) }
             .accessibilityIdentifier(AccessibilityID.menuDetails)
         Button(
-            code.isFavorite ? "Unfavorite" : "Favorite",
+            code.isFavorite ? L10n.Codes.unfavorite : L10n.Codes.favorite,
             systemImage: code.isFavorite ? "star.slash" : "star"
         ) {
             onToggleFavorite(code)
         }
         .accessibilityIdentifier(AccessibilityID.menuFavorite)
-        Button("Edit", systemImage: "square.and.pencil") { onEdit(code) }
+        Button(L10n.Common.edit, systemImage: "square.and.pencil") { onEdit(code) }
             .accessibilityIdentifier(AccessibilityID.menuEdit)
-        Button("Delete", systemImage: "trash", role: .destructive) { onRequestDelete(code) }
+        Button(L10n.Common.delete, systemImage: "trash", role: .destructive) { onRequestDelete(code) }
             .accessibilityIdentifier(AccessibilityID.menuDelete)
     }
 
@@ -392,16 +392,16 @@ struct SplitWorkspaceView: View {
             ) {
                 VStack(spacing: 14) {
                     VaultMarkView(size: 56)
-                    Text("No accounts yet")
+                    Text(L10n.Codes.empty)
                         .font(CalmTypography.cardTitle)
                         .foregroundStyle(CalmColor.ink)
-                    Text("Add your accounts using the button below")
+                    Text(L10n.Codes.addBelow)
                         .font(.subheadline)
                         .foregroundStyle(CalmColor.secondary)
                         .multilineTextAlignment(.center)
                         .accessibilityIdentifier(AccessibilityID.listEmpty)
                     Button(action: onAdd) {
-                        Label("Add Account", systemImage: "plus")
+                        Label(L10n.Account.add, systemImage: "plus")
                     }
                     .buttonStyle(.calmPrimary(height: 46))
                     .frame(maxWidth: 240)
@@ -426,9 +426,9 @@ struct SplitWorkspaceView: View {
             .accessibilityHidden(selectedID == nil)
         } else {
             ContentUnavailableView(
-                "Select an account",
+                L10n.Workspace.selectAccount,
                 systemImage: "sidebar.right",
-                description: Text("Choose a card to inspect its details and secret key.")
+                description: Text(L10n.Workspace.inspectorHint)
             )
         }
     }

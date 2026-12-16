@@ -3,10 +3,10 @@ import XCTest
 
 final class PasswordPolicyTests: XCTestCase {
     func testRejectionReasons() {
-        XCTAssertEqual(PasswordPolicy.rejectionReason("short-pass"), "Password must be at least 12 characters")
-        XCTAssertEqual(PasswordPolicy.rejectionReason(String(repeating: "a", count: 11)), "Password must be at least 12 characters")
-        XCTAssertEqual(PasswordPolicy.rejectionReason("aaaaaaaaaaab"), "Password is too simple")
-        XCTAssertEqual(PasswordPolicy.rejectionReason("PasswordPassword"), "Password is too common")
+        XCTAssertEqual(PasswordPolicy.rejectionReason("short-pass"), .tooShort)
+        XCTAssertEqual(PasswordPolicy.rejectionReason(String(repeating: "a", count: 11)), .tooShort)
+        XCTAssertEqual(PasswordPolicy.rejectionReason("aaaaaaaaaaab"), .tooSimple)
+        XCTAssertEqual(PasswordPolicy.rejectionReason("PasswordPassword"), .tooCommon)
         XCTAssertNil(PasswordPolicy.rejectionReason("correct horse battery"))
         let emoji = "😀😁😂🤣🎉🎈🌟✨🔥💧🍀🌸"
         XCTAssertGreaterThanOrEqual(emoji.count, 12)

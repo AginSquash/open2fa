@@ -14,6 +14,12 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Verify SwiftGen output and translations
+        run: |
+          command -v swiftgen >/dev/null || brew install swiftgen
+          swiftgen config lint
+          python3 scripts/check-localizations.py
+
       - name: Lint changed Swift sources
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -50,6 +56,7 @@ jobs:
           set -euo pipefail
           DEVICE=$(xcrun simctl list -j devices available | jq -r '[.devices | to_entries[] | select(.key | contains(".iOS-")) | .value[] | select(.name | startswith("iPhone"))][0].udid')
           test "$DEVICE" != null
+          xcrun simctl bootstatus "$DEVICE" -b
           xcodebuild -project open2fa.xcodeproj -scheme open2fa \
             -destination "platform=iOS Simulator,id=$DEVICE" \
             -enableCodeCoverage YES \
@@ -57,6 +64,11 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             build test
           xcrun xccov view --report --only-targets TestResults.xcresult
+          xcodebuild -project open2fa.xcodeproj -scheme open2fa \
+            -destination "platform=iOS Simulator,id=$DEVICE" \
+            -testLanguage ru -testRegion RU \
+            -only-testing:open2faTests/PresentationTests/testGeneratedStringsInAppAndPackage \
+            CODE_SIGNING_ALLOWED=NO test-without-building
 
       - name: Build Mac Catalyst
         run: |

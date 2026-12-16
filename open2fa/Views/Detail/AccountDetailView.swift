@@ -86,7 +86,7 @@ private struct AccountDetailContent: View {
                 }
             } else if ready {
                 ContentUnavailableView(
-                    "Account not found",
+                    L10n.Account.notFound,
                     systemImage: "key.slash"
                 )
                 #if DEBUG && targetEnvironment(simulator)
@@ -107,12 +107,12 @@ private struct AccountDetailContent: View {
             // The workspace can also delete from its own editor or card menu.
             if let latest { outgoingCode = latest }
         }
-        .navigationTitle(embeddedInInspector ? String(localized: "Details") : "")
+        .navigationTitle(embeddedInInspector ? L10n.Codes.details : "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let code = displayed {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Edit") {
+                    Button(L10n.Common.edit) {
                         guard self.code != nil else { return }
                         if let editFromInspector {
                             editFromInspector(code)
@@ -162,16 +162,16 @@ private struct AccountDetailContent: View {
         .sheet(item: $transferRequest) { request in
             TransferQRSheet(serviceID: accountID, authorization: request.authorization)
         }
-        .alert("Error", isPresented: Binding(get: { actionError != nil }, set: { if !$0 { actionError = nil } })) {
-            Button("OK", role: .cancel) { actionError = nil }
+        .alert(L10n.Common.error, isPresented: Binding(get: { actionError != nil }, set: { if !$0 { actionError = nil } })) {
+            Button(L10n.Common.ok, role: .cancel) { actionError = nil }
         } message: {
             Text(actionError ?? "")
         }
-        .alert("Are you sure want to delete \(displayed?.name ?? "")?", isPresented: $confirmDelete) {
-            Button("Cancel", role: .cancel) {}
-            Button("Delete", role: .destructive, action: deleteAccount)
+        .alert(L10n.Account.confirmDelete(displayed?.name ?? ""), isPresented: $confirmDelete) {
+            Button(L10n.Common.cancel, role: .cancel) {}
+            Button(L10n.Common.delete, role: .destructive, action: deleteAccount)
         } message: {
-            Text("This action is irreversible")
+            Text(L10n.Account.irreversible)
         }
     }
 
@@ -188,7 +188,7 @@ private struct AccountDetailContent: View {
                     if code.type == .TOTP || code.steam {
                         LiveCyclePill(period: code.period, size: .detail, paused: !app.codes.isActive)
                     } else {
-                        Text("HOTP · #\(code.hotpCounter)")
+                        Text(L10n.Codes.hotpNumber(code.hotpCounter))
                             .font(CalmTypography.cyclePill)
                             .foregroundStyle(CalmColor.secondary)
                             .padding(.horizontal, 12)
@@ -211,7 +211,7 @@ private struct AccountDetailContent: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier(AccessibilityID.detailPin)
-                    .accessibilityLabel(code.isFavorite ? String(localized: "Unfavorite") : String(localized: "Favorite"))
+                    .accessibilityLabel(code.isFavorite ? L10n.Codes.unfavorite : L10n.Codes.favorite)
                 }
 
                 ServiceBadgeView(
@@ -243,7 +243,7 @@ private struct AccountDetailContent: View {
                         .animation(reduceMotion ? nil : .snappy, value: code.currentCode)
                         .onTapGesture { copyCode(code) }
                         .accessibilityIdentifier(AccessibilityID.detailCode)
-                        .accessibilityLabel(isMasked ? String(localized: "Show code") : String(localized: "Copy code"))
+                        .accessibilityLabel(isMasked ? L10n.Codes.show : L10n.Codes.copyCode)
                         .accessibilityValue(CodeFormatter.accessibilityValue(code.currentCode, hidden: isMasked))
                         .accessibilityAddTraits(.isButton)
 
@@ -259,20 +259,20 @@ private struct AccountDetailContent: View {
                     HStack(spacing: 8) {
                         Image(systemName: copied ? "checkmark" : "doc.on.doc")
                             .font(.system(size: 15, weight: .semibold))
-                        Text(isMasked ? "Show code" : (copied ? "Copied" : "Copy"))
+                        Text(isMasked ? L10n.Codes.show : (copied ? L10n.Codes.copied : L10n.Common.copy))
                     }
                 }
                 .buttonStyle(.calmPrimary(height: 48))
                 .disabled(code.currentCode == nil)
                 .accessibilityIdentifier(AccessibilityID.detailCopy)
-                .accessibilityLabel(isMasked ? String(localized: "Show code") : String(localized: "Copy code"))
-                .accessibilityValue(copied ? String(localized: "Copied") : "")
+                .accessibilityLabel(isMasked ? L10n.Codes.show : L10n.Codes.copyCode)
+                .accessibilityValue(copied ? L10n.Codes.copied : "")
 
                 if code.type == .HOTP {
                     Button {
                         advanceHOTP(code.id)
                     } label: {
-                        Label("Next code", systemImage: "arrow.clockwise")
+                        Label(L10n.Codes.next, systemImage: "arrow.clockwise")
                     }
                     .buttonStyle(.calmGlassSecondary(height: 44))
                     .accessibilityIdentifier(AccessibilityID.detailNextHOTP)
@@ -284,9 +284,9 @@ private struct AccountDetailContent: View {
 
     private func metadataCard(_ code: AccountCurrentCode) -> some View {
         CalmCard(contentPadding: EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0)) {
-            metadataRow(label: "Tags") {
+            metadataRow(label: L10n.Account.tags) {
                 if code.tags.isEmpty {
-                    Text("None")
+                    Text(L10n.Common.none)
                         .font(.subheadline)
                         .foregroundStyle(CalmColor.secondary)
                 } else {
@@ -308,7 +308,7 @@ private struct AccountDetailContent: View {
 
             CalmDivider(leadingInset: 16, trailingInset: 16)
 
-            metadataRow(label: "Parameters") {
+            metadataRow(label: L10n.Account.parameters) {
                 Text(parametersSummary(for: code))
                     .font(.subheadline)
                     .foregroundStyle(CalmColor.ink)
@@ -317,7 +317,7 @@ private struct AccountDetailContent: View {
 
             CalmDivider(leadingInset: 16, trailingInset: 16)
 
-            metadataRow(label: "Added") {
+            metadataRow(label: L10n.Account.added) {
                 Text(code.creation_date.formatted(date: .abbreviated, time: .omitted))
                     .font(.subheadline)
                     .foregroundStyle(CalmColor.ink)
@@ -325,14 +325,14 @@ private struct AccountDetailContent: View {
 
             CalmDivider(leadingInset: 16, trailingInset: 16)
 
-            metadataRow(label: "Shortcuts ID") {
+            metadataRow(label: L10n.Account.shortcutsId) {
                 let copiedShortcutsID = shortcutsCopiedAt != nil
                 Button {
                     SensitivePasteboard.copy(code.id, lifetime: 60)
                     shortcutsCopiedAt = Date()
                 } label: {
                     HStack(spacing: 6) {
-                        Text(copiedShortcutsID ? String(localized: "Copied") : code.id)
+                        Text(copiedShortcutsID ? L10n.Codes.copied : code.id)
                             .font(.caption.monospaced())
                             .foregroundStyle(copiedShortcutsID ? CalmColor.copied : CalmColor.secondary)
                             .lineLimit(1)
@@ -364,11 +364,11 @@ private struct AccountDetailContent: View {
                 : AnyLayout(HStackLayout(spacing: 12))
             layout {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Secret key")
+                    Text(L10n.Account.secretKey)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(CalmColor.ink)
 
-                    Text("•••• •••• •••• ••••")
+                    Text(verbatim: "•••• •••• •••• ••••")
                         .font(CalmTypography.monospaceSecret)
                         .foregroundStyle(CalmColor.secondary)
                         .lineLimit(1)
@@ -388,7 +388,7 @@ private struct AccountDetailContent: View {
                             Image(systemName: symbol)
                                 .font(.system(size: 14, weight: .semibold))
                         }
-                        Text("Reveal")
+                        Text(L10n.Account.reveal)
                             .font(.subheadline.weight(.semibold))
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -407,7 +407,7 @@ private struct AccountDetailContent: View {
     }
 
     private func deleteCard(_ code: AccountCurrentCode) -> some View {
-        Button("Delete account") {
+        Button(L10n.Account.delete) {
             deletionRow = code.source
             confirmDelete = true
         }
@@ -415,7 +415,7 @@ private struct AccountDetailContent: View {
         .accessibilityIdentifier(AccessibilityID.detailDelete)
     }
 
-    private func metadataRow<Value: View>(label: LocalizedStringKey, @ViewBuilder value: () -> Value) -> some View {
+    private func metadataRow<Value: View>(label: String, @ViewBuilder value: () -> Value) -> some View {
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
             : AnyLayout(HStackLayout(spacing: 12))
@@ -433,13 +433,13 @@ private struct AccountDetailContent: View {
 
     private func parametersSummary(for code: AccountCurrentCode) -> String {
         if code.steam {
-            return String(format: String(localized: "Steam Guard · %d s"), code.period)
+            return L10n.Account.steamSummary(code.period)
         }
         let algo = code.algorithm.rawValue.uppercased()
         if code.type == .HOTP {
-            return String(format: String(localized: "HOTP · %@ · %d digits"), algo, code.digits)
+            return L10n.Account.hotpSummary(algo, code.digits)
         }
-        return String(format: String(localized: "TOTP · %@ · %d digits · %d s"), algo, code.digits, code.period)
+        return L10n.Account.totpSummary(algo, code.digits, code.period)
     }
 
     private func copyCode(_ code: AccountCurrentCode) {

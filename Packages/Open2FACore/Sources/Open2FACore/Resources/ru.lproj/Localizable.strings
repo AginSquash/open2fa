@@ -1,0 +1,5 @@
+"otp.invalidLink" = "Это не ссылка otpauth";
+"otp.invalidParameter" = "Неверный параметр: %@";
+"otp.labelChanged" = "При переносе через QR-код изменится имя или сервис. Измените подпись или используйте зашифрованную резервную копию.";
+"otp.missingSecret" = "В ссылке нет секрета";
+"otp.steamBackupRequired" = "Для экспорта аккаунтов Steam Guard используйте резервную копию Open2FA.";

@@ -60,7 +60,7 @@ struct MacCodeCardView: View {
                         .foregroundStyle(CalmColor.secondary)
                         .lineLimit(1)
                 } else if code.type == .HOTP {
-                    Text("HOTP · #\(code.hotpCounter)")
+                    Text(L10n.Codes.hotpNumber(code.hotpCounter))
                         .font(CalmTypography.account)
                         .foregroundStyle(CalmColor.secondary)
                         .lineLimit(1)
@@ -83,7 +83,7 @@ struct MacCodeCardView: View {
                             .background(CalmColor.surfaceSubtle, in: Circle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(String(localized: "Details"))
+                    .accessibilityLabel(L10n.Codes.details)
                 } else {
                     Color.clear.frame(width: 28, height: 28)
                 }
@@ -120,7 +120,7 @@ struct MacCodeCardView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier(AccessibilityID.advanceHOTP)
-                .accessibilityLabel(String(localized: "Next code"))
+                .accessibilityLabel(L10n.Codes.next)
             }
 
             VStack(alignment: .trailing, spacing: 2) {
@@ -131,7 +131,7 @@ struct MacCodeCardView: View {
                     .lineLimit(1)
                     .contentTransition(reduceMotion ? .identity : .numericText())
                     .accessibilityIdentifier(AccessibilityID.code(code.issuer, code.name))
-                    .accessibilityLabel(isMasked ? String(localized: "Show code") : String(localized: "Copy code"))
+                    .accessibilityLabel(isMasked ? L10n.Codes.show : L10n.Codes.copyCode)
                     .accessibilityValue(CodeFormatter.accessibilityValue(code.currentCode, hidden: isMasked))
                     .accessibilityAddTraits(.isButton)
                     .accessibilityAction { activateCode() }
@@ -146,7 +146,7 @@ struct MacCodeCardView: View {
         .allowsHitTesting(!isCopied)
         .overlay(alignment: .trailing) {
             if isCopied {
-                Text("Copied")
+                Text(L10n.Codes.copied)
                     .font(CalmTypography.copiedStatus)
                     .foregroundStyle(CalmColor.copied)
                     .lineLimit(1)

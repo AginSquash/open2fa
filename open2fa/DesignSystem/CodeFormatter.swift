@@ -13,7 +13,7 @@ enum CodeFormatter: Sendable {
         _ rawCode: String?,
         isSteam: Bool = false,
         hidden: Bool = false,
-        unavailableText: String = String(localized: "Code unavailable")
+        unavailableText: String = L10n.Codes.unavailable
     ) -> String {
         guard let code = rawCode, !code.isEmpty else {
             return unavailableText
@@ -42,7 +42,7 @@ enum CodeFormatter: Sendable {
     static func accessibilityValue(
         _ rawCode: String?,
         hidden: Bool = false,
-        hiddenText: String = String(localized: "Hidden")
+        hiddenText: String = L10n.Codes.hidden
     ) -> String {
         guard let code = rawCode, !code.isEmpty, !hidden else {
             return hiddenText

@@ -95,13 +95,13 @@ class ImportViewModel: ObservableObject {
                 }
             }
         } catch let error as VaultImport.NoValidRows {
-            alertObject = .init(title: String(localized: "Error"), message: error.localizedDescription)
+            alertObject = .init(title: L10n.Common.error, message: error.localizedDescription)
         } catch let error as TransferError { showError(error) }
         catch { showError(.readFailed) }
     }
 
     func showError(_ type: TransferError) {
-        alertObject = AlertObject(title: String(localized: "Error"), message: type.localizedDescription)
+        alertObject = AlertObject(title: L10n.Common.error, message: type.localizedDescription)
     }
 
     func importData(_ data: Data) async {
@@ -124,7 +124,7 @@ class ImportViewModel: ObservableObject {
             case BackupReadError.unsupportedVersion: showError(.unsupportedVersion)
             case BackupReadError.tooLarge: showError(.tooLarge)
             case BackupReadError.wrongPassword: showError(.wrongPassword)
-            default: alertObject = .init(title: String(localized: "Error"), message: error.localizedDescription)
+            default: alertObject = .init(title: L10n.Common.error, message: error.localizedDescription)
             }
         }
     }
@@ -148,16 +148,16 @@ class ImportViewModel: ObservableObject {
             if let attempt { try app.checkUnlock(attempt) }
             let result = try await importer.commit(prepared, confirmedUpdates: selectedUpdates,
                                                    newVaultPassword: password, saveKey: canEnableBiometrics && isEnableLocalKeyChain)
-            var message = String(format: String(localized: "Successfully imported %d accounts"), result.added)
-            message += "\n" + String(format: String(localized: "Updated accounts: %d"), result.updated)
-            message += "\n" + String(format: String(localized: "Skipped accounts: %d"), result.skipped)
+            var message = L10n.Backup.importedCount(result.added)
+            message += "\n" + L10n.Backup.updatedCount(result.updated)
+            message += "\n" + L10n.Backup.skippedCount(result.skipped)
             if result.duplicates > 0 {
-                message += "\n" + String(format: String(localized: "Duplicates: %d"), result.duplicates)
+                message += "\n" + L10n.Backup.duplicates(result.duplicates)
             }
             if result.declined > 0 {
-                message += "\n" + String(format: String(localized: "Updates declined: %d"), result.declined)
+                message += "\n" + L10n.Backup.declined(result.declined)
             }
-            if prepared.isLegacy { message += "\n" + String(localized: "This backup used obsolete MD5 encryption and was re-encrypted.") }
+            if prepared.isLegacy { message += "\n" + L10n.Backup.legacyImported }
             if let warning = result.quickUnlock.warning { message += "\n" + warning }
             // The import transaction succeeded. Never offer the same write again, even
             // if the scene closed between the durable commit and presentation.
@@ -166,7 +166,7 @@ class ImportViewModel: ObservableObject {
                 app.pendingImportURL = nil
                 do { try await app.finishUnlock(session, attempt: attempt) }
                 catch AccountEditorError.locked {
-                    message += "\n" + String(localized: "The vault is locked. Sign in with your password.")
+                    message += "\n" + L10n.Vault.signInRequired
                 } catch {
                     message += "\n" + VaultUnlockError.needsRecovery.userFacingMessage
                 }
@@ -175,12 +175,12 @@ class ImportViewModel: ObservableObject {
             enteredPassword = ""
             newVaultPassword = ""
             newVaultConfirmation = ""
-            alertObject = .init(title: String(localized: "Imported"), message: message, isSuccessful: true)
+            alertObject = .init(title: L10n.Backup.imported, message: message, isSuccessful: true)
         } catch TransferError.importChanged {
             invalidatePreview()
-            alertObject = .init(title: String(localized: "Error"), message: TransferError.importChanged.localizedDescription)
-        } catch let error as VaultUnlockError { alertObject = .init(title: String(localized: "Error"), message: error.userFacingMessage) }
-        catch { alertObject = .init(title: String(localized: "Error"), message: error.localizedDescription) }
+            alertObject = .init(title: L10n.Common.error, message: TransferError.importChanged.localizedDescription)
+        } catch let error as VaultUnlockError { alertObject = .init(title: L10n.Common.error, message: error.userFacingMessage) }
+        catch { alertObject = .init(title: L10n.Common.error, message: error.localizedDescription) }
     }
 
     var invalidRows: Int { prepared?.invalidRows ?? 0 }

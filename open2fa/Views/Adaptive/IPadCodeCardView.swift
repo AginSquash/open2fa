@@ -63,7 +63,7 @@ struct IPadCodeCardView: View {
                             .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                             .fixedSize(horizontal: false, vertical: true)
                     } else if code.type == .HOTP {
-                        Text("HOTP · #\(code.hotpCounter)")
+                        Text(L10n.Codes.hotpNumber(code.hotpCounter))
                             .font(CalmTypography.account)
                             .foregroundStyle(CalmColor.secondary)
                             .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
@@ -83,7 +83,7 @@ struct IPadCodeCardView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(String(localized: "Details"))
+                .accessibilityLabel(L10n.Codes.details)
             }
 
             let codeLayout = typeSize.isAccessibilitySize
@@ -97,7 +97,7 @@ struct IPadCodeCardView: View {
                     .lineLimit(1)
                     .contentTransition(reduceMotion ? .identity : .numericText())
                     .accessibilityIdentifier(AccessibilityID.code(code.issuer, code.name))
-                    .accessibilityLabel(isMasked ? String(localized: "Show code") : String(localized: "Copy code"))
+                    .accessibilityLabel(isMasked ? L10n.Codes.show : L10n.Codes.copyCode)
                     .accessibilityValue(CodeFormatter.accessibilityValue(code.currentCode, hidden: isMasked))
                     .accessibilityAddTraits(.isButton)
                     .accessibilityAction { activateCode() }
@@ -120,7 +120,7 @@ struct IPadCodeCardView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier(AccessibilityID.advanceHOTP)
-                    .accessibilityLabel(String(localized: "Next code"))
+                    .accessibilityLabel(L10n.Codes.next)
                 }
             }
             // In the stacked layout the digits are narrower than the Russian
@@ -131,7 +131,7 @@ struct IPadCodeCardView: View {
             .allowsHitTesting(!isCopied)
             .overlay(alignment: .leading) {
                 if isCopied {
-                    Text("Copied")
+                    Text(L10n.Codes.copied)
                         .font(CalmTypography.copiedStatus)
                         .foregroundStyle(CalmColor.copied)
                         .lineLimit(1)

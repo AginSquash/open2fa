@@ -23,8 +23,8 @@ struct PasswordUnlockView: View {
         }
     }
 
-    private var titleText: LocalizedStringKey {
-        vm.isLoadedFromCloud ? "Enter the iCloud vault password" : "Enter password"
+    private var titleText: String {
+        vm.isLoadedFromCloud ? L10n.Cloud.passwordPrompt : L10n.Unlock.enterPassword
     }
 
     var body: some View {
@@ -40,7 +40,7 @@ struct PasswordUnlockView: View {
                             .multilineTextAlignment(.center)
 
                         if vm.isLegacyVault {
-                            Text("Enter your password once to upgrade encryption")
+                            Text(L10n.Vault.upgradePrompt)
                                 .font(.subheadline)
                                 .foregroundStyle(CalmColor.secondary)
                                 .multilineTextAlignment(.center)
@@ -49,7 +49,7 @@ struct PasswordUnlockView: View {
 
                     VStack(spacing: 16) {
                         CalmTextField(
-                            title: "Password",
+                            title: L10n.Password.title,
                             text: $vm.enteredPassword,
                             isSecure: true,
                             errorMessage: inlineError,
@@ -69,7 +69,7 @@ struct PasswordUnlockView: View {
                             CalmCard(contentPadding: EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16)) {
                                 Toggle(isOn: $vm.isEnablelocalKeychain) {
                                     Label(
-                                        String(format: String(localized: "Enable %@"), biometricDisplayName),
+                                        L10n.Unlock.enable(biometricDisplayName),
                                         systemImage: biometricSymbol
                                     )
                                     .font(.body)
@@ -81,7 +81,7 @@ struct PasswordUnlockView: View {
                         }
 
                         if vm.isLoadedFromCloud {
-                            Button("Choose another restore method") { vm.cancelCloudRestore() }
+                            Button(L10n.Cloud.otherRestoreMethod) { vm.cancelCloudRestore() }
                                 .disabled(vm.isUnlocking)
                         }
                         Button(action: submit) {
@@ -89,7 +89,7 @@ struct PasswordUnlockView: View {
                                 ProgressView()
                                     .tint(CalmColor.inkOnPrimary)
                             } else {
-                                Text("Unlock")
+                                Text(L10n.Common.unlock)
                             }
                         }
                         .buttonStyle(.calmPrimary(height: 52))
@@ -102,7 +102,7 @@ struct PasswordUnlockView: View {
                                 HStack(spacing: 8) {
                                     Image(systemName: biometricSymbol)
                                         .font(.system(size: 17, weight: .medium))
-                                    Text(String(format: String(localized: "Use %@"), biometricDisplayName))
+                                    Text(L10n.Unlock.use(biometricDisplayName))
                                 }
                             }
                             .buttonStyle(.calmGlassSecondary(height: 48))

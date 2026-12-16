@@ -136,7 +136,7 @@ struct ContentView: View {
                     SettingsView()
                         .toolbar {
                             ToolbarItem(placement: .cancellationAction) {
-                                Button("Done") { panel = nil }
+                                Button(L10n.Common.done) { panel = nil }
                             }
                         }
                 }
@@ -163,14 +163,14 @@ struct ContentView: View {
                 path.append(.preferences)
             }
         }
-        .alert("Error", isPresented: Binding(get: { actionError != nil }, set: { if !$0 { actionError = nil } })) {
-            Button("OK", role: .cancel) {}
+        .alert(L10n.Common.error, isPresented: Binding(get: { actionError != nil }, set: { if !$0 { actionError = nil } })) {
+            Button(L10n.Common.ok, role: .cancel) {}
         } message: { Text(actionError ?? "") }
         .alert(item: $pendingDelete) { code in
             Alert(
-                title: Text("Are you sure want to delete \(code.name)?"),
-                message: Text("This action is irreversible"),
-                primaryButton: .destructive(Text("Delete")) { perform { try $0.delete(id: code.id, replacing: code.source) } },
+                title: Text(L10n.Account.confirmDelete(code.name)),
+                message: Text(L10n.Account.irreversible),
+                primaryButton: .destructive(Text(L10n.Common.delete)) { perform { try $0.delete(id: code.id, replacing: code.source) } },
                 secondaryButton: .cancel()
             )
         }

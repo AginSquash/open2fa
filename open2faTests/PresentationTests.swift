@@ -115,12 +115,10 @@ final class PresentationTests: XCTestCase {
         let locale = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("open2fa/Locale")
         let keys = [
-            "Successfully exported %d accounts", "Successfully imported %d accounts",
-            "%d accounts will be saved to an encrypted file.", "Failed to import %d accounts",
-            "Updated accounts: %d", "Skipped accounts: %d", "New accounts: %lld",
-            "Unreadable accounts: %lld", "Skipped accounts: %lld", "Duplicates: %d",
-            "Updates declined: %d", "%d accounts · AES-256",
-            "%d records could not be opened. They may belong to another vault or a newer version of the app."
+            "backup.exportedCount", "backup.importedCount", "backup.accountCount", "qr.failedToImport",
+            "backup.updatedCount", "backup.skippedCount", "backup.newCount", "backup.unreadableCount",
+            "backup.skippedPreview", "backup.duplicates", "backup.declined", "unlock.accountCount",
+            "vault.unreadableRecords"
         ]
         var reference: Set<String>?
         for language in ["en", "ru"] {
@@ -134,7 +132,7 @@ final class PresentationTests: XCTestCase {
             reference = Set(pairs.keys)
             for key in keys {
                 let format = try XCTUnwrap(pairs[key])
-                let specifier = key.contains("%lld") ? "%lld" : "%d"
+                let specifier = format.contains("%lld") ? "%lld" : "%d"
                 XCTAssertTrue(format.contains(specifier))
                 for count in [0, 1, 2, 5, 11, 21, 22] {
                     let rendered = String(format: format, count)
@@ -145,5 +143,17 @@ final class PresentationTests: XCTestCase {
                 }
             }
         }
+    }
+
+    func testGeneratedStringsInAppAndPackage() {
+        let russian = Bundle.main.preferredLocalizations.first == "ru"
+        XCTAssertEqual(L10n.Common.cancel, russian ? "Отмена" : "Cancel")
+        XCTAssertEqual(L10n.Backup.row(42, "50%"), russian ? "Строка 42 — 50%" : "Row 42 — 50%")
+        XCTAssertEqual(L10n.Account.totpSummary("SHA1", 6, 30),
+                       russian ? "TOTP · SHA1 · 6 цифр · 30 с" : "TOTP · SHA1 · 6 digits · 30 s")
+        XCTAssertTrue(L10n.Codes.hotpCounter(.max).hasSuffix(String(UInt.max)))
+        XCTAssertEqual(OTPAuthURL.ParseError.invalidParameter("period").errorDescription,
+                       russian ? "Неверный параметр: period" : "Invalid parameter: period")
+        XCTAssertEqual(String(localized: CopyCodeIntent.title), russian ? "Копировать код" : "Copy code")
     }
 }

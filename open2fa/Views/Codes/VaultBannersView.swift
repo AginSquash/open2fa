@@ -75,7 +75,7 @@ struct VaultBannersView: View {
             }
 
             Button(action: onOpenBackup) {
-                Text(compact ? "Backup" : "Export a backup. iCloud sync is off.")
+                Text(compact ? L10n.Settings.backup : L10n.Codes.backupReminder)
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(CalmColor.ink)
                     .multilineTextAlignment(.leading)
@@ -84,7 +84,7 @@ struct VaultBannersView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Export a backup. iCloud sync is off.")
+            .accessibilityLabel(L10n.Codes.backupReminder)
             .accessibilityIdentifier(AccessibilityID.listBackup)
 
             Button(action: onDismissBackup) {
@@ -94,7 +94,7 @@ struct VaultBannersView: View {
                             .font(.system(size: 17, weight: .semibold))
                             .frame(width: 36, height: 36)
                     } else {
-                        Text("Dismiss")
+                        Text(L10n.Common.dismiss)
                             .font(.footnote.weight(.semibold))
                             .padding(.horizontal, 10)
                             .frame(minHeight: 32)
@@ -106,7 +106,7 @@ struct VaultBannersView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Dismiss")
+            .accessibilityLabel(L10n.Common.dismiss)
             .accessibilityIdentifier(AccessibilityID.listBackupDismiss)
         }
         .padding(12)
@@ -118,10 +118,7 @@ struct VaultBannersView: View {
     }
 
     private var undecryptableBanner: some View {
-        let message = String(
-            format: String(localized: "%d records could not be opened. They may belong to another vault or a newer version of the app."),
-            undecryptableCount
-        )
+        let message = L10n.Vault.unreadableRecords(undecryptableCount)
         return HStack(spacing: 12) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.system(size: 16, weight: .semibold))
@@ -155,9 +152,9 @@ struct VaultFilterReset: View {
             if noMatches {
                 Group {
                     if compactSearch {
-                        Text("No matches")
+                        Text(L10n.Codes.noMatches)
                     } else {
-                        Label("No matching accounts", systemImage: "magnifyingglass")
+                        Label(L10n.Codes.noMatchingAccounts, systemImage: "magnifyingglass")
                     }
                 }
                 .font(compactSearch ? .subheadline.weight(.semibold) : .headline)
@@ -171,7 +168,7 @@ struct VaultFilterReset: View {
                 Button {
                     app.codes.resetFilters()
                 } label: {
-                    Text("Reset filters")
+                    Text(L10n.Codes.resetFilters)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(minHeight: CalmLayout.minTapTarget)
                         .contentShape(Rectangle())

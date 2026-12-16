@@ -62,7 +62,7 @@ struct CodesListView: View {
             if !isSearchFocused, path.isEmpty, !sheetPresented {
                 let matches = app.codes.visible()
                 if matches.count == 1, let code = matches.first {
-                    Button("Copy code") { handleCopy(code) }
+                    Button(L10n.Codes.copyCode) { handleCopy(code) }
                         .keyboardShortcut("c", modifiers: .command)
                         .hidden()
                 }
@@ -118,7 +118,7 @@ struct CodesListView: View {
 
     private func headerBar(_ countdown: CodesListModel.Countdown) -> some View {
         HStack(spacing: 0) {
-            Text("Open2FA")
+            Text(L10n.Common.appName)
                 .font(CalmTypography.screenTitle)
                 .lineLimit(1)
                 .minimumScaleFactor(0.45)
@@ -143,7 +143,7 @@ struct CodesListView: View {
             }
             .buttonStyle(.calmCircleGlass(size: CalmLayout.headerButtonSize))
             .accessibilityIdentifier(AccessibilityID.listPreferences)
-            .accessibilityLabel(String(localized: "Settings"))
+            .accessibilityLabel(L10n.Settings.title)
         }
     }
 
@@ -256,7 +256,7 @@ struct CodesListView: View {
             } label: {
                 Image(systemName: code.isFavorite ? "star.slash" : "star.fill")
             }
-            .accessibilityLabel(code.isFavorite ? Text("Unfavorite") : Text("Favorite"))
+            .accessibilityLabel(code.isFavorite ? Text(L10n.Codes.unfavorite) : Text(L10n.Codes.favorite))
             .tint(CalmColor.accent)
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -265,7 +265,7 @@ struct CodesListView: View {
             } label: {
                 Image(systemName: "trash")
             }
-            .accessibilityLabel(Text("Delete"))
+            .accessibilityLabel(Text(L10n.Common.delete))
             .tint(.red)
 
             Button {
@@ -273,7 +273,7 @@ struct CodesListView: View {
             } label: {
                 Image(systemName: "slider.horizontal.3")
             }
-            .accessibilityLabel(Text("Details"))
+            .accessibilityLabel(Text(L10n.Codes.details))
             .tint(CalmColor.secondary)
         }
     }
@@ -287,28 +287,28 @@ struct CodesListView: View {
     @ViewBuilder
     private func rowContextMenu(_ code: AccountCurrentCode) -> some View {
         if code.currentCode != nil {
-            Button("Copy", systemImage: "doc.on.doc") { handleCopy(code) }
+            Button(L10n.Common.copy, systemImage: "doc.on.doc") { handleCopy(code) }
                 .accessibilityIdentifier(AccessibilityID.menuCopy)
         }
         if code.type == .HOTP {
-            Button("Next code", systemImage: "arrow.clockwise") { onAdvanceHOTP(code.id) }
+            Button(L10n.Codes.next, systemImage: "arrow.clockwise") { onAdvanceHOTP(code.id) }
                 .accessibilityIdentifier(AccessibilityID.menuNext)
         }
-        Button("Details", systemImage: "info.circle") { path.append(.detail(id: code.id)) }
+        Button(L10n.Codes.details, systemImage: "info.circle") { path.append(.detail(id: code.id)) }
             .accessibilityIdentifier(AccessibilityID.menuDetails)
 
         Button(
-            code.isFavorite ? "Unfavorite" : "Favorite",
+            code.isFavorite ? L10n.Codes.unfavorite : L10n.Codes.favorite,
             systemImage: code.isFavorite ? "star.slash" : "star"
         ) {
             toggleFavorite(code)
         }
         .accessibilityIdentifier(AccessibilityID.menuFavorite)
 
-        Button("Edit", systemImage: "square.and.pencil") { path.append(.edit(id: code.id)) }
+        Button(L10n.Common.edit, systemImage: "square.and.pencil") { path.append(.edit(id: code.id)) }
             .accessibilityIdentifier(AccessibilityID.menuEdit)
 
-        Button("Delete", systemImage: "trash", role: .destructive) { onRequestDelete(code) }
+        Button(L10n.Common.delete, systemImage: "trash", role: .destructive) { onRequestDelete(code) }
             .accessibilityIdentifier(AccessibilityID.menuDelete)
     }
 
@@ -325,7 +325,7 @@ struct CodesListView: View {
                     VStack(spacing: 14) {
                         if !compact { VaultMarkView(size: 56) }
 
-                        Text("No accounts yet")
+                        Text(L10n.Codes.empty)
                             .font(CalmTypography.cardTitle)
                             .foregroundStyle(CalmColor.ink)
                             .multilineTextAlignment(.center)
@@ -333,7 +333,7 @@ struct CodesListView: View {
 
                         // At larger sizes keep the action immediately below the heading.
                         if !compact {
-                            Text("Add your accounts using the button below")
+                            Text(L10n.Codes.addBelow)
                                 .font(.subheadline)
                                 .foregroundStyle(CalmColor.secondary)
                                 .multilineTextAlignment(.center)
@@ -341,8 +341,8 @@ struct CodesListView: View {
 
                         Button(action: onAdd) {
                             ViewThatFits(in: .horizontal) {
-                                Label("Add Account", systemImage: "plus").fixedSize()
-                                Text("Add Account")
+                                Label(L10n.Account.add, systemImage: "plus").fixedSize()
+                                Text(L10n.Account.add)
                             }
                         }
                         .buttonStyle(.calmPrimary(height: 46))

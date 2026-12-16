@@ -21,7 +21,7 @@ struct VaultOpenResult {
 
         var warning: String? {
             guard self == .unavailable else { return nil }
-            return String(localized: "Your vault is saved. Biometric unlock could not be enabled. Use your password and try enabling biometrics in Preferences.")
+            return L10n.Vault.biometricSetupFailed
         }
     }
 

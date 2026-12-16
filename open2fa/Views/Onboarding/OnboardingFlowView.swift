@@ -60,7 +60,7 @@ struct OnboardingFlowView: View {
         .disabled(checkingCloud)
         .overlay {
             if checkingCloud {
-                ProgressView("Checking iCloud connection…")
+                ProgressView(L10n.Cloud.checking)
                     .padding()
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
             }
@@ -76,9 +76,9 @@ struct OnboardingFlowView: View {
             if let message = result.message { cloudFailure = RestoreFailure(message: message) }
         }
         .alert(item: $cloudFailure) { failure in
-            Alert(title: Text("iCloud"), message: Text(failure.message),
-                  primaryButton: .default(Text("Retry")) { checkingCloud = true },
-                  secondaryButton: .cancel(Text("Cancel")))
+            Alert(title: Text(L10n.Cloud.title), message: Text(failure.message),
+                  primaryButton: .default(Text(L10n.Common.retry)) { checkingCloud = true },
+                  secondaryButton: .cancel(Text(L10n.Common.cancel)))
         }
     }
 

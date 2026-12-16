@@ -93,6 +93,10 @@
 		D470439E68557C5ED0DAA51F /* IconPickerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A099CB560C35CC5C91145CB /* IconPickerSheet.swift */; };
 		AB965D6AE1317B9809E9AFFB /* EditAccountView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69FABE4DFEB59A8D917514D1 /* EditAccountView.swift */; };
 		A5E3DD2727FE99B7AC0E5F4F /* ReauthSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA71A7289BAB40E2294234D1 /* ReauthSheet.swift */; };
+		B21A3210FC4E4F53B11A0022 /* AppShortcuts.strings in Resources */ = {isa = PBXBuildFile; fileRef = B21A3210FC4E4F53B11A0021 /* AppShortcuts.strings */; };
+		B21A3210FC4E4F53B11A0012 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = B21A3210FC4E4F53B11A0011 /* InfoPlist.strings */; };
+		B21A3210FC4E4F53B11A0032 /* AppIntents.generated.swift in Sources */ = {isa = PBXBuildFile; fileRef = B21A3210FC4E4F53B11A0031 /* AppIntents.generated.swift */; };
+		B21A3210FC4E4F53B11A0002 /* L10n.generated.swift in Sources */ = {isa = PBXBuildFile; fileRef = B21A3210FC4E4F53B11A0001 /* L10n.generated.swift */; };
 		0B301BE0369C0684EBFD0EC4 /* TransferQRSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00B5D5A94F54822635EA38F8 /* TransferQRSheet.swift */; };
 		511974B0839D13EC2C94D809 /* AccountDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4387A339F0A07E77EC86678E /* AccountDetailView.swift */; };
 		3EA9D081CEE5558FB82BCCFF /* QRScannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBCD7EA07C342443A547553E /* QRScannerView.swift */; };
@@ -237,6 +241,12 @@
 		0A099CB560C35CC5C91145CB /* IconPickerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IconPickerSheet.swift; sourceTree = "<group>"; };
 		69FABE4DFEB59A8D917514D1 /* EditAccountView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditAccountView.swift; sourceTree = "<group>"; };
 		DA71A7289BAB40E2294234D1 /* ReauthSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReauthSheet.swift; sourceTree = "<group>"; };
+		B21A3210FC4E4F53B11A0024 /* ru */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ru; path = ru.lproj/AppShortcuts.strings; sourceTree = "<group>"; };
+		B21A3210FC4E4F53B11A0023 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/AppShortcuts.strings; sourceTree = "<group>"; };
+		B21A3210FC4E4F53B11A0014 /* ru */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ru; path = ru.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		B21A3210FC4E4F53B11A0013 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		B21A3210FC4E4F53B11A0031 /* AppIntents.generated.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIntents.generated.swift; sourceTree = "<group>"; };
+		B21A3210FC4E4F53B11A0001 /* L10n.generated.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = L10n.generated.swift; sourceTree = "<group>"; };
 		00B5D5A94F54822635EA38F8 /* TransferQRSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransferQRSheet.swift; sourceTree = "<group>"; };
 		4387A339F0A07E77EC86678E /* AccountDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountDetailView.swift; sourceTree = "<group>"; };
 		EBCD7EA07C342443A547553E /* QRScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRScannerView.swift; sourceTree = "<group>"; };
@@ -494,6 +504,10 @@
 			isa = PBXGroup;
 			children = (
 				CD20FCD424D0F18D008F5E6A /* Localizable.strings */,
+				B21A3210FC4E4F53B11A0021 /* AppShortcuts.strings */,
+				B21A3210FC4E4F53B11A0011 /* InfoPlist.strings */,
+				B21A3210FC4E4F53B11A0031 /* AppIntents.generated.swift */,
+				B21A3210FC4E4F53B11A0001 /* L10n.generated.swift */,
 			);
 			path = Locale;
 			sourceTree = "<group>";
@@ -632,6 +646,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = CD87B4E0246F53B900E04D70 /* Build configuration list for PBXNativeTarget "open2fa" */;
 			buildPhases = (
+				B21A3210FC4E4F53B11A0041 /* Check localizations */,
 				CD87B4C8246F53B800E04D70 /* Sources */,
 				CD87B4C9246F53B800E04D70 /* Frameworks */,
 				CD87B4CA246F53B800E04D70 /* Resources */,
@@ -740,6 +755,8 @@
 			files = (
 				CD87B4DC246F53B900E04D70 /* LaunchScreen.storyboard in Resources */,
 				CD20FCD224D0F18D008F5E6A /* Localizable.strings in Resources */,
+				B21A3210FC4E4F53B11A0022 /* AppShortcuts.strings in Resources */,
+				B21A3210FC4E4F53B11A0012 /* InfoPlist.strings in Resources */,
 				CD87B4D9246F53B900E04D70 /* Preview Assets.xcassets in Resources */,
 				CD43DA6E2BEA8D3C00381372 /* PrivacyInfo.xcprivacy in Resources */,
 				CD87B4D6246F53B900E04D70 /* Assets.xcassets in Resources */,
@@ -754,6 +771,28 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		B21A3210FC4E4F53B11A0041 /* Check localizations */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+				"$(SRCROOT)/scripts/localization-inputs.xcfilelist",
+			);
+			inputPaths = (
+				"$(SRCROOT)/scripts/localization-inputs.xcfilelist",
+			);
+			name = "Check localizations";
+			outputPaths = (
+				"$(DERIVED_FILE_DIR)/localizations-checked.stamp",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -eu\nexport PATH=\"$PATH:/opt/homebrew/bin:/usr/local/bin\"\n/usr/bin/python3 -B scripts/check-localizations.py\ntouch \"$SCRIPT_OUTPUT_FILE_0\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		1F69A6FE778CC18FADCAEFEF /* Sources */ = {
@@ -820,6 +859,8 @@
 				CD5ADD692BDC5352004956F8 /* LoginViewModel.swift in Sources */,
 				CD87B4D0246F53B800E04D70 /* AppDelegate.swift in Sources */,
 				A2FA00042C0F200100A01F04 /* Open2FACore.swift in Sources */,
+				B21A3210FC4E4F53B11A0032 /* AppIntents.generated.swift in Sources */,
+				B21A3210FC4E4F53B11A0002 /* L10n.generated.swift in Sources */,
 				CDD361F62BDD453E00583AC6 /* AccountData.swift in Sources */,
 				93B922302C0E054300A01F4F /* AppSettings.swift in Sources */,
 				CDA74CBE2BE064CB007C8D62 /* CloudImportView.swift in Sources */,
@@ -892,6 +933,24 @@
 /* End PBXTargetDependency section */
 
 /* Begin PBXVariantGroup section */
+		B21A3210FC4E4F53B11A0021 /* AppShortcuts.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				B21A3210FC4E4F53B11A0023 /* en */,
+				B21A3210FC4E4F53B11A0024 /* ru */,
+			);
+			name = AppShortcuts.strings;
+			sourceTree = "<group>";
+		};
+		B21A3210FC4E4F53B11A0011 /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				B21A3210FC4E4F53B11A0013 /* en */,
+				B21A3210FC4E4F53B11A0014 /* ru */,
+			);
+			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
 		CD20FCD424D0F18D008F5E6A /* Localizable.strings */ = {
 			isa = PBXVariantGroup;
 			children = (

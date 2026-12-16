@@ -70,9 +70,9 @@ struct CalmDivider: View {
 
 /// Quiet section label positioned above a `CalmCard`.
 struct CalmSectionHeader: View {
-    let title: LocalizedStringKey
+    let title: String
 
-    init(_ title: LocalizedStringKey) {
+    init(_ title: String) {
         self.title = title
     }
 

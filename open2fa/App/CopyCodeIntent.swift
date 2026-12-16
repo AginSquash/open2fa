@@ -3,7 +3,6 @@ import Foundation
 
 struct ShortcutAccount: AppEntity {
     let id: String
-    static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Account ID")
     static let defaultQuery = ShortcutAccountQuery()
     var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(id)") }
 }
@@ -23,13 +22,7 @@ struct ShortcutAccountQuery: EntityQuery {
     }
 }
 
-struct CopyCodeIntent: AppIntent {
-    static var title: LocalizedStringResource { "Copy code" }
-    static var description: IntentDescription { IntentDescription("Choose the account ID shown in the account editor. Authenticate to copy its code.") }
-
-    @Parameter(title: "Account ID")
-    var account: ShortcutAccount
-
+extension CopyCodeIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let dependencies = Dependencies.live
@@ -37,7 +30,7 @@ struct CopyCodeIntent: AppIntent {
             throw AccountEditorError.notFound
         }
         SensitivePasteboard.copy(value.code, expires: value.expires)
-        return .result(dialog: "Copied")
+        return .result(dialog: IntentDialog(L10n.Intent.copied))
     }
 }
 
@@ -58,12 +51,5 @@ enum AccountReader {
         guard let expiry = SensitivePasteboard.expiration(for: account.type, step: account.counter(at: now),
                                                            period: account.effectivePeriod, at: now) else { return nil }
         return (code, expiry)
-    }
-}
-
-struct Open2FAShortcuts: AppShortcutsProvider {
-    static var appShortcuts: [AppShortcut] {
-        AppShortcut(intent: CopyCodeIntent(), phrases: ["Copy a code in \(.applicationName)"],
-                    shortTitle: "Copy code", systemImageName: "lock.shield")
     }
 }

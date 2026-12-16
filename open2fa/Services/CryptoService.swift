@@ -14,7 +14,7 @@ typealias CryptoError = VaultCryptoError
 enum VaultUnlockError: Error {
     case wrongPassword
     case needsRecovery
-    case weakPassword(String)
+    case weakPassword(PasswordPolicy.Rejection)
     case incompleteVault
     case cryptoFailure
     case keyNotSaved
@@ -40,6 +40,18 @@ struct PasswordEvaluation: Equatable, Sendable {
 }
 
 enum PasswordPolicy {
+    enum Rejection: Equatable, Sendable {
+        case tooShort, tooSimple, tooCommon
+
+        var message: String {
+            switch self {
+            case .tooShort: L10n.Password.tooShort
+            case .tooSimple: L10n.Password.tooSimple
+            case .tooCommon: L10n.Password.tooCommon
+            }
+        }
+    }
+
     private static let banned: Set<String> = [
         "passwordpassword", "password1234", "123456789012", "qwertyuiopas",
         "qwerty123456", "open2faopen2fa", "iloveyou1234", "adminadmin12"
@@ -76,16 +88,16 @@ enum PasswordPolicy {
         )
     }
 
-    static func rejectionReason(_ password: String) -> String? {
+    static func rejectionReason(_ password: String) -> Rejection? {
         let result = evaluate(password)
         if !result.hasMinLength {
-            return "Password must be at least 12 characters"
+            return .tooShort
         }
         if !result.hasEnoughUniqueChars {
-            return "Password is too simple"
+            return .tooSimple
         }
         if !result.isNotCommon {
-            return "Password is too common"
+            return .tooCommon
         }
         return nil
     }

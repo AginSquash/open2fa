@@ -17,12 +17,12 @@ struct RestoreOptionsSheet: View {
                     VStack(spacing: 20) {
                         VStack(spacing: 10) {
                             VaultMarkView(size: 48)
-                            Text("Restore your vault")
+                            Text(L10n.Onboarding.restoreTitle)
                                 .font(CalmTypography.cardTitle)
                                 .foregroundStyle(CalmColor.ink)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .multilineTextAlignment(.center)
-                            Text("Choose where to restore your existing Open2FA codes.")
+                            Text(L10n.Onboarding.restoreHint)
                                 .font(.subheadline)
                                 .foregroundStyle(CalmColor.secondary)
                                 .multilineTextAlignment(.center)
@@ -33,8 +33,8 @@ struct RestoreOptionsSheet: View {
                         CalmCard(contentPadding: EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0)) {
                             optionRow(
                                 icon: "icloud.and.arrow.down",
-                                title: "Restore from iCloud",
-                                subtitle: "Download your encrypted iCloud vault",
+                                title: L10n.Cloud.restoreFromCloud,
+                                subtitle: L10n.Onboarding.cloudHint,
                                 identifier: AccessibilityID.onboardingRestoreCloud
                             ) {
                                 dismiss()
@@ -45,8 +45,8 @@ struct RestoreOptionsSheet: View {
 
                             optionRow(
                                 icon: "doc.badge.arrow.up",
-                                title: "Import from file",
-                                subtitle: "Restore from an encrypted .o2fa backup",
+                                title: L10n.Onboarding.importFile,
+                                subtitle: L10n.Onboarding.fileHint,
                                 identifier: AccessibilityID.onboardingRestoreFile
                             ) {
                                 dismiss()
@@ -61,7 +61,7 @@ struct RestoreOptionsSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { dismiss() }
+                    Button(L10n.Common.close) { dismiss() }
                 }
             }
         }
@@ -70,8 +70,8 @@ struct RestoreOptionsSheet: View {
 
     private func optionRow(
         icon: String,
-        title: LocalizedStringKey,
-        subtitle: LocalizedStringKey,
+        title: String,
+        subtitle: String,
         identifier: String,
         action: @escaping () -> Void
     ) -> some View {

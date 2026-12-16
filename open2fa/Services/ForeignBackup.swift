@@ -15,12 +15,12 @@ enum ForeignBackup {
         var message: String {
             let text: String
             switch reason {
-            case .missingOTP: text = String(localized: "Missing OTP settings")
-            case .invalidOTP: text = String(localized: "Invalid OTP settings")
-            case .invalidLink: text = String(localized: "Invalid OTP link")
-            case .missingSecret: text = String(localized: "Missing or invalid secret")
+            case .missingOTP: text = L10n.Backup.missingOtp
+            case .invalidOTP: text = L10n.Backup.invalidOtp
+            case .invalidLink: text = L10n.Backup.invalidLink
+            case .missingSecret: text = L10n.Backup.missingSecret
             }
-            return String(format: String(localized: "Row %d — %@"), id, text)
+            return L10n.Backup.row(id, text)
         }
     }
 

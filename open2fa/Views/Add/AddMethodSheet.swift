@@ -68,11 +68,11 @@ struct AddMethodSheet: View {
                     .disabled(pendingForm != nil)
                 }
             }
-            .navigationTitle("Add Account")
+            .navigationTitle(L10n.Account.add)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { dismiss() }
+                    Button(L10n.Common.close) { dismiss() }
                 }
             }
             .navigationDestination(for: Step.self) { step in
@@ -133,13 +133,13 @@ struct AddMethodSheet: View {
             if let data = try? Data(contentsOf: url) {
                 decodeQRData(data)
             } else {
-                showAlert(title: String(localized: "Error"),
-                          message: String(localized: "Could not open this photo. Try another image or enter the key manually."))
+                showAlert(title: L10n.Common.error,
+                          message: L10n.Qr.photoFailed)
             }
         }
         .modifier(QRPhotoPicker(selection: $photo, onRead: decodeQRData))
         .alert(alertTitle, isPresented: Binding(get: { alertMessage != nil }, set: { if !$0 { alertMessage = nil } })) {
-            Button("OK", role: .cancel) {
+            Button(L10n.Common.ok, role: .cancel) {
                 alertMessage = nil
             }
         } message: {
@@ -163,11 +163,11 @@ struct AddMethodSheet: View {
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Paste from clipboard")
+                    Text(L10n.Qr.pasteFromClipboard)
                         .font(CalmTypography.issuer)
                         .foregroundStyle(CalmColor.ink)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text("otpauth:// link or QR image")
+                    Text(L10n.Add.pasteHint)
                         .font(CalmTypography.account)
                         .foregroundStyle(CalmColor.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -176,7 +176,7 @@ struct AddMethodSheet: View {
                 if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
 
                 Button(action: pasteFromClipboard) {
-                    Text("Paste")
+                    Text(L10n.Add.paste)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(CalmColor.inkOnPrimary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -200,8 +200,8 @@ struct AddMethodSheet: View {
             if !CalmLayout.usesDesktopLayout {
                 methodRow(
                     icon: "qrcode.viewfinder",
-                    title: "Scan QR code",
-                    subtitle: "Use your camera",
+                    title: L10n.Qr.scan,
+                    subtitle: L10n.Add.useCamera,
                     identifier: AccessibilityID.addSheetScanQR
                 ) {
                     showScanner = true
@@ -211,8 +211,8 @@ struct AddMethodSheet: View {
 
                 methodRow(
                     icon: "photo",
-                    title: "QR image",
-                    subtitle: "Choose from Photos",
+                    title: L10n.Add.qrImage,
+                    subtitle: L10n.Add.choosePhoto,
                     identifier: AccessibilityID.addSheetImageQR
                 ) {
                     #if DEBUG
@@ -226,8 +226,8 @@ struct AddMethodSheet: View {
             } else {
                 methodRow(
                     icon: "photo",
-                    title: "QR image",
-                    subtitle: "Choose an image file",
+                    title: L10n.Add.qrImage,
+                    subtitle: L10n.Add.chooseFile,
                     identifier: AccessibilityID.addSheetImageQR
                 ) {
                     showFileImporter = true
@@ -238,8 +238,8 @@ struct AddMethodSheet: View {
 
             methodRow(
                 icon: "key",
-                title: "Enter key manually",
-                subtitle: "TOTP, HOTP, or Steam Guard",
+                title: L10n.Add.enterManually,
+                subtitle: L10n.Add.supportedTypes,
                 identifier: AccessibilityID.addSheetManual
             ) {
                 openForm(.manual)
@@ -249,8 +249,8 @@ struct AddMethodSheet: View {
 
             methodRow(
                 icon: "square.and.arrow.down",
-                title: "Import from app",
-                subtitle: ".o2fa, Aegis, 2FAS, Raivo, Bitwarden",
+                title: L10n.Add.importFromApp,
+                subtitle: L10n.Add.supportedApps,
                 identifier: AccessibilityID.addSheetImport
             ) {
                 openForm(.importBackup)
@@ -260,8 +260,8 @@ struct AddMethodSheet: View {
 
     private func methodRow(
         icon: String,
-        title: LocalizedStringKey,
-        subtitle: LocalizedStringKey,
+        title: String,
+        subtitle: String,
         identifier: String,
         action: @escaping () -> Void
     ) -> some View {
@@ -274,8 +274,8 @@ struct AddMethodSheet: View {
 
     private func methodRowLabel(
         icon: String,
-        title: LocalizedStringKey,
-        subtitle: LocalizedStringKey
+        title: String,
+        subtitle: String
     ) -> some View {
         HStack(spacing: 12) {
             if !typeSize.isAccessibilitySize {
@@ -351,7 +351,7 @@ struct AddMethodSheet: View {
         } else if let image = pasteboard.image, let text = QRImageDecoder.decode(image).first {
             handleScannedOrPastedText(text)
         } else {
-            showAlert(title: String(localized: "Error"), message: String(localized: "Nothing to paste"))
+            showAlert(title: L10n.Common.error, message: L10n.Qr.nothingToPaste)
         }
     }
 
@@ -359,7 +359,7 @@ struct AddMethodSheet: View {
         if let text = QRImageDecoder.decode(data: data).first {
             handleScannedOrPastedText(text)
         } else {
-            showAlert(title: String(localized: "Error"), message: String(localized: "No QR code found in the image"))
+            showAlert(title: L10n.Common.error, message: L10n.Qr.imageMissingCode)
         }
     }
 
@@ -372,7 +372,7 @@ struct AddMethodSheet: View {
                 googleReview = review
                 openForm(.google)
             } catch {
-                showAlert(title: String(localized: "Error"), message: String(localized: "Could not import the Google Authenticator QR code."))
+                showAlert(title: L10n.Common.error, message: L10n.Qr.googleImportFailed)
             }
             return
         }
@@ -381,7 +381,7 @@ struct AddMethodSheet: View {
             openForm(.confirm(ConfirmPayload(url: parsed)))
         } catch {
             showAlert(
-                title: String(localized: "Error"),
+                title: L10n.Common.error,
                 message: (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             )
         }
@@ -414,8 +414,8 @@ struct QRPhotoPicker: ViewModifier {
                 if selection.item != nil {
                     VStack(spacing: 16) {
                         ProgressView().accessibilityHidden(true)
-                        Text("Opening photo…")
-                        Button("Cancel", role: .cancel) { selection.item = nil }
+                        Text(L10n.Status.openingPhoto)
+                        Button(L10n.Common.cancel, role: .cancel) { selection.item = nil }
                             .accessibilityIdentifier(AccessibilityID.photoReadCancel)
                             .buttonStyle(.bordered)
                             .controlSize(.large)
@@ -435,10 +435,10 @@ struct QRPhotoPicker: ViewModifier {
                 selection.item = nil
                 if let data { onRead(data) } else { selection.readFailed = true }
             }
-            .alert("Error", isPresented: $selection.readFailed) {
-                Button("OK", role: .cancel) {}
+            .alert(L10n.Common.error, isPresented: $selection.readFailed) {
+                Button(L10n.Common.ok, role: .cancel) {}
             } message: {
-                Text("Could not open this photo. Try another image or enter the key manually.")
+                Text(L10n.Qr.photoFailed)
             }
     }
 }

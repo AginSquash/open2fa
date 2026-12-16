@@ -128,7 +128,7 @@ struct TransferQRSheet: View {
                             .font(.system(size: 14, weight: .semibold))
                     }
                     .accessibilityIdentifier(AccessibilityID.transferClose)
-                    .accessibilityLabel(String(localized: "Close"))
+                    .accessibilityLabel(L10n.Common.close)
                 }
             }
         }
@@ -153,9 +153,9 @@ struct TransferQRSheet: View {
 
     private var titleText: String {
         if session.accountTitle.isEmpty {
-            return String(localized: "Transfer")
+            return L10n.Transfer.title
         }
-        return String(format: String(localized: "Transfer · %@"), session.accountTitle)
+        return L10n.Transfer.account(session.accountTitle)
     }
 
     private var warningCard: some View {
@@ -167,7 +167,7 @@ struct TransferQRSheet: View {
                 .background(CalmColor.accentTrack, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .accessibilityHidden(true)
 
-            Text("Anyone who sees this QR code can generate your codes. Show it only to your own device.")
+            Text(L10n.Transfer.warning)
                 .font(.footnote)
                 .foregroundStyle(CalmColor.ink)
                 .fixedSize(horizontal: false, vertical: true)
@@ -204,7 +204,7 @@ struct TransferQRSheet: View {
                             RoundedRectangle(cornerRadius: 16, style: .continuous)
                                 .strokeBorder(Color.black.opacity(0.06), lineWidth: 1)
                         )
-                        .accessibilityLabel("Account transfer QR code")
+                        .accessibilityLabel(L10n.Transfer.qrCode)
                         .accessibilityIdentifier(AccessibilityID.transferQR)
                 } else if let qrError = session.qrError {
                     Text(qrError)
@@ -229,7 +229,7 @@ struct TransferQRSheet: View {
                 Image(systemName: "timer")
                     .font(.caption.weight(.semibold))
                     .accessibilityHidden(true)
-                Text(String(format: String(localized: "Hides in %@"), formatted))
+                Text(L10n.Transfer.hidesIn(formatted))
                     .font(CalmTypography.cyclePill)
             }
             .foregroundStyle(isUrgent ? CalmColor.expiring : CalmColor.secondary)
@@ -253,7 +253,7 @@ struct TransferQRSheet: View {
         CalmCard(contentPadding: EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16)) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Manual entry key")
+                    Text(L10n.Transfer.manualKey)
                         .font(.caption.weight(.medium))
                         .foregroundStyle(CalmColor.secondary)
 
@@ -282,8 +282,8 @@ struct TransferQRSheet: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier(AccessibilityID.transferCopySecret)
-                .accessibilityLabel(String(localized: "Copy secret key"))
-                .accessibilityValue(copiedSecret ? String(localized: "Copied") : "")
+                .accessibilityLabel(L10n.Transfer.copySecret)
+                .accessibilityValue(copiedSecret ? L10n.Codes.copied : "")
             }
         }
     }

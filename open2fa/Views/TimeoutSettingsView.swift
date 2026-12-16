@@ -17,7 +17,7 @@ struct TimeoutSettingsView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    CalmSectionHeader("Session timeout")
+                    CalmSectionHeader(L10n.Timeout.title)
 
                     CalmCard(contentPadding: EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0)) {
                         let items = AppSettings.possibleLockTimeout
@@ -55,19 +55,19 @@ struct TimeoutSettingsView: View {
                 .padding(.bottom, 32)
             }
         }
-        .navigationTitle("Session timeout")
+        .navigationTitle(L10n.Timeout.title)
         .navigationBarTitleDisplayMode(.inline)
         .tint(CalmColor.ink)
     }
 
     static func label(for time: Double) -> String {
         if time == 0.0 {
-            return String(localized: "Immediately")
+            return L10n.Timeout.immediately
         }
         if time >= 60 {
-            return String(format: String(localized: "%lld min."), Int64(time / 60))
+            return L10n.Timeout.minutes(Int(time / 60))
         }
-        return String(format: String(localized: "%lld sec."), Int64(time))
+        return L10n.Timeout.seconds(Int(time))
     }
 }
 

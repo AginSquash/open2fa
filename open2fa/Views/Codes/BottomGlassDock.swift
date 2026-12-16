@@ -25,7 +25,7 @@ struct BottomGlassDock: View {
                 .foregroundStyle(CalmColor.secondary)
                 .accessibilityHidden(true)
 
-            TextField(typeSize.isAccessibilitySize ? String(localized: "Search") : String(localized: "Search accounts"), text: $query)
+            TextField(typeSize.isAccessibilitySize ? L10n.Common.search : L10n.Codes.search, text: $query)
                 .font(CalmTypography.searchField)
                 .frame(minHeight: CalmLayout.minTapTarget)
                 .fixedSize(horizontal: false, vertical: true)
@@ -52,7 +52,7 @@ struct BottomGlassDock: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(String(localized: "Clear search"))
+                .accessibilityLabel(L10n.Codes.clearSearch)
             }
         }
         .padding(.horizontal, 16)
@@ -72,7 +72,7 @@ struct BottomGlassDock: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(AccessibilityID.listAdd)
-        .accessibilityLabel(String(localized: "Add Account"))
+        .accessibilityLabel(L10n.Account.add)
     }
 
     private var dockSurface: some View {

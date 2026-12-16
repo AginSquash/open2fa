@@ -1,0 +1,3 @@
+"NSCameraUsageDescription" = "Open2FA uses the camera to scan QR codes.";
+
+"NSFaceIDUsageDescription" = "Please identify yourself to unlock the app";

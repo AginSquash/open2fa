@@ -33,32 +33,32 @@ struct CloudImportView: View {
                                     .strokeBorder(CalmColor.surfaceBorder, lineWidth: 1)
                             )
 
-                        Text("iCloud data found")
+                        Text(L10n.Cloud.dataFound)
                             .font(CalmTypography.pageTitle)
                             .foregroundStyle(CalmColor.ink)
                     }
                     .padding(.top, 16)
 
                     CalmCard(contentPadding: EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16)) {
-                        Text("Open2FA data has been found in iCloud.\nYou can:\n - Delete them and start from scratch.\n - Restore the data from iCloud & enable sync\n - Disable iCloud sync on this device.")
+                        Text(L10n.Cloud.restoreOptions)
                             .font(.subheadline)
                             .foregroundStyle(CalmColor.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
 
                     VStack(spacing: 10) {
-                        Button("Restore", action: restoreAction)
+                        Button(L10n.Cloud.restore, action: restoreAction)
                             .buttonStyle(.calmPrimary(height: 50))
                             .accessibilityIdentifier(AccessibilityID.cloudRestore)
 
-                        Button("Disable iCloud", action: disableAction)
+                        Button(L10n.Cloud.disable, action: disableAction)
                             .buttonStyle(.calmGlassSecondary(height: 48))
                             .accessibilityIdentifier(AccessibilityID.cloudDisable)
 
                         Button {
                             isShowDeleteAlert = true
                         } label: {
-                            if isWorking { ProgressView() } else { Text("Delete") }
+                            if isWorking { ProgressView() } else { Text(L10n.Common.delete) }
                         }
                         .buttonStyle(.calmDestructiveCard)
                         .accessibilityIdentifier(AccessibilityID.cloudDelete)
@@ -70,9 +70,9 @@ struct CloudImportView: View {
             }
         }
         .interactiveDismissDisabled()
-        .alert("Are you sure?\nThis action is irreversible", isPresented: $isShowDeleteAlert) {
-            Button("Cancel", role: .cancel) {}
-            Button("Delete", role: .destructive, action: deleteAction)
+        .alert(L10n.Cloud.confirmDeletion, isPresented: $isShowDeleteAlert) {
+            Button(L10n.Common.cancel, role: .cancel) {}
+            Button(L10n.Common.delete, role: .destructive, action: deleteAction)
         }
     }
 }

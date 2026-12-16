@@ -32,7 +32,7 @@ struct BackupWizardView: View {
             }
             .scrollDismissesKeyboard(.interactively)
         }
-        .navigationTitle("Backup")
+        .navigationTitle(L10n.Settings.backup)
         .navigationBarTitleDisplayMode(.inline)
         .tint(CalmColor.ink)
         .autofocus($passwordFocused)
@@ -40,7 +40,7 @@ struct BackupWizardView: View {
             Alert(
                 title: Text(alert.title),
                 message: Text(alert.message),
-                dismissButton: .default(Text("OK")) {
+                dismissButton: .default(Text(L10n.Common.ok)) {
                     if alert.isSuccessful { dismiss() }
                 }
             )
@@ -67,7 +67,7 @@ struct BackupWizardView: View {
                     .background(CalmColor.surfaceSubtle, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .accessibilityHidden(true)
 
-                Text("Back up your codes")
+                Text(L10n.Backup.title)
                     .font(CalmTypography.cardTitle)
                     .foregroundStyle(CalmColor.ink)
 
@@ -75,10 +75,10 @@ struct BackupWizardView: View {
                 // for a password or promising a backup of only the readable rows.
                 Group {
                     if app.codes.undecryptableCount > 0 {
-                        Text("Open2FA can’t read some accounts. Recover them before creating a backup.")
+                        Text(L10n.Backup.recoveryRequired)
                             .accessibilityIdentifier(AccessibilityID.exportUnavailable)
                     } else {
-                        Text(String(format: String(localized: "%d accounts will be saved to an encrypted file."), app.codes.codes.count))
+                        Text(L10n.Backup.accountCount(app.codes.codes.count))
                     }
                 }
                 .font(.subheadline)
@@ -100,10 +100,10 @@ struct BackupWizardView: View {
                     .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Encrypted .o2fa (AES-256)")
+                    Text(L10n.Backup.encryptedFormat)
                         .font(CalmTypography.issuer)
                         .foregroundStyle(CalmColor.ink)
-                    Text("All your codes remain encrypted with AES-256 using your master password.")
+                    Text(L10n.Backup.encryptionHint)
                         .font(CalmTypography.account)
                         .foregroundStyle(CalmColor.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -115,10 +115,10 @@ struct BackupWizardView: View {
 
     private var passwordSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            CalmSectionHeader("Verify master password")
+            CalmSectionHeader(L10n.Backup.verifyPassword)
 
             CalmTextField(
-                title: "Password",
+                title: L10n.Password.title,
                 text: $viewModel.passwordEntered,
                 isSecure: true,
                 titlePlacement: .external,
@@ -143,7 +143,7 @@ struct BackupWizardView: View {
                     ProgressView()
                         .tint(CalmColor.inkOnPrimary)
                 } else {
-                    Text("Confirm & Save")
+                    Text(L10n.Backup.confirmSave)
                 }
             }
             .buttonStyle(.calmPrimary(height: 52))
@@ -151,7 +151,7 @@ struct BackupWizardView: View {
             .accessibilityIdentifier(AccessibilityID.exportSubmit)
             .keyboardShortcut(.defaultAction)
 
-            Text("The system Files dialog will open so you can choose where to store the backup.")
+            Text(L10n.Backup.filePickerHint)
                 .font(.caption)
                 .foregroundStyle(CalmColor.secondary)
                 .multilineTextAlignment(.center)

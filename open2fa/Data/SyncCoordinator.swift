@@ -114,7 +114,7 @@ final class SyncCoordinator {
         if storage.preferences.get(key: .cloudSync) { storage.preferences.set(true, forKey: .cloudReconnect) }
         storage.preferences.set(false, forKey: .cloudSync)
         accountStatus = nil
-        lastError = String(localized: "Reconnect iCloud")
+        lastError = L10n.Cloud.reconnect
     }
 
     /// Check again at the delegate boundary. Background delivery can outlive an account switch.

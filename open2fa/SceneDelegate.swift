@@ -270,7 +270,7 @@ private struct AppSwitcherView: View {
                                        center: .center, startRadius: 10, endRadius: 194)
                             .frame(width: 388, height: 388)
                     }
-                Text("Open2FA")
+                Text(L10n.Common.appName)
                     .font(.system(.largeTitle, design: .rounded, weight: .bold))
                     .foregroundStyle(CalmColor.ink)
                     .lineLimit(1)

@@ -169,7 +169,7 @@ final class AppModel {
                     dependencies.preferences.set(true, forKey: .cloudReconnect)
                     dependencies.preferences.set(false, forKey: .cloudSync)
                     settings?.refreshCloudState()
-                    cloudConnectionMessage = String(localized: "Reconnect iCloud in Preferences to resume syncing this vault.")
+                    cloudConnectionMessage = L10n.Cloud.reconnectHint
                     return
                 }
                 let account = try await dependencies.cloud.accountIdentifier()

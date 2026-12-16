@@ -63,13 +63,13 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         super.buildMenu(with: builder)
         guard builder.system == .main else { return }
 
-        let add = UIKeyCommand(title: NSLocalizedString("Add Account", comment: ""), action: #selector(menuAdd), input: "n", modifierFlags: .command)
-        let find = UIKeyCommand(title: NSLocalizedString("Find", comment: ""), action: #selector(menuFind), input: "f", modifierFlags: .command)
-        let inspector = UIKeyCommand(title: NSLocalizedString("Toggle Inspector", comment: ""), action: #selector(menuInspector), input: "i", modifierFlags: .command)
-        let showAll = UIKeyCommand(title: NSLocalizedString("All accounts", comment: ""), action: #selector(menuAllAccounts), input: "1", modifierFlags: .command)
-        let showPinned = UIKeyCommand(title: NSLocalizedString("Pinned", comment: ""), action: #selector(menuPinnedAccounts), input: "2", modifierFlags: .command)
-        let lock = UIKeyCommand(title: NSLocalizedString("Lock Open2FA", comment: ""), action: #selector(menuLock), input: "l", modifierFlags: .command)
-        let prefs = UIKeyCommand(title: NSLocalizedString("Preferences", comment: "") + "…", action: #selector(menuPreferences), input: ",", modifierFlags: VaultSettingsShortcut.modifiers)
+        let add = UIKeyCommand(title: L10n.Account.add, action: #selector(menuAdd), input: "n", modifierFlags: .command)
+        let find = UIKeyCommand(title: L10n.Common.find, action: #selector(menuFind), input: "f", modifierFlags: .command)
+        let inspector = UIKeyCommand(title: L10n.Workspace.toggleInspector, action: #selector(menuInspector), input: "i", modifierFlags: .command)
+        let showAll = UIKeyCommand(title: L10n.Workspace.allAccounts, action: #selector(menuAllAccounts), input: "1", modifierFlags: .command)
+        let showPinned = UIKeyCommand(title: L10n.Workspace.pinned, action: #selector(menuPinnedAccounts), input: "2", modifierFlags: .command)
+        let lock = UIKeyCommand(title: L10n.Common.lock, action: #selector(menuLock), input: "l", modifierFlags: .command)
+        let prefs = UIKeyCommand(title: L10n.Settings.preferences, action: #selector(menuPreferences), input: ",", modifierFlags: VaultSettingsShortcut.modifiers)
         #if !targetEnvironment(macCatalyst)
         // Keep the command available while a search text field is first responder.
         prefs.wantsPriorityOverSystemBehavior = true

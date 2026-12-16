@@ -11,7 +11,7 @@ struct FilterPillsBar: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     chip(
-                        title: String(localized: "All"),
+                        title: L10n.Codes.all,
                         isSelected: selectedTag == nil,
                         identifier: AccessibilityID.filterAll
                     ) {

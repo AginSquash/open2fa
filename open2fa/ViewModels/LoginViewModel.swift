@@ -293,8 +293,8 @@ class LoginViewModel: ObservableObject {
         var message: String? {
             switch self {
             case .found: return nil
-            case .empty: return String(localized: "No Open2FA vault was found in iCloud.")
-            case .signedOut: return String(localized: "Sign in to iCloud on this device and try again.")
+            case .empty: return L10n.Cloud.noVault
+            case .signedOut: return L10n.Cloud.signedOut
             case .offline: return VaultUnlockError.cloudUnavailable.userFacingMessage
             case .damaged: return CloudVaultPreview.message(for: VaultUnlockError.needsRecovery)
             case .changed: return CloudVaultPreview.message(for: VaultUnlockError.headerConflict)
@@ -390,8 +390,8 @@ extension LoginViewModel {
                 return errorType(error: .passwordIncorrect)
             case .needsRecovery, .incompleteVault:
                 return errorType(error: .needsRecovery, message: error.userFacingMessage)
-            case .weakPassword(let message):
-                return errorType(error: .weakPassword, message: message)
+            case .weakPassword:
+                return errorType(error: .weakPassword, message: error.userFacingMessage)
             case .keyNotSaved:
                 return errorType(error: .keyNotSaved)
             case .cryptoFailure:
@@ -436,10 +436,10 @@ struct CloudVaultPreview: Codable, Equatable, Sendable {
 
     static func message(for error: Error) -> String {
         if case VaultUnlockError.needsRecovery = error {
-            return String(localized: "Open2FA cannot read the iCloud vault header.")
+            return L10n.Cloud.unreadableHeader
         }
         if case VaultUnlockError.headerConflict = error {
-            return String(localized: "The iCloud vault changed. In Preferences, choose whether to restore it on an empty device or replace it with this vault.")
+            return L10n.Cloud.vaultChanged
         }
         return (error as? VaultUnlockError)?.userFacingMessage ?? VaultUnlockError.cloudUnavailable.userFacingMessage
     }
