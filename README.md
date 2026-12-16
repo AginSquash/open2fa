@@ -72,10 +72,19 @@ Use `--include-mac` to also automate the foreground Mac Catalyst app. A separate
 
 ## TestFlight
 
+Both lanes use `/Applications/Xcode.app` without changing the system-wide Xcode selection.
+
 Run `bundle install` from the repository root. For a new setup, copy
 [`fastlane/.env.example`](fastlane/.env.example) to `fastlane/.env` and set your App Store
 Connect team key ID, issuer ID and path to the private `.p8` file. Keep `.env` and
-`.p8` files out of Git. Xcode needs access to the signing team for automatic provisioning.
+`.p8` files out of Git. Fastlane uses this key for TestFlight uploads.
+
+For automatic signing, sign in under **Xcode → Settings → Apple Accounts** with
+access to team `Z7788V56C7` and permission to manage provisioning profiles.
+If export fails with `No Accounts` or `No profiles for 'com.vladvrublevsky.open2fa'`,
+check that account or install an iOS App Store profile matching the local Apple
+Distribution certificate. Retry `beta` after fixing signing. A failed export
+does not produce a new IPA for `upload_only`.
 
 Run `bundle exec fastlane beta` to archive the iOS Release build and export
 `open2fa.ipa`. Fastlane checks the bundle ID, encryption flag, version and build

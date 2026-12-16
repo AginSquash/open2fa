@@ -27,6 +27,10 @@ def verify_ipa(path)
 end
 
 platform :ios do
+  before_all do
+    xcode_select("/Applications/Xcode.app")
+  end
+
   desc "Build Open2FA for TestFlight, commit the build number, tag and upload"
   lane :beta do
     ensure_project_clean
@@ -71,5 +75,13 @@ platform :ios do
     verify_ipa(ipa)
     app_store_connect_api_key(duration: 1200, in_house: false)
     upload_to_testflight(ipa: ipa)
+  end
+
+  error do |lane, exception|
+    next unless lane == :beta && exception.message.include?("Error packaging up the application")
+
+    team = CredentialsManager::AppfileConfig.try_fetch_value(:team_id)
+    UI.important("If export reports 'No Accounts' or 'No profiles', check Xcode → Settings → Apple Accounts " \
+                 "for team #{team} or install the Open2FA App Store profile. The upload key does not sign the app.")
   end
 end
