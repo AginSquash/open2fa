@@ -73,18 +73,23 @@ Use `--include-mac` to also automate the foreground Mac Catalyst app. A separate
 ## TestFlight
 
 Both lanes use `/Applications/Xcode.app` without changing the system-wide Xcode selection.
+Run `bundle update fastlane` to update the tool and commit the resulting `Gemfile.lock`.
+Bundler defaults to the same Xcode for compiling native gems unless you set `DEVELOPER_DIR`.
 
 Run `bundle install` from the repository root. For a new setup, copy
 [`fastlane/.env.example`](fastlane/.env.example) to `fastlane/.env` and set your App Store
 Connect team key ID, issuer ID and path to the private `.p8` file. Keep `.env` and
 `.p8` files out of Git. Fastlane uses this key for TestFlight uploads.
 
-For automatic signing, sign in under **Xcode → Settings → Apple Accounts** with
-access to team `Z7788V56C7` and permission to manage provisioning profiles.
-If export fails with `No Accounts` or `No profiles for 'com.vladvrublevsky.open2fa'`,
-check that account or install an iOS App Store profile matching the local Apple
-Distribution certificate. Retry `beta` after fixing signing. A failed export
-does not produce a new IPA for `upload_only`.
+For signing, Xcode needs an Apple Distribution identity and a matching iOS App
+Store profile for `com.vladvrublevsky.open2fa` on team `Z7788V56C7`. If export
+reports `No Accounts` or `No profiles` even though the team appears in **Xcode →
+Settings → Apple Accounts**, use the signed-in Xcode app to obtain the profile.
+In **Window → Organizer → Archives**, select the Open2FA archive and choose
+**Distribute App → Custom → App Store Connect → Export**. Keep the existing
+build number and choose **Automatically manage signing**. Once the review screen
+shows the App Store profile, retry `beta` or finish exporting locally and use
+`upload_only` with that IPA. A failed export may leave an older IPA on disk.
 
 Run `bundle exec fastlane beta` to archive the iOS Release build and export
 `open2fa.ipa`. Fastlane checks the bundle ID, encryption flag, version and build

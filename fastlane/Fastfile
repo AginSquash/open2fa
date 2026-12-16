@@ -47,14 +47,13 @@ platform :ios do
       configuration: "Release",
       destination: "generic/platform=iOS",
       output_name: "open2fa.ipa",
-      export_method: "app-store",
+      export_method: "app-store-connect",
       export_options: {
         signingStyle: "automatic",
         teamID: CredentialsManager::AppfileConfig.try_fetch_value(:team_id),
         manageAppVersionAndBuildNumber: false
       },
-      xcargs: "-allowProvisioningUpdates CURRENT_PROJECT_VERSION=#{number}",
-      export_xcargs: "-allowProvisioningUpdates"
+      xcargs: "-allowProvisioningUpdates CURRENT_PROJECT_VERSION=#{number}"
     )
     info = verify_ipa(ipa)
     unless info["CFBundleVersion"] == number && info["CFBundleShortVersionString"] == version
@@ -81,7 +80,8 @@ platform :ios do
     next unless lane == :beta && exception.message.include?("Error packaging up the application")
 
     team = CredentialsManager::AppfileConfig.try_fetch_value(:team_id)
-    UI.important("If export reports 'No Accounts' or 'No profiles', check Xcode → Settings → Apple Accounts " \
-                 "for team #{team} or install the Open2FA App Store profile. The upload key does not sign the app.")
+    UI.important("If export reports 'No Accounts' or 'No profiles', select team #{team} in Xcode and " \
+                 "use Organizer → Distribute App → Custom → App Store Connect → Export with automatic signing " \
+                 "to obtain the Open2FA App Store profile. See README.md.")
   end
 end
