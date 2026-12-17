@@ -4,6 +4,20 @@ import XCTest
 
 @MainActor
 final class LayoutUITests: VaultUITestCase {
+    func testSwitchThumbContrastWhenOnInBothAppearances() throws {
+        for dark in [false, true] {
+            let app = launchApp(seedPassword: password, biometrics: .success, cloud: .empty,
+                                language: "ru", dark: dark)
+            require(app.buttons[A11y.listPreferences].firstMatch, timeout: 15)
+            settings(app)
+            checkSwitch(A11y.prefsBiometric, true, in: app)
+            checkSwitch(A11y.prefsHide, false, in: app)
+            capture(dark ? "Switches-Dark" : "Switches-Light")
+            try assertSwitchThumbContrast(in: app.switches[A11y.prefsBiometric].firstMatch)
+            app.terminate()
+        }
+    }
+
     func testServiceBadgesRemainVisibleWithUnknownAndCustomSymbols() throws {
         let accounts = [
             SeedAccount(name: "work", issuer: "Orbit", secret: sample.secret, icon: "unavailable.symbol.open2fa"),

@@ -187,7 +187,7 @@ struct EditAccountView: View {
                 Toggle(L10n.Account.pin, isOn: $isFavorite)
                     .font(.body)
                     .foregroundStyle(CalmColor.ink)
-                    .tint(CalmColor.ink)
+                    .tint(CalmColor.switchOn)
                     .accessibilityIdentifier(AccessibilityID.editFavorite)
             }
         }
@@ -202,7 +202,7 @@ struct EditAccountView: View {
 
                     if service.type == .TOTP {
                         Toggle(L10n.Account.steamGuard, isOn: $steam)
-                            .tint(CalmColor.ink)
+                            .tint(CalmColor.switchOn)
                             .accessibilityIdentifier(AccessibilityID.addSteam)
                             .onChange(of: steam) { _, enabled in
                                 if !enabled && digits == 5 { digits = 6 }

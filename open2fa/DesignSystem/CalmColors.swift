@@ -17,6 +17,9 @@ enum CalmColor {
     static let accentTrack = Color("CalmAccentTrack")
     static let brandOrange = Color("CalmBrandOrange")
 
+    // The system switch thumb stays white in both appearances.
+    static let switchOn = Color("CalmSwitchOn")
+
     static let copied = Color("CalmCopied")
     static let copiedSurface = Color("CalmCopiedSurface")
 

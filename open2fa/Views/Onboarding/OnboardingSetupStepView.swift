@@ -57,7 +57,7 @@ struct OnboardingSetupStepView: View {
                                                 .foregroundStyle(CalmColor.secondary)
                                         }
                                     }
-                                    .tint(CalmColor.ink)
+                                    .tint(CalmColor.switchOn)
                                     .accessibilityIdentifier(AccessibilityID.loginBiometricToggle)
                                 }
                                 .padding(.horizontal, 16)
@@ -83,7 +83,7 @@ struct OnboardingSetupStepView: View {
                                             .foregroundStyle(CalmColor.secondary)
                                     }
                                 }
-                                .tint(CalmColor.ink)
+                                .tint(CalmColor.switchOn)
                                 .disabled(!vm.cloudSyncAvailable)
                                 .accessibilityIdentifier(AccessibilityID.loginCloudToggle)
                             }

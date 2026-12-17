@@ -75,7 +75,7 @@ struct PasswordUnlockView: View {
                                     .font(.body)
                                     .foregroundStyle(CalmColor.ink)
                                 }
-                                .tint(CalmColor.ink)
+                                .tint(CalmColor.switchOn)
                                 .accessibilityIdentifier(AccessibilityID.loginBiometricToggle)
                             }
                         }

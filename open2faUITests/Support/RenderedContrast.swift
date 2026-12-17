@@ -127,6 +127,20 @@ func assertVisibleServiceBadge(in code: XCUIElement,
                                 file: file, line: line)
 }
 
+/// The accessibility frame includes the label. Sample a strip through the
+/// thumb and track, inside the rounded ends of both 51pt and 63pt switches.
+@MainActor
+func assertSwitchThumbContrast(in row: XCUIElement,
+                               file: StaticString = #filePath, line: UInt = #line) throws {
+    let image = try XCTUnwrap(row.screenshot().image.cgImage, file: file, line: line)
+    let scale = CGFloat(image.width) / row.frame.width
+    let strip = CGRect(x: CGFloat(image.width) - 48 * scale, y: CGFloat(image.height) / 2 - 5 * scale,
+                       width: 44 * scale, height: 10 * scale)
+    let sample = try XCTUnwrap(image.cropping(to: strip.integral), file: file, line: line)
+    let ratio = try XCTUnwrap(contrastRatio(sample), file: file, line: line)
+    XCTAssertGreaterThanOrEqual(ratio, 3, "Switch thumb blends into the track", file: file, line: line)
+}
+
 /// On a split preview check both halves of the instruction independently.
 /// Otherwise the camera itself could satisfy a contrast check for the text.
 /// The median represents the background behind the glyphs.

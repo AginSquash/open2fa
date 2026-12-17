@@ -96,7 +96,7 @@ private struct SettingsContentView: View {
                 Toggle(isOn: $settings.isEnableLocalKeychain) {
                     rowIconLabel(icon: "faceid", title: L10n.Settings.enableBiometrics)
                 }
-                .tint(CalmColor.ink)
+                .tint(CalmColor.switchOn)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
                 .onChange(of: settings.isEnableLocalKeychain) { _, value in
@@ -132,7 +132,7 @@ private struct SettingsContentView: View {
                 ) {
                     rowIconLabel(icon: "eye.slash", title: L10n.Settings.hideCodes)
                 }
-                .tint(CalmColor.ink)
+                .tint(CalmColor.switchOn)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
                 .accessibilityIdentifier(AccessibilityID.prefsHide)
@@ -287,7 +287,7 @@ private struct SettingsContentView: View {
                 )) {
                     rowIconLabel(icon: "icloud", title: L10n.Cloud.syncOnDevice)
                 }
-                .tint(CalmColor.ink)
+                .tint(CalmColor.switchOn)
                 .disabled(!cloudEnabled && !settings.cloudSyncAvailable)
                 .accessibilityIdentifier(AccessibilityID.prefsSync)
 

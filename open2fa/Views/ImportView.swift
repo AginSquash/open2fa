@@ -200,7 +200,7 @@ struct ImportView: View {
                                 .font(.subheadline)
                                 .foregroundStyle(CalmColor.ink)
                             }
-                            .tint(CalmColor.ink)
+                            .tint(CalmColor.switchOn)
                             .accessibilityIdentifier(AccessibilityID.importUpdate)
                         }
                     }
@@ -250,7 +250,7 @@ struct ImportView: View {
                         .font(.body)
                         .foregroundStyle(CalmColor.ink)
                 }
-                .tint(CalmColor.ink)
+                .tint(CalmColor.switchOn)
                 .disabled(!model.canEnableBiometrics)
                 .accessibilityIdentifier(AccessibilityID.importBiometric)
             }
