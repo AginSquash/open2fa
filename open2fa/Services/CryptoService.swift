@@ -11,6 +11,24 @@ import CryptoKit
 
 typealias CryptoError = VaultCryptoError
 
+/// Why a synced v1 vault cannot be upgraded together with iCloud. The user can always continue without sync.
+enum CloudUpgradeProblem: Equatable, Sendable {
+    /// No network, signed out, out of quota or any other CloudKit failure.
+    case unavailable
+    /// Another device upgraded this vault and then changed its password.
+    case passwordChanged
+    /// iCloud holds a different, damaged or unsupported vault, or it changed during the upgrade.
+    case mismatch
+
+    init(_ error: Error) {
+        switch error {
+        case VaultUnlockError.wrongPassword: self = .passwordChanged
+        case VaultUnlockError.headerConflict, VaultUnlockError.needsRecovery: self = .mismatch
+        default: self = .unavailable
+        }
+    }
+}
+
 enum VaultUnlockError: Error {
     case wrongPassword
     case needsRecovery
@@ -24,6 +42,8 @@ enum VaultUnlockError: Error {
     case cloudUnavailable
     /// Another device changed the vault header first.
     case headerConflict
+    /// The password opens this v1 vault, but iCloud does not allow the shared upgrade.
+    case cloudUpgrade(CloudUpgradeProblem)
     case passwordChangePending
 }
 

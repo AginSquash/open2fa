@@ -40,7 +40,7 @@ struct PasswordUnlockView: View {
                             .multilineTextAlignment(.center)
 
                         if vm.isLegacyVault {
-                            Text(L10n.Vault.upgradePrompt)
+                            Text(vm.needsChangedPassword ? L10n.Cloud.changedPasswordPrompt : L10n.Vault.upgradePrompt)
                                 .font(.subheadline)
                                 .foregroundStyle(CalmColor.secondary)
                                 .multilineTextAlignment(.center)

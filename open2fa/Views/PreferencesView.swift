@@ -37,6 +37,13 @@ extension VaultUnlockError {
             return L10n.Vault.pendingPasswordChange
         case .headerConflict:
             return L10n.Cloud.passwordConflict
+        case .cloudUpgrade(let problem):
+            let reason = switch problem {
+            case .unavailable: L10n.Cloud.upgradeUnavailable
+            case .passwordChanged: L10n.Cloud.upgradePasswordChanged
+            case .mismatch: L10n.Cloud.upgradeMismatch
+            }
+            return reason + "\n\n" + L10n.Cloud.upgradeWithoutSync
         }
     }
 }

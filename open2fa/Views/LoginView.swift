@@ -128,6 +128,10 @@ struct LoginView: View {
                 message: Text(L10n.Cloud.restoreChanged),
                 dismissButton: .default(Text(L10n.Common.ok), action: vm.cancelCloudRestore)
             )
+        case .cloudUpgrade:
+            return upgradeAlert(error, retryTitle: L10n.Common.retry) { vm.loginButtonAction() }
+        case .cloudPasswordChanged:
+            return upgradeAlert(error, retryTitle: L10n.Cloud.enterNewPassword, retry: vm.enterChangedPassword)
         case .passwordDontMatch:
             message = L10n.Password.mismatch
             action = {
@@ -167,6 +171,18 @@ struct LoginView: View {
             title: Text(L10n.Common.error),
             message: Text(message),
             dismissButton: .default(Text(L10n.Common.retry), action: action)
+        )
+    }
+}
+
+private extension LoginView {
+    /// iCloud problems must not lock a v1 vault that the entered password already opens.
+    func upgradeAlert(_ error: LoginViewModel.errorType, retryTitle: String, retry: @escaping () -> Void) -> Alert {
+        Alert(
+            title: Text(L10n.Cloud.title),
+            message: Text(error.message ?? L10n.Common.unexpectedError),
+            primaryButton: .default(Text(retryTitle), action: retry),
+            secondaryButton: .default(Text(L10n.Cloud.continueWithoutSync), action: vm.upgradeWithoutCloud)
         )
     }
 }

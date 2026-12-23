@@ -153,6 +153,7 @@
 "backup.warning" = "Warning!";
 "backup.wrongPassword" = "Wrong password";
 
+"cloud.changedPasswordPrompt" = "Enter the new password from your other device";
 "cloud.checking" = "Checking iCloud connection…";
 "cloud.confirmDelete" = "Delete data from iCloud?";
 "cloud.confirmDeletion" = "Are you sure?\nThis action is irreversible";
@@ -160,6 +161,7 @@
 "cloud.confirmRestoreAndSync" = "Restore data from iCloud and enable synchronization?";
 "cloud.connect" = "Connect";
 "cloud.connected" = "Connected to iCloud";
+"cloud.continueWithoutSync" = "Continue without sync";
 "cloud.dataFound" = "iCloud data found";
 "cloud.deleteData" = "Delete data from iCloud";
 "cloud.deleteFromCloud" = "Delete from iCloud";
@@ -168,6 +170,7 @@
 "cloud.differentKey" = "This iCloud vault uses a different encryption key. You can restore it on an empty device or replace it with this vault.";
 "cloud.differentPassword" = "This iCloud vault was created with a different password. Merging would mix two vaults. You can only replace the data in iCloud.";
 "cloud.disable" = "Disable iCloud";
+"cloud.enterNewPassword" = "Enter new password";
 "cloud.finishBeforePasswordChange" = "Finish the iCloud operation before changing your password.";
 "cloud.keepOff" = "Keep sync off";
 "cloud.lastSync" = "Last synced %@";
@@ -199,6 +202,10 @@
 "cloud.unreachable" = "iCloud is unreachable. Connect to the internet to continue.";
 "cloud.unreadableHeader" = "Open2FA cannot read the iCloud vault header.";
 "cloud.updateFailed" = "Could not update iCloud. Sync was not changed.";
+"cloud.upgradeMismatch" = "iCloud contains a different vault or a vault that cannot be read.";
+"cloud.upgradePasswordChanged" = "The password of this vault was changed on another device. Enter the new password to keep syncing.";
+"cloud.upgradeUnavailable" = "Could not check the vault in iCloud. Check your internet connection and iCloud account, then try again.";
+"cloud.upgradeWithoutSync" = "You can continue without sync. If another device uses this vault, syncing again may require replacing the iCloud copy or restoring it here.";
 "cloud.vaultChanged" = "The iCloud vault changed. In Preferences, choose whether to restore it on an empty device or replace it with this vault.";
 "cloud.vaultExists" = "iCloud already has a vault";
 "cloud.waitingToUpload" = "Waiting to upload: %d";

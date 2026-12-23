@@ -72,13 +72,22 @@ final class VaultService {
             do { try keychain.reset() }
             catch { startupKeychainError = error as? KeychainOperationError ?? .remove(error); return nil }
         case .v2: preferences.set(true, forKey: .alreadyInited)
-        case .v1: break
+        case .v1:
+            // Keychain survives an uninstall. v1 also cleared it on the first run after a reinstall.
+            guard hasOnlyLegacyLeftovers else { break }
+            do { try keychain.reset() }
+            catch { startupKeychainError = error as? KeychainOperationError ?? .remove(error); return nil }
         case .needsRecovery, .keychainUnavailable: return nil
         }
         return inspection.action
     }
 
     func state() -> VaultState { inspectStartup().state }
+
+    /// v1 set `alreadyInited` before creating or restoring a vault, so its absence with an empty store means a new installation.
+    private var hasOnlyLegacyLeftovers: Bool {
+        !preferences.get(key: .alreadyInited) && (try? storage.containsAccounts()) == false
+    }
 
     private func inspectStartup() -> (state: VaultState, action: StartupAction?) {
         if let startupKeychainError { return (.keychainUnavailable(startupKeychainError), nil) }
@@ -102,8 +111,9 @@ final class VaultService {
                                    restoringLegacyAccount: restoringLegacyAccount).session
     }
 
+    /// `withoutCloud` upgrades a synced v1 vault on this device only. Use it after the user accepts that choice.
     func openWithPassword(password: String, saveKey: Bool, enforcePolicy: Bool,
-                          restoringLegacyAccount: String? = nil) async throws -> VaultOpenResult {
+                          restoringLegacyAccount: String? = nil, withoutCloud: Bool = false) async throws -> VaultOpenResult {
         let localState = state()
         if case .keychainUnavailable(let error) = localState { throw error }
         if case .needsRecovery = localState { throw VaultUnlockError.needsRecovery }
@@ -126,8 +136,9 @@ final class VaultService {
             }
             return configureQuickUnlock(for: session, requested: true)
         case .v1:
-            let session = try await migrateV1(password: password, saveKey: saveKey, restoringLegacyAccount: restoringLegacyAccount)
-            maintainCloudHeader(for: session)
+            let session = try await migrateV1(password: password, saveKey: saveKey,
+                                              restoringLegacyAccount: restoringLegacyAccount, withoutCloud: withoutCloud)
+            if !withoutCloud { maintainCloudHeader(for: session) }
             return configureQuickUnlock(for: session, requested: saveKey)
         case .uninitialized:
             let created = try await create(password: password)
@@ -259,7 +270,7 @@ final class VaultService {
         return VaultSession(dek: dek, legacyKey: opened.unwrapLegacyKey(dek: dek), header: opened)
     }
 
-    private func migrateV1(password: String, saveKey: Bool, restoringLegacyAccount: String?) async throws -> VaultSession {
+    private func migrateV1(password: String, saveKey: Bool, restoringLegacyAccount: String?, withoutCloud: Bool) async throws -> VaultSession {
         let params = try keychain.loadParams()
         guard params == .legacy,
               let saltString = try keychain.getSalt(),
@@ -268,10 +279,14 @@ final class VaultService {
               let kvc = try keychain.getKVC() else {
             throw VaultUnlockError.needsRecovery
         }
-        let v1Key = try await CryptoService.deriveKey(password: password, salt: v1Salt, iterations: params.iterations)
+        var v1Key = try await CryptoService.deriveKey(password: password, salt: v1Salt, iterations: params.iterations)
         let v1Crypto = CryptoService(legacyKey: v1Key)
         defer { v1Crypto.wipe() }
-        guard v1Crypto.openKVC(iv: iv, kvc: kvc) else { throw VaultUnlockError.wrongPassword }
+        if !v1Crypto.openKVC(iv: iv, kvc: kvc) {
+            guard restoringLegacyAccount == nil, !withoutCloud,
+                  let shared = await sharedLegacyKey(password: password, iv: iv, kvc: kvc) else { throw VaultUnlockError.wrongPassword }
+            v1Key = shared
+        }
 
         let salt = try CryptoService.randomBytes(16)
         let kek = try await CryptoService.deriveKey(password: password, salt: salt, iterations: Self.iterations)
@@ -285,58 +300,26 @@ final class VaultService {
         )
         header.authenticate(dek: dek)
 
-        var migrationAccount: String?
-        if restoringLegacyAccount != nil || cloudEnabled() {
-            let winner: VaultHeader
+        if restoringLegacyAccount != nil || (cloudEnabled() && !withoutCloud) {
             do {
-                let account = try await cloud.accountIdentifier()
-                guard restoringLegacyAccount == nil || restoringLegacyAccount == account else { throw VaultUnlockError.headerConflict }
-                migrationAccount = account
-                if try await cloud.fetchVaultHeader() == nil {
-                    let metadata = try await cloud.fetchPublicEncryptData()
-                    guard metadata.isEmpty || metadata.contains(where: { $0.canRecover(with: v1Crypto) }) else {
-                        throw VaultUnlockError.headerConflict
-                    }
-                }
-                guard try await cloud.accountIdentifier() == account else { throw VaultUnlockError.headerConflict }
-                winner = try await cloud.claimVaultHeader(header)
-                guard try await cloud.accountIdentifier() == account else { throw VaultUnlockError.headerConflict }
-            } catch let error as VaultUnlockError {
-                throw error
-            } catch {
-                throw VaultUnlockError.cloudUnavailable
-            }
-            if winner != header {
-                guard winner.isSupported, winner.formatVersion == VaultHeader.currentFormat,
-                      winner.minReaderVersion > 0 else { throw VaultUnlockError.needsRecovery }
-                let remoteKEK = try await CryptoService.deriveKey(password: password, salt: winner.salt, iterations: winner.iterations)
-                guard let remoteDEK = winner.unwrapDEK(kek: remoteKEK), winner.dekMatches(remoteDEK) else {
-                    throw VaultUnlockError.wrongPassword
-                }
-                try winner.validate(dek: remoteDEK)
-                header = winner
-                if winner.legacyWrapped == nil {
-                    guard header.revision < Int.max else { throw VaultUnlockError.needsRecovery }
-                    header.legacyWrapped = try VaultHeader.makeLegacyWrapped(v1Key, dek: remoteDEK)
-                    header.revision += 1
-                    header.authenticate(dek: remoteDEK)
-                    guard try await cloud.accountIdentifier() == migrationAccount else { throw VaultUnlockError.headerConflict }
-                    try await cloud.pushVaultHeader(header, replacing: winner, binding: nil)
-                } else {
-                    guard winner.unwrapLegacyKey(dek: remoteDEK) == v1Key else { throw VaultUnlockError.needsRecovery }
-                    if header.authenticator == nil { header.authenticate(dek: remoteDEK) }
-                }
-                dek = remoteDEK
+                (header, dek) = try await shareUpgrade(header, dek: dek, v1Key: v1Key, password: password,
+                                                       restoringLegacyAccount: restoringLegacyAccount)
+            } catch where restoringLegacyAccount == nil {
+                throw VaultUnlockError.cloudUpgrade(CloudUpgradeProblem(error))
             }
         }
 
-        if let migrationAccount, try await cloud.accountIdentifier() != migrationAccount { throw VaultUnlockError.headerConflict }
         let crypto = CryptoService(key: dek, legacyKey: v1Key)
         defer { crypto.wipe() }
         let live = try storage.accounts().filter(\.isLive)
         var updates: [AccountBlobUpdate] = []
         for record in live {
-            guard let account = AccountData(record: record, cm: crypto) else { throw VaultUnlockError.incompleteVault }
+            guard let account = AccountData(record: record, cm: crypto) else {
+                // v1 skipped damaged rows. Keep them unchanged and let the list report them, so
+                // they do not lock the readable accounts. A v2 row means its header is missing.
+                guard record.cipherVersion == KDFParams.legacy.cipherVersion else { throw VaultUnlockError.incompleteVault }
+                continue
+            }
             if record.cipherVersion >= KDFParams.current.cipherVersion { continue }
             updates.append(try Self.reencrypted(account, crypto: crypto))
         }
@@ -344,6 +327,71 @@ final class VaultService {
         try keychain.removeV1Items()
         if !saveKey { try keychain.removeKey() }
         return VaultSession(dek: dek, legacyKey: v1Key, header: header)
+    }
+
+    /// Claims the iCloud header for this upgrade, or adopts the key of the device that claimed it first.
+    private func shareUpgrade(_ proposed: VaultHeader, dek: Data, v1Key: Data, password: String,
+                              restoringLegacyAccount: String?) async throws -> (VaultHeader, Data) {
+        let v1Crypto = CryptoService(legacyKey: v1Key)
+        defer { v1Crypto.wipe() }
+        let account: String
+        let winner: VaultHeader
+        do {
+            account = try await cloud.accountIdentifier()
+            guard restoringLegacyAccount == nil || restoringLegacyAccount == account else { throw VaultUnlockError.headerConflict }
+            if try await cloud.fetchVaultHeader() == nil {
+                let metadata = try await cloud.fetchPublicEncryptData()
+                guard metadata.isEmpty || metadata.contains(where: { $0.canRecover(with: v1Crypto) }) else {
+                    throw VaultUnlockError.headerConflict
+                }
+            }
+            guard try await cloud.accountIdentifier() == account else { throw VaultUnlockError.headerConflict }
+            winner = try await cloud.claimVaultHeader(proposed)
+            guard try await cloud.accountIdentifier() == account else { throw VaultUnlockError.headerConflict }
+        } catch let error as VaultUnlockError {
+            throw error
+        } catch {
+            throw VaultUnlockError.cloudUnavailable
+        }
+        guard winner != proposed else { return (proposed, dek) }
+
+        guard winner.isSupported, winner.formatVersion == VaultHeader.currentFormat,
+              winner.minReaderVersion > 0 else { throw VaultUnlockError.needsRecovery }
+        let remoteKEK = try await CryptoService.deriveKey(password: password, salt: winner.salt, iterations: winner.iterations)
+        guard let remoteDEK = winner.unwrapDEK(kek: remoteKEK), winner.dekMatches(remoteDEK) else {
+            // Without a wrapped v1 key the winner was not upgraded from this vault, so no new password can open both.
+            throw winner.legacyWrapped == nil && restoringLegacyAccount == nil ? VaultUnlockError.headerConflict : .wrongPassword
+        }
+        try winner.validate(dek: remoteDEK)
+        var header = winner
+        if winner.legacyWrapped == nil {
+            guard header.revision < Int.max else { throw VaultUnlockError.needsRecovery }
+            header.legacyWrapped = try VaultHeader.makeLegacyWrapped(v1Key, dek: remoteDEK)
+            header.revision += 1
+            header.authenticate(dek: remoteDEK)
+            guard try await cloud.accountIdentifier() == account else { throw VaultUnlockError.headerConflict }
+            try await cloud.pushVaultHeader(header, replacing: winner, binding: nil)
+        } else {
+            guard winner.unwrapLegacyKey(dek: remoteDEK) == v1Key else { throw VaultUnlockError.needsRecovery }
+            if header.authenticator == nil { header.authenticate(dek: remoteDEK) }
+        }
+        guard try await cloud.accountIdentifier() == account else { throw VaultUnlockError.headerConflict }
+        return (header, remoteDEK)
+    }
+
+    /// Another device may have upgraded the vault and changed its password. The new password then opens
+    /// the iCloud header, which carries the v1 key. The local verifier proves that this is the same vault.
+    private func sharedLegacyKey(password: String, iv: [UInt8], kvc: Data) async -> Data? {
+        guard cloudEnabled(), let account = try? await cloud.accountIdentifier(),
+              await mayReadCloud(account: account, binding: nil),
+              let remote = try? await cloud.fetchVaultHeader(),
+              remote.isSupported, remote.formatVersion == VaultHeader.currentFormat, remote.legacyWrapped != nil,
+              let kek = try? await CryptoService.deriveKey(password: password, salt: remote.salt, iterations: remote.iterations),
+              let dek = remote.unwrapDEK(kek: kek), (try? remote.validate(dek: dek)) != nil,
+              let key = remote.unwrapLegacyKey(dek: dek) else { return nil }
+        let crypto = CryptoService(legacyKey: key)
+        defer { crypto.wipe() }
+        return crypto.openKVC(iv: iv, kvc: kvc) ? key : nil
     }
 
     static func reencrypted(_ account: AccountData, crypto: CryptoService) throws -> AccountBlobUpdate {

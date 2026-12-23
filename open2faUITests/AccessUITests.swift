@@ -73,22 +73,40 @@ final class AccessUITests: VaultUITestCase {
         require(app.buttons[A11y.code(sample.issuer, sample.name)], timeout: 12)
     }
 
-    func testUnreadableLegacyRecordStopsUpgradeAndKeepsVaultLocked() {
+    func testUnreadableLegacyRecordDoesNotBlockReadableAccounts() {
         let app = launchApp(seedPassword: password, accounts: [sample], broken: 1, legacyVault: true)
-        let upgrade = app.staticTexts["Enter your password once to upgrade encryption"]
-        require(upgrade, timeout: 12)
+        require(app.staticTexts["Enter your password once to upgrade encryption"], timeout: 12)
         enterPassword(password, in: app)
-        let alert = app.alerts["Error"]
+        require(app.buttons[A11y.code(sample.issuer, sample.name)], timeout: 15)
+        require(id(A11y.listUndecryptable, in: app))
+        capture("Migration-Unreadable-Record")
+    }
+
+    func testOfflineLegacyUpgradeOffersToContinueWithoutSync() {
+        let app = launchApp(seedPassword: password, accounts: [sample], cloud: .offline,
+                            defaults: ["cloudSync": true], legacyVault: true)
+        require(app.secureTextFields[A11y.loginPassword], timeout: 12)
+        enterPassword(password, in: app)
+        let alert = app.alerts["iCloud"]
         require(alert, timeout: 15)
-        require(alert.staticTexts["Could not decrypt every account. Encryption was not changed."])
-        let retry = alert.buttons["Retry"]
-        XCTAssertTrue(retry.wait(for: \.isHittable, toEqual: true, timeout: 4))
-        capture("Migration-Interrupted")
-        tap(retry)
-        require(upgrade)
-        XCTAssertFalse(app.buttons[A11y.code(sample.issuer, sample.name)].exists)
+        capture("Migration-Offline")
         XCTAssertFalse(app.buttons[A11y.listAdd].firstMatch.exists)
-        XCTAssertFalse(app.buttons[A11y.onboardingCreate].exists)
+        tap(alert.buttons["Continue without sync"])
+        require(app.buttons[A11y.code(sample.issuer, sample.name)], timeout: 15)
+    }
+
+    func testLegacyUpgradeAcceptsPasswordChangedOnAnotherDevice() {
+        let app = launchApp(seedPassword: password, accounts: [sample], cloud: .passwordConflict,
+                            defaults: ["cloudSync": true], legacyVault: true)
+        require(app.secureTextFields[A11y.loginPassword], timeout: 12)
+        enterPassword(password, in: app)
+        let alert = app.alerts["iCloud"]
+        require(alert, timeout: 15)
+        capture("Migration-Password-Changed")
+        tap(alert.buttons["Enter new password"])
+        require(app.staticTexts["Enter the new password from your other device"])
+        enterPassword("changed on another device", in: app)
+        require(app.buttons[A11y.code(sample.issuer, sample.name)], timeout: 15)
     }
 
     func testScreenCaptureOnReturnCoversUnlockedVaultAndHidesAccessibleCodes() {

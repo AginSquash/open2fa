@@ -413,6 +413,10 @@ struct UITestLaunch {
         let sealed = try VaultCryptography.seal(plaintext: check, key: key, aad: nil)
         let legacy = PublicEncryptData(salt: salt, iv_kvc: Array(sealed.iv), kvc: sealed.ciphertext)
         if self.cloud == .sameVault { cloud.publicData = [legacy] }
+        if self.cloud == .passwordConflict {
+            // Another device upgraded this vault and then changed its password.
+            await Self.seedCloudHeader(into: cloud, password: "changed on another device", foreign: false, legacyKey: key)
+        }
         guard seedPassword != nil else { return }
         try dependencies.keychain.apply(legacy)
         let records = try accountData.map { account in
@@ -426,7 +430,8 @@ struct UITestLaunch {
     }
 
     @MainActor
-    private static func seedCloudHeader(into cloud: InMemoryCloudGateway, password: String, foreign: Bool) async {
+    private static func seedCloudHeader(into cloud: InMemoryCloudGateway, password: String, foreign: Bool,
+                                        legacyKey: Data? = nil) async {
         let storage = VaultStore(inMemory: true, defaults: UserDefaultsService.isolatedSuite()).start()
         let keychain = KeychainService(inMemory: true, preferences: storage.preferences)
         let vault = VaultService(keychain: keychain, storage: storage, cloud: cloud, biometrics: StubBiometrics(), cloudEnabled: { false })
@@ -434,6 +439,11 @@ struct UITestLaunch {
         if foreign {
             var header = session.header
             header.dekCheck = (try? VaultHeader.makeCheck(dek: Data(repeating: 0x99, count: 32))) ?? header.dekCheck
+            cloud.header = header
+        } else if let legacyKey {
+            var header = session.header
+            header.legacyWrapped = try? VaultHeader.makeLegacyWrapped(legacyKey, dek: session.dek)
+            header.authenticate(dek: session.dek)
             cloud.header = header
         } else {
             cloud.header = session.header

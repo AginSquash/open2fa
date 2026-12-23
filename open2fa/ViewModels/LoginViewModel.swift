@@ -20,6 +20,8 @@ class LoginViewModel: ObservableObject {
     @Published var showCloudLoadedAlert: Bool = false
     @Published var isUnlocking: Bool = false
     @Published var isLegacyVault: Bool = false
+    /// The vault was upgraded on another device and its password was changed there.
+    @Published private(set) var needsChangedPassword = false
     @Published private(set) var needsRecovery = false
     @Published private(set) var lockedAccountCount: Int = 0
     
@@ -62,6 +64,7 @@ class LoginViewModel: ObservableObject {
         needsRecovery = false
         isFirstRun = false
         isLegacyVault = false
+        needsChangedPassword = false
         errorDiscription = nil
         switch app.dependencies.vault.state() {
         case .needsRecovery:
@@ -86,7 +89,18 @@ class LoginViewModel: ObservableObject {
         }
     }
     
-    func loginButtonAction() {
+    /// Requires the user's explicit choice after a failed shared upgrade.
+    func upgradeWithoutCloud() {
+        guard isLegacyVault, !isLoadedFromCloud else { return }
+        loginButtonAction(withoutCloud: true)
+    }
+
+    func enterChangedPassword() {
+        enteredPassword = ""
+        needsChangedPassword = true
+    }
+
+    func loginButtonAction(withoutCloud: Bool = false) {
         guard !isUnlocking else { return }
         isUnlocking = true
         let password = enteredPassword
@@ -100,7 +114,8 @@ class LoginViewModel: ObservableObject {
                 if isLoadedFromCloud, let candidate {
                     try await restore(candidate, password: password, saveKey: saveKey, attempt: attempt)
                 } else {
-                    try await app.unlock(password: password, saveKey: saveKey, enforcePolicy: firstRun, attempt: attempt)
+                    try await app.unlock(password: password, saveKey: saveKey, enforcePolicy: firstRun,
+                                         withoutCloud: withoutCloud, attempt: attempt)
                 }
                 app.dependencies.preferences.set(true, forKey: .alreadyInited)
                 self.isLegacyVault = false
@@ -373,6 +388,8 @@ extension LoginViewModel {
             case weakPassword
             case vault
             case cloudRestoreChanged
+            case cloudUpgrade
+            case cloudPasswordChanged
         }
         
         let id = UUID()
@@ -398,6 +415,9 @@ extension LoginViewModel {
                 return errorType(error: .cannotCreateCore2FA)
             case .needsPassword, .cloudUnavailable, .headerConflict, .passwordChangePending:
                 return errorType(error: .vault, message: error.userFacingMessage)
+            case .cloudUpgrade(let problem):
+                return errorType(error: problem == .passwordChanged ? .cloudPasswordChanged : .cloudUpgrade,
+                                 message: error.userFacingMessage)
             }
         }
     }

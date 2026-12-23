@@ -189,7 +189,7 @@ final class VaultServiceTests: AppTestCase {
         do {
             _ = try await on.vault.unlock(password: "new remote password", saveKey: false, enforcePolicy: false)
             XCTFail("expected recovery")
-        } catch VaultUnlockError.needsRecovery {}
+        } catch VaultUnlockError.cloudUpgrade(.mismatch) {}
         XCTAssertNil(try on.storage.vaultHeader())
         XCTAssertTrue(try on.keychain.hasV1Vault)
         XCTAssertEqual(on.cloud.header, remote)
@@ -259,45 +259,149 @@ final class VaultServiceTests: AppTestCase {
         XCTAssertEqual(AccountData(record: stored, cm: crypto)?.name, account.name)
     }
 
-    func testV1MigrationRejectsForeignPasswordAndOffline() async throws {
-        let on = try makeCloud()
-        defer { on.tearDown() }
-        _ = try TestVault.seedV1Vault(keychain: on.keychain, storage: on.storage, password: TestVault.password, accounts: [])
-        on.cloud.header = try await header(dek: Data(repeating: 0x55, count: 32), password: "different password", revision: 2)
-        do {
-            _ = try await on.vault.unlock(password: TestVault.password, saveKey: false, enforcePolicy: false)
-            XCTFail()
-        } catch VaultUnlockError.wrongPassword {}
-        if case .v1 = on.vault.state() {} else { XCTFail("stays v1") }
+    func testV1MigrationReportsCloudProblemsAndContinuesWithoutSync() async throws {
+        let foreign = try await header(dek: Data(repeating: 0x55, count: 32), password: "different password", revision: 2)
+        let cases: [(VaultHeader?, Error?, CloudUpgradeProblem)] = [
+            (foreign, nil, .mismatch), (nil, URLError(.notConnectedToInternet), .unavailable)
+        ]
+        for (remote, failure, expected) in cases {
+            let on = try makeCloud()
+            defer { on.tearDown() }
+            let account = Sample.totp()
+            let v1Key = try TestVault.seedV1Vault(keychain: on.keychain, storage: on.storage, password: TestVault.password, accounts: [account])
+            on.cloud.header = remote
+            on.cloud.error = failure
+            let before = try on.storage.accounts()
+            do {
+                _ = try await on.vault.unlock(password: TestVault.password, saveKey: false, enforcePolicy: false)
+                XCTFail("shared upgrade must fail")
+            } catch VaultUnlockError.cloudUpgrade(let problem) { XCTAssertEqual(problem, expected) }
+            // Nothing changes until the user chooses to continue.
+            if case .v1 = on.vault.state() {} else { XCTFail("stays v1") }
+            XCTAssertTrue(try on.keychain.hasV1Vault)
+            XCTAssertEqual(try on.storage.accounts(), before)
 
-        on.cloud.header = nil
-        on.cloud.error = URLError(.notConnectedToInternet)
-        do {
-            _ = try await on.vault.unlock(password: TestVault.password, saveKey: false, enforcePolicy: false)
-            XCTFail()
-        } catch VaultUnlockError.cloudUnavailable {}
-        if case .v1 = on.vault.state() {} else { XCTFail("stays v1") }
-        XCTAssertTrue(try on.keychain.hasV1Vault)
+            do {
+                _ = try await on.vault.openWithPassword(password: "wrong password!!", saveKey: false, enforcePolicy: false, withoutCloud: true)
+                XCTFail("wrong password")
+            } catch VaultUnlockError.wrongPassword {}
+            let opened = try await on.vault.openWithPassword(password: TestVault.password, saveKey: false,
+                                                             enforcePolicy: false, withoutCloud: true).session
+            XCTAssertEqual(opened.legacyKey, v1Key)
+            XCTAssertNil(on.vault.legacyCleanupTask)
+            XCTAssertEqual(on.cloud.header, remote)
+            XCTAssertEqual(on.cloud.pushCount, 0)
+            XCTAssertNil(try on.storage.cloudBinding())
+            XCTAssertFalse(try on.keychain.hasV1Vault)
+            let stored = try XCTUnwrap(on.storage.account(id: account.id))
+            XCTAssertEqual(AccountData(record: stored, cm: CryptoService(key: opened.dek))?.name, account.name)
+        }
     }
 
-    func testV1MigrationKeepsBrokenRecordsAndLegacyParams() async throws {
+    func testV1MigrationAcceptsPasswordChangedOnAnotherDevice() async throws {
+        let on = try makeCloud()
+        defer { on.tearDown() }
+        let account = Sample.totp()
+        let v1Key = try TestVault.seedV1Vault(keychain: on.keychain, storage: on.storage, password: TestVault.password, accounts: [account])
+        let remoteDEK = Data(repeating: 0x55, count: 32)
+        var remote = try await header(dek: remoteDEK, password: "changed on device A", revision: 2)
+        remote.legacyWrapped = try VaultHeader.makeLegacyWrapped(v1Key, dek: remoteDEK)
+        remote.authenticate(dek: remoteDEK)
+        on.cloud.header = remote
+
+        do {
+            _ = try await on.vault.unlock(password: TestVault.password, saveKey: false, enforcePolicy: false)
+            XCTFail("the old password does not open the iCloud vault")
+        } catch VaultUnlockError.cloudUpgrade(.passwordChanged) {}
+        do {
+            _ = try await on.vault.unlock(password: "neither password", saveKey: false, enforcePolicy: false)
+            XCTFail("wrong password")
+        } catch VaultUnlockError.wrongPassword {}
+        XCTAssertNil(try on.storage.vaultHeader())
+
+        let session = try await on.vault.unlock(password: "changed on device A", saveKey: false, enforcePolicy: false)
+        XCTAssertEqual(session.dek, remoteDEK)
+        XCTAssertEqual(session.legacyKey, v1Key)
+        XCTAssertEqual(try on.storage.vaultHeader(), remote)
+        XCTAssertEqual(on.cloud.header, remote)
+        let stored = try XCTUnwrap(on.storage.account(id: account.id))
+        XCTAssertEqual(AccountData(record: stored, cm: CryptoService(key: remoteDEK))?.name, account.name)
+    }
+
+    func testCloudPasswordCannotOpenAnUnrelatedV1Vault() async throws {
+        let on = try makeCloud()
+        defer { on.tearDown() }
+        _ = try TestVault.seedV1Vault(keychain: on.keychain, storage: on.storage, password: TestVault.password, accounts: [Sample.totp()])
+        let remoteDEK = Data(repeating: 0x55, count: 32)
+        var remote = try await header(dek: remoteDEK, password: "changed on device A", revision: 2)
+        remote.legacyWrapped = try VaultHeader.makeLegacyWrapped(Data(repeating: 7, count: 32), dek: remoteDEK)
+        remote.authenticate(dek: remoteDEK)
+        on.cloud.header = remote
+        do {
+            _ = try await on.vault.unlock(password: "changed on device A", saveKey: false, enforcePolicy: false)
+            XCTFail("different v1 key")
+        } catch VaultUnlockError.wrongPassword {}
+        if case .v1 = on.vault.state() {} else { XCTFail("stays v1") }
+    }
+
+    func testV1MigrationKeepsBrokenRecordsWithoutBlockingTheRest() async throws {
+        let on = try makeCloud()
+        defer { on.tearDown() }
+        let good = Sample.totp()
+        let v1Key = try TestVault.seedV1Vault(keychain: on.keychain, storage: on.storage, password: TestVault.password, accounts: [good])
+        let broken = AccountRecord(id: "bad", iv: Data(repeating: 1, count: 16), accountData: Data(repeating: 2, count: 40), cipherVersion: 1, isDeleted: false)
+        try on.storage.upsert([broken])
+        let session = try await on.vault.unlock(password: TestVault.password, saveKey: false, enforcePolicy: false)
+        XCTAssertEqual(try on.storage.account(id: good.id)?.cipherVersion, KDFParams.current.cipherVersion)
+        let kept = try XCTUnwrap(on.storage.account(id: "bad"))
+        XCTAssertEqual(kept.cipherVersion, 1)
+        XCTAssertEqual(kept.iv, broken.iv)
+        XCTAssertEqual(kept.accountData, broken.accountData)
+        // The old key stays available for later recovery of that row.
+        XCTAssertEqual(session.header.unwrapLegacyKey(dek: session.dek), v1Key)
+    }
+
+    func testV1MigrationStopsOnUnreadableCurrentRecordAndUnknownParams() async throws {
         let on = try makeCloud()
         defer { on.tearDown() }
         _ = try TestVault.seedV1Vault(keychain: on.keychain, storage: on.storage, password: TestVault.password, accounts: [])
-        let broken = AccountRecord(id: "bad", iv: Data(repeating: 1, count: 16), accountData: Data(repeating: 2, count: 40), cipherVersion: 1, isDeleted: false)
-        try on.storage.upsert([broken])
+        let orphan = AccountRecord(id: "v2", iv: Data(repeating: 1, count: 12), accountData: Data(repeating: 2, count: 40), cipherVersion: 2, isDeleted: false)
+        try on.storage.upsert([orphan])
         do {
             _ = try await on.vault.unlock(password: TestVault.password, saveKey: false, enforcePolicy: false)
-            XCTFail()
+            XCTFail("a v2 record without its header needs recovery")
         } catch VaultUnlockError.incompleteVault {}
         if case .v1 = on.vault.state() {} else { XCTFail("stays v1") }
-        XCTAssertEqual(try on.storage.account(id: "bad")?.cipherVersion, 1)
 
         try on.keychain.saveParams(.current)
         do {
             _ = try await on.vault.unlock(password: TestVault.password, saveKey: false, enforcePolicy: false)
             XCTFail()
         } catch VaultUnlockError.needsRecovery {}
+    }
+
+    func testReinstallClearsOnlyAbandonedV1Keychain() throws {
+        _ = try TestVault.seedV1Vault(keychain: env.keychain, storage: env.storage, password: TestVault.password, accounts: [])
+        env.preferences.set(true, forKey: .alreadyInited)
+        _ = env.vault.prepareStartup()
+        if case .v1 = env.vault.state() {} else { XCTFail("an empty but initialized v1 vault stays") }
+
+        env.preferences.set(false, forKey: .alreadyInited)
+        let row = AccountRecord(id: "row", iv: Data([1]), accountData: Data([2]), cipherVersion: 1, isDeleted: false)
+        try env.storage.upsert([row])
+        _ = env.vault.prepareStartup()
+        if case .v1 = env.vault.state() {} else { XCTFail("accounts keep their v1 key") }
+
+        let fresh = makeTestDependencies()
+        defer { fresh.tearDown() }
+        _ = try TestVault.seedV1Vault(keychain: fresh.keychain, storage: fresh.storage, password: "forgotten long ago", accounts: [])
+        fresh.keychain.failRemovals = true
+        XCTAssertNil(fresh.vault.prepareStartup())
+        if case .keychainUnavailable = fresh.vault.state() {} else { XCTFail("a failed cleanup must be reported") }
+        fresh.keychain.failRemovals = false
+        XCTAssertNotNil(fresh.vault.prepareStartup())
+        if case .uninitialized = fresh.vault.state() {} else { XCTFail("a new installation starts from onboarding") }
+        XCTAssertFalse(try fresh.keychain.hasV1Vault)
     }
 
     func testMigrationWithoutSaveKey() async throws {

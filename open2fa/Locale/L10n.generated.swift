@@ -226,6 +226,7 @@ enum L10n {
         static let wrongPassword = Bundle.main.localizedString(forKey: "backup.wrongPassword", value: "Wrong password", table: nil)
     }
     enum Cloud {
+        static let changedPasswordPrompt = Bundle.main.localizedString(forKey: "cloud.changedPasswordPrompt", value: "Enter the new password from your other device", table: nil)
         static let checking = Bundle.main.localizedString(forKey: "cloud.checking", value: "Checking iCloud connection…", table: nil)
         static let confirmDelete = Bundle.main.localizedString(forKey: "cloud.confirmDelete", value: "Delete data from iCloud?", table: nil)
         static let confirmDeletion = Bundle.main.localizedString(forKey: "cloud.confirmDeletion", value: "Are you sure?\nThis action is irreversible", table: nil)
@@ -233,6 +234,7 @@ enum L10n {
         static let confirmRestoreAndSync = Bundle.main.localizedString(forKey: "cloud.confirmRestoreAndSync", value: "Restore data from iCloud and enable synchronization?", table: nil)
         static let connect = Bundle.main.localizedString(forKey: "cloud.connect", value: "Connect", table: nil)
         static let connected = Bundle.main.localizedString(forKey: "cloud.connected", value: "Connected to iCloud", table: nil)
+        static let continueWithoutSync = Bundle.main.localizedString(forKey: "cloud.continueWithoutSync", value: "Continue without sync", table: nil)
         static let dataFound = Bundle.main.localizedString(forKey: "cloud.dataFound", value: "iCloud data found", table: nil)
         static let deleteData = Bundle.main.localizedString(forKey: "cloud.deleteData", value: "Delete data from iCloud", table: nil)
         static let deleteFromCloud = Bundle.main.localizedString(forKey: "cloud.deleteFromCloud", value: "Delete from iCloud", table: nil)
@@ -241,6 +243,7 @@ enum L10n {
         static let differentKey = Bundle.main.localizedString(forKey: "cloud.differentKey", value: "This iCloud vault uses a different encryption key. You can restore it on an empty device or replace it with this vault.", table: nil)
         static let differentPassword = Bundle.main.localizedString(forKey: "cloud.differentPassword", value: "This iCloud vault was created with a different password. Merging would mix two vaults. You can only replace the data in iCloud.", table: nil)
         static let disable = Bundle.main.localizedString(forKey: "cloud.disable", value: "Disable iCloud", table: nil)
+        static let enterNewPassword = Bundle.main.localizedString(forKey: "cloud.enterNewPassword", value: "Enter new password", table: nil)
         static let finishBeforePasswordChange = Bundle.main.localizedString(forKey: "cloud.finishBeforePasswordChange", value: "Finish the iCloud operation before changing your password.", table: nil)
         static let keepOff = Bundle.main.localizedString(forKey: "cloud.keepOff", value: "Keep sync off", table: nil)
         static func lastSync(_ p1: String) -> String {
@@ -275,6 +278,10 @@ enum L10n {
         static let unreachable = Bundle.main.localizedString(forKey: "cloud.unreachable", value: "iCloud is unreachable. Connect to the internet to continue.", table: nil)
         static let unreadableHeader = Bundle.main.localizedString(forKey: "cloud.unreadableHeader", value: "Open2FA cannot read the iCloud vault header.", table: nil)
         static let updateFailed = Bundle.main.localizedString(forKey: "cloud.updateFailed", value: "Could not update iCloud. Sync was not changed.", table: nil)
+        static let upgradeMismatch = Bundle.main.localizedString(forKey: "cloud.upgradeMismatch", value: "iCloud contains a different vault or a vault that cannot be read.", table: nil)
+        static let upgradePasswordChanged = Bundle.main.localizedString(forKey: "cloud.upgradePasswordChanged", value: "The password of this vault was changed on another device. Enter the new password to keep syncing.", table: nil)
+        static let upgradeUnavailable = Bundle.main.localizedString(forKey: "cloud.upgradeUnavailable", value: "Could not check the vault in iCloud. Check your internet connection and iCloud account, then try again.", table: nil)
+        static let upgradeWithoutSync = Bundle.main.localizedString(forKey: "cloud.upgradeWithoutSync", value: "You can continue without sync. If another device uses this vault, syncing again may require replacing the iCloud copy or restoring it here.", table: nil)
         static let vaultChanged = Bundle.main.localizedString(forKey: "cloud.vaultChanged", value: "The iCloud vault changed. In Preferences, choose whether to restore it on an empty device or replace it with this vault.", table: nil)
         static let vaultExists = Bundle.main.localizedString(forKey: "cloud.vaultExists", value: "iCloud already has a vault", table: nil)
         static func waitingToUpload(_ p1: Int) -> String {

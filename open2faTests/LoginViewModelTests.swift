@@ -229,25 +229,91 @@ final class LoginViewModelTests: AppTestCase {
         XCTAssertFalse(again.isUnlocking)
     }
 
-    func testFailedUpgradeReportsUnreadableAccountAndPreservesLegacyVault() async throws {
+    func testUpgradeOpensReadableAccountsAndReportsUnreadableOne() async throws {
+        let good = Sample.totp()
         _ = try TestVault.seedV1Vault(keychain: env.keychain, storage: env.storage,
-                                      password: TestVault.password, accounts: [Sample.totp()])
+                                      password: TestVault.password, accounts: [good])
         let damaged = AccountRecord(id: "damaged", iv: Data(repeating: 1, count: 16),
                                     accountData: Data(repeating: 2, count: 40), cipherVersion: 1, isDeleted: false)
         try env.storage.upsert([damaged])
-        let before = try Set(env.storage.accounts())
         let app = AppModel(dependencies: env.dependencies)
         let login = LoginViewModel(app: app)
         login.enteredPassword = TestVault.password
         login.loginButtonAction()
         await waitUntil { !login.isUnlocking }
-        XCTAssertEqual(login.errorDiscription?.message, VaultUnlockError.incompleteVault.userFacingMessage)
-        XCTAssertFalse(login.needsRecovery)
+        XCTAssertNil(login.errorDiscription)
+        XCTAssertEqual(app.phase, .unlocked)
+        XCTAssertEqual(app.codes.codes.map(\.id), [good.id])
+        XCTAssertEqual(app.codes.undecryptableCount, 1)
+        XCTAssertEqual(try env.storage.account(id: "damaged")?.accountData, damaged.accountData)
+
+        app.lock()
+        try await app.unlock(password: TestVault.password, saveKey: false, enforcePolicy: false)
+        XCTAssertEqual(app.codes.codes.map(\.id), [good.id])
+        XCTAssertEqual(app.codes.undecryptableCount, 1)
+    }
+
+    func testOfflineUpgradeContinuesOnlyAfterExplicitChoice() async throws {
+        let on = makeTestDependencies(cloud: InMemoryCloudGateway(), biometrics: StubBiometrics(), cloudEnabled: true)
+        defer { on.tearDown() }
+        let good = Sample.totp()
+        _ = try TestVault.seedV1Vault(keychain: on.keychain, storage: on.storage, password: TestVault.password, accounts: [good])
+        on.preferences.set(true, forKey: .cloudSync)
+        on.cloud.error = URLError(.notConnectedToInternet)
+        let app = AppModel(dependencies: on.dependencies)
+        let login = LoginViewModel(app: app)
+        login.enteredPassword = TestVault.password
+        login.loginButtonAction()
+        await waitUntil { !login.isUnlocking }
+        XCTAssertEqual(login.errorDiscription?.error, .cloudUpgrade)
         XCTAssertTrue(login.isLegacyVault)
-        XCTAssertFalse(app.codes.isActive)
-        XCTAssertTrue(try env.keychain.hasV1Vault)
-        XCTAssertNil(try env.storage.vaultHeader())
-        XCTAssertEqual(try Set(env.storage.accounts()), before)
+        XCTAssertNil(try on.storage.vaultHeader())
+        XCTAssertTrue(on.preferences.get(key: .cloudSync))
+
+        login.errorDiscription = nil
+        login.upgradeWithoutCloud()
+        await waitUntil { !login.isUnlocking }
+        XCTAssertNil(login.errorDiscription)
+        XCTAssertEqual(app.phase, .unlocked)
+        XCTAssertEqual(app.codes.codes.map(\.id), [good.id])
+        // Sync turns off visibly and can be connected again later.
+        await waitUntil { !on.preferences.get(key: .cloudSync) }
+        XCTAssertFalse(on.preferences.get(key: .cloudSync))
+        XCTAssertTrue(on.preferences.get(key: .cloudReconnect))
+        XCTAssertNotNil(app.cloudConnectionMessage)
+
+        on.cloud.error = nil
+        try await app.connectCloud(password: TestVault.password)
+        XCTAssertEqual(on.cloud.header, try on.storage.vaultHeader())
+        XCTAssertNotNil(try on.storage.cloudBinding())
+    }
+
+    func testUpgradeAsksForPasswordChangedOnAnotherDevice() async throws {
+        let on = makeTestDependencies(cloud: InMemoryCloudGateway(), biometrics: StubBiometrics(), cloudEnabled: true)
+        defer { on.tearDown() }
+        let v1Key = try TestVault.seedV1Vault(keychain: on.keychain, storage: on.storage, password: TestVault.password, accounts: [Sample.totp()])
+        let remote = makeTestDependencies()
+        defer { remote.tearDown() }
+        var header = try await remote.vault.unlock(password: "changed on device A", saveKey: false, enforcePolicy: true)
+        header.header.legacyWrapped = try VaultHeader.makeLegacyWrapped(v1Key, dek: header.dek)
+        header.header.authenticate(dek: header.dek)
+        on.cloud.header = header.header
+        let app = AppModel(dependencies: on.dependencies)
+        let login = LoginViewModel(app: app)
+        login.enteredPassword = TestVault.password
+        login.loginButtonAction()
+        await waitUntil { !login.isUnlocking }
+        XCTAssertEqual(login.errorDiscription?.error, .cloudPasswordChanged)
+        login.errorDiscription = nil
+        login.enterChangedPassword()
+        XCTAssertTrue(login.needsChangedPassword)
+        XCTAssertEqual(login.enteredPassword, "")
+        login.enteredPassword = "changed on device A"
+        login.loginButtonAction()
+        await waitUntil { !login.isUnlocking }
+        XCTAssertNil(login.errorDiscription)
+        XCTAssertEqual(app.phase, .unlocked)
+        XCTAssertEqual(app.codes.codes.count, 1)
     }
 
     func testRecoveryAndCloudRestore() async throws {

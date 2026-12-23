@@ -112,10 +112,12 @@ final class AppModel {
         }
     }
 
-    func unlock(password: String, saveKey: Bool, enforcePolicy: Bool, attempt supplied: UnlockAttempt? = nil) async throws {
+    func unlock(password: String, saveKey: Bool, enforcePolicy: Bool, withoutCloud: Bool = false,
+                attempt supplied: UnlockAttempt? = nil) async throws {
         let attempt = supplied ?? beginUnlock()
         try checkUnlock(attempt)
-        let opened = try await dependencies.vault.openWithPassword(password: password, saveKey: saveKey, enforcePolicy: enforcePolicy)
+        let opened = try await dependencies.vault.openWithPassword(password: password, saveKey: saveKey, enforcePolicy: enforcePolicy,
+                                                                   withoutCloud: withoutCloud)
         try await finishUnlock(opened.session, attempt: attempt)
         vaultNotice = opened.quickUnlock.warning
         resumeCloudIfEnabled(password: password)

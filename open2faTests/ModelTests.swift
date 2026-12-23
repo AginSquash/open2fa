@@ -48,7 +48,8 @@ final class ModelTests: AppTestCase {
         for error in [TransferError.readFailed, .wrongPassword, .wrongFormat, .cannotEncode, .nothingToImport] {
             XCTAssertFalse(error.errorDescription?.isEmpty ?? true)
         }
-        let vault: [VaultUnlockError] = [.wrongPassword, .needsRecovery, .weakPassword(.tooShort), .incompleteVault, .cryptoFailure, .keyNotSaved, .needsPassword, .cloudUnavailable, .headerConflict]
+        let vault: [VaultUnlockError] = [.wrongPassword, .needsRecovery, .weakPassword(.tooShort), .incompleteVault, .cryptoFailure, .keyNotSaved, .needsPassword, .cloudUnavailable, .headerConflict,
+                                         .cloudUpgrade(.unavailable), .cloudUpgrade(.passwordChanged), .cloudUpgrade(.mismatch)]
         for error in vault {
             XCTAssertFalse(error.userFacingMessage.isEmpty)
         }

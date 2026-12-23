@@ -153,6 +153,7 @@
 "backup.warning" = "Внимание";
 "backup.wrongPassword" = "Неверный пароль";
 
+"cloud.changedPasswordPrompt" = "Введите новый пароль с другого устройства";
 "cloud.checking" = "Проверка подключения к iCloud…";
 "cloud.confirmDelete" = "Удалить данные из iCloud?";
 "cloud.confirmDeletion" = "Вы уверены?\nЭто действие нельзя отменить";
@@ -160,6 +161,7 @@
 "cloud.confirmRestoreAndSync" = "Восстановить данные из iCloud и включить синхронизацию?";
 "cloud.connect" = "Подключить";
 "cloud.connected" = "Подключено к iCloud";
+"cloud.continueWithoutSync" = "Продолжить без синхронизации";
 "cloud.dataFound" = "Найдены данные в iCloud";
 "cloud.deleteData" = "Удалить данные из iCloud";
 "cloud.deleteFromCloud" = "Удалить из iCloud";
@@ -168,6 +170,7 @@
 "cloud.differentKey" = "В iCloud другое хранилище с другим ключом шифрования. Его можно восстановить на устройстве с пустым хранилищем или заменить данными с этого устройства.";
 "cloud.differentPassword" = "Это хранилище iCloud создано с другим паролем. Объединение смешает два хранилища. Можно только заменить данные в iCloud.";
 "cloud.disable" = "Отключить iCloud";
+"cloud.enterNewPassword" = "Ввести новый пароль";
 "cloud.finishBeforePasswordChange" = "Чтобы сменить пароль, сначала завершите операцию в iCloud.";
 "cloud.keepOff" = "Оставить выключенной";
 "cloud.lastSync" = "Последняя синхронизация %@";
@@ -199,6 +202,10 @@
 "cloud.unreachable" = "iCloud недоступен. Подключитесь к интернету, чтобы продолжить.";
 "cloud.unreadableHeader" = "Open2FA не удалось прочитать заголовок хранилища iCloud.";
 "cloud.updateFailed" = "Не удалось обновить iCloud. Синхронизация не изменена.";
+"cloud.upgradeMismatch" = "В iCloud находится другое хранилище или его не удалось прочитать.";
+"cloud.upgradePasswordChanged" = "Пароль этого хранилища изменён на другом устройстве. Чтобы сохранить синхронизацию, введите новый пароль.";
+"cloud.upgradeUnavailable" = "Не удалось проверить хранилище в iCloud. Проверьте интернет и учётную запись iCloud, затем повторите попытку.";
+"cloud.upgradeWithoutSync" = "Можно продолжить без синхронизации. Если хранилище есть и на другом устройстве, для её включения может потребоваться заменить копию в iCloud или восстановить её здесь.";
 "cloud.vaultChanged" = "Хранилище iCloud изменилось. В настройках можно выбрать восстановление на устройстве с пустым хранилищем или замену облачных данных локальными.";
 "cloud.vaultExists" = "В iCloud уже есть хранилище";
 "cloud.waitingToUpload" = "Ожидают отправки — %d";
